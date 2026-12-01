@@ -153,6 +153,44 @@
     },
   };
 
+  /* ---------- Prüfen (wie Pydantic und clean_birthday im Server) ---------- */
+  const SPECIES = ['cat', 'dog'];
+  const KINDS = ['food', 'snack', 'drink'];
+  const GENDERS = ['', 'female', 'female_spayed', 'male', 'male_neutered'];
+  const LIFESTYLES = ['', 'indoor', 'occasional', 'outdoor'];
+  const PROFILE_ORDER = ['species', 'birthday', 'breed', 'gender_fixed', 'lifestyle', 'color', 'chip_number',
+    'chip_date', 'chip_location', 'markings', 'allergies', 'conditions', 'permanent_meds', 'attending_doctor', 'vet_clinic_id'];
+  const LIMITS = { breed: 80, color: 80, chip_number: 40, chip_location: 80, markings: 300, allergies: 2000,
+    conditions: 2000, permanent_meds: 2000, attending_doctor: 120 };
+
+  const bad422 = () => new HttpError(422, 'Ungültige Eingabe');
+  const isInt = (v) => (typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\s*-?\d+\s*$/.test(v));
+  const body = (j) => { if (!j || typeof j !== 'object' || Array.isArray(j)) throw bad422(); return j; };
+  const reqStr = (j, k) => { if (typeof j[k] !== 'string') throw bad422(); return j[k]; };
+  const defStr = (j, k, d) => { if (j[k] === undefined) return d; if (typeof j[k] !== 'string') throw bad422(); return j[k]; };
+  const optStr = (j, k) => { if (j[k] === undefined || j[k] === null) return null; if (typeof j[k] !== 'string') throw bad422(); return j[k]; };
+  const reqInt = (j, k) => { if (!isInt(j[k])) throw bad422(); return parseInt(j[k], 10); };
+  const cut = (s, n) => Array.from(s).slice(0, n).join('');   // Python schneidet nach Zeichen, nicht nach UTF-16-Einheiten
+
+  function parseDay(s) {   // YYYY-MM-DD als lokales Datum, null wenn es das Datum nicht gibt (wie strptime)
+    const [y, m, d] = s.split('-').map(Number);
+    if (y < 1) return null;
+    const x = new Date(2000, 0, 1);
+    x.setFullYear(y, m - 1, d);
+    x.setHours(0, 0, 0, 0);
+    return x.getFullYear() === y && x.getMonth() === m - 1 && x.getDate() === d ? x : null;
+  }
+  function cleanBirthday(raw) {
+    const b = (raw == null ? '' : String(raw)).trim() || null;
+    if (b) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b)) throw new HttpError(400, 'Datum ungültig');
+      const d = parseDay(b);
+      if (!d) throw new HttpError(400, 'Datum ungültig');
+      if (d > new Date()) throw new HttpError(400, 'Geburtstag liegt in der Zukunft');
+    }
+    return b;
+  }
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
@@ -207,6 +245,186 @@
     add('GET', /^\/api\/prefs$/, async () => {
       const r = await db.get("SELECT value FROM local_meta WHERE key = 'prefs'");
       return JSON.parse(r ? r.value : '{}');
+    });
+
+    /* ----- Tiere ----- */
+    add('GET', /^\/api\/cats$/, () => db.all('SELECT id, name, species FROM cats ORDER BY sort, id'));
+
+    add('POST', /^\/api\/animals$/, async ({ json }) => {
+      const j = body(json);
+      const name = reqStr(j, 'name').trim(), species = defStr(j, 'species', 'cat'), bd = optStr(j, 'birthday');
+      if (!name || !SPECIES.includes(species)) throw new HttpError(400, 'Name oder Tierart ungueltig');
+      const birthday = cleanBirthday(bd);
+      try {
+        const r = await db.run('INSERT INTO cats (name, species, sort, birthday) VALUES (?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM cats), ?)',
+          [name, species, birthday]);
+        return { id: r.lastId, name, species, birthday };
+      } catch (e) {
+        if (e.code === 'UNIQUE') throw new HttpError(400, 'Ein Tier mit diesem Namen existiert bereits');
+        throw e;
+      }
+    });
+
+    add('PUT', /^\/api\/animals\/(\d+)$/, async ({ json, match }) => {
+      const species = reqStr(body(json), 'species');
+      if (!SPECIES.includes(species)) throw new HttpError(400, "species muss 'cat' oder 'dog' sein");
+      await db.run('UPDATE cats SET species = ? WHERE id = ?', [species, +match[1]]);   // wie am Server: kein 404
+      return { status: 'ok' };
+    });
+
+    add('PUT', /^\/api\/animals\/(\d+)\/profile$/, async ({ json, match }) => {
+      const aid = +match[1], j = body(json), sent = {};
+      for (const k of PROFILE_ORDER) {   // Reihenfolge der Felder im Pydantic-Modell
+        if (j[k] === undefined) continue;
+        const v = j[k];
+        if (k === 'vet_clinic_id') { if (v !== null && typeof v !== 'string' && !(typeof v === 'number' && Number.isInteger(v))) throw bad422(); }
+        else if (v !== null && typeof v !== 'string') throw bad422();
+        sent[k] = v;
+      }
+      const upd = {};
+      for (const [k, raw] of Object.entries(sent)) {
+        let val = raw === null ? '' : String(raw).trim();
+        if (k === 'vet_clinic_id') {
+          if (val) {
+            if (!/^\d+$/.test(val)) throw new HttpError(400, 'Praxis ungültig');
+            if (!(await db.get('SELECT 1 AS x FROM vet_clinics WHERE id = ?', [+val]))) throw new HttpError(400, 'Praxis nicht gefunden');
+          }
+          upd[k] = val ? +val : null;
+          continue;
+        }
+        if (k === 'species') { if (!SPECIES.includes(val)) throw new HttpError(400, "species muss 'cat' oder 'dog' sein"); }
+        else if (k === 'birthday') val = cleanBirthday(val);
+        else if (k === 'gender_fixed') { if (!GENDERS.includes(val)) throw new HttpError(400, 'Geschlecht ungültig'); }
+        else if (k === 'lifestyle') { if (!LIFESTYLES.includes(val)) throw new HttpError(400, 'Lebensart ungültig'); }
+        else if (k === 'chip_date') {
+          if (val) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) throw new HttpError(400, 'Datum ungültig');
+            const d = parseDay(val);
+            if (!d) throw new HttpError(400, 'Datum ungültig');
+            if (d > new Date()) throw new HttpError(400, 'Datum liegt in der Zukunft');
+          }
+        } else val = cut(val, LIMITS[k]);
+        upd[k] = val;
+      }
+      if (!(await db.get('SELECT 1 AS x FROM cats WHERE id = ?', [aid]))) throw new HttpError(404, 'Tier nicht gefunden');
+      const cols = Object.keys(upd);
+      if (cols.length) await db.run(`UPDATE cats SET ${cols.map((c) => c + ' = ?').join(', ')} WHERE id = ?`, [...Object.values(upd), aid]);
+      return { status: 'ok' };
+    });
+
+    add('PUT', /^\/api\/animals\/(\d+)\/sort$/, async ({ json, match }) => {
+      const aid = +match[1], pos = reqInt(body(json), 'position');
+      return db.tx(async (t) => {
+        const ids = (await t.all('SELECT id FROM cats ORDER BY sort, id')).map((r) => r.id);
+        if (!ids.includes(aid)) throw new HttpError(404, 'Tier nicht gefunden');
+        ids.splice(ids.indexOf(aid), 1);
+        ids.splice(Math.max(0, Math.min(ids.length, pos - 1)), 0, aid);
+        for (let i = 0; i < ids.length; i++) await t.run('UPDATE cats SET sort = ? WHERE id = ?', [i + 1, ids[i]]);
+        return { status: 'ok', order: ids };
+      });
+    });
+
+    add('PUT', /^\/api\/cats\/(\d+)$/, async ({ json, match }) => {
+      const id = +match[1], name = reqStr(body(json), 'name').trim();
+      if (!name) throw new HttpError(400, 'Name darf nicht leer sein');
+      try {
+        return await db.tx(async (t) => {
+          const row = await t.get('SELECT name FROM cats WHERE id = ?', [id]);
+          if (!row) throw new HttpError(404, 'Tier nicht gefunden');
+          await t.run('UPDATE cats SET name = ? WHERE id = ?', [name, id]);
+          for (const tb of ['feedings', 'vomits', 'med_logs', 'findings']) {
+            await t.run(`UPDATE ${tb} SET cat_name = ? WHERE cat_name = ?`, [name, row.name]);
+          }
+          return { status: 'ok', id, name };
+        });
+      } catch (e) {
+        if (e.code === 'UNIQUE') throw new HttpError(400, 'Ein Tier mit diesem Namen existiert bereits');
+        throw e;
+      }
+    });
+
+    add('DELETE', /^\/api\/cats\/(\d+)$/, async ({ match }) => {
+      await db.run('DELETE FROM cats WHERE id = ?', [+match[1]]);   // nur aus der Auswahl, die Historie bleibt
+      return { status: 'deleted' };
+    });
+
+    /* ----- Katalog: Hersteller und Sorten ----- */
+    add('GET', /^\/api\/manufacturers$/, () => db.all('SELECT id, name, kind FROM manufacturers ORDER BY name COLLATE NOCASE'));
+    add('GET', /^\/api\/foods$/, () => db.all('SELECT id, manufacturer_id, name FROM foods ORDER BY name COLLATE NOCASE'));
+
+    add('POST', /^\/api\/catalog\/manufacturers$/, async ({ json }) => {
+      const j = body(json), name = reqStr(j, 'name').trim(), kind = defStr(j, 'kind', 'food');
+      if (!name || !KINDS.includes(kind)) throw new HttpError(400, 'Name oder Art ungueltig');
+      try {
+        const r = await db.run('INSERT INTO manufacturers (name, kind) VALUES (?, ?)', [name, kind]);
+        return { id: r.lastId, name, kind };
+      } catch (e) {
+        if (e.code !== 'UNIQUE') throw e;   // gleicher Name in derselben Art: vorhandenen zurückgeben
+        const row = await db.get('SELECT id FROM manufacturers WHERE name = ? AND kind = ?', [name, kind]);
+        return { id: row.id, name, kind };
+      }
+    });
+
+    add('PUT', /^\/api\/manufacturers\/(\d+)$/, async ({ json, match }) => {
+      const id = +match[1], name = reqStr(body(json), 'name').trim();
+      if (!name) throw new HttpError(400, 'Name darf nicht leer sein');
+      try {
+        return await db.tx(async (t) => {
+          const row = await t.get('SELECT name FROM manufacturers WHERE id = ?', [id]);
+          if (!row) throw new HttpError(404, 'Hersteller nicht gefunden');
+          await t.run('UPDATE manufacturers SET name = ? WHERE id = ?', [name, id]);
+          await t.run("UPDATE feedings SET manufacturer_name = ? WHERE manufacturer_id = ? OR (manufacturer_name = ? " +
+            "AND COALESCE(kind, 'food') = (SELECT COALESCE(kind, 'food') FROM manufacturers WHERE id = ?))", [name, id, row.name, id]);
+          return { status: 'ok', id, name };
+        });
+      } catch (e) {
+        if (e.code === 'UNIQUE') throw new HttpError(400, 'Hersteller existiert bereits');
+        throw e;
+      }
+    });
+
+    add('DELETE', /^\/api\/manufacturers\/(\d+)$/, async ({ match }) => {
+      const id = +match[1];
+      await db.tx(async (t) => {
+        await t.run('DELETE FROM foods WHERE manufacturer_id = ?', [id]);
+        await t.run('DELETE FROM manufacturers WHERE id = ?', [id]);
+      });
+      return { status: 'deleted' };
+    });
+
+    add('POST', /^\/api\/foods$/, async ({ json }) => {
+      const j = body(json), mid = reqInt(j, 'manufacturer_id'), name = reqStr(j, 'name').trim();
+      if (!name) throw new HttpError(400, 'Name darf nicht leer sein');
+      try {
+        const r = await db.run('INSERT INTO foods (manufacturer_id, name) VALUES (?, ?)', [mid, name]);
+        return { id: r.lastId, manufacturer_id: mid, name };
+      } catch (e) {
+        if (e.code !== 'UNIQUE') throw e;
+        const row = await db.get('SELECT id FROM foods WHERE manufacturer_id = ? AND name = ?', [mid, name]);
+        return { id: row ? row.id : null, manufacturer_id: mid, name };
+      }
+    });
+
+    add('PUT', /^\/api\/foods\/(\d+)$/, async ({ json, match }) => {
+      const id = +match[1], j = body(json), mid = reqInt(j, 'manufacturer_id'), name = reqStr(j, 'name').trim();
+      if (!name) throw new HttpError(400, 'Name darf nicht leer sein');
+      try {
+        return await db.tx(async (t) => {
+          const row = await t.get('SELECT name FROM foods WHERE id = ?', [id]);
+          if (!row) throw new HttpError(404, 'Sorte nicht gefunden');
+          await t.run('UPDATE foods SET name = ?, manufacturer_id = ? WHERE id = ?', [name, mid, id]);
+          await t.run('UPDATE feedings SET food_name = ?, manufacturer_id = ? WHERE food_id = ? OR food_name = ?', [name, mid, id, row.name]);
+          return { status: 'ok', id, name };
+        });
+      } catch (e) {
+        if (e.code === 'UNIQUE') throw new HttpError(400, 'Diese Sorte existiert bereits');
+        throw e;
+      }
+    });
+
+    add('DELETE', /^\/api\/foods\/(\d+)$/, async ({ match }) => {
+      await db.run('DELETE FROM foods WHERE id = ?', [+match[1]]);
+      return { status: 'deleted' };
     });
 
     async function request(method, url, o) {
