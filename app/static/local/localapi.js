@@ -191,6 +191,49 @@
     return b;
   }
 
+  /* ---------- Fütterungen und Spucken ---------- */
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const nowLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+  const maxScore = async (q) => ((await q.get('SELECT MAX(score) AS m FROM rating_levels')) || {}).m || 3;
+
+  function feedBody(j) {
+    j = body(j);
+    const cr = j.cat_ratings;
+    if (!cr || typeof cr !== 'object' || Array.isArray(cr)) throw bad422();
+    const ratings = {};
+    for (const [k, v] of Object.entries(cr)) { if (!isInt(v)) throw bad422(); ratings[k] = parseInt(v, 10); }
+    const kind = optStr(j, 'kind');
+    return { ratings, mid: reqInt(j, 'manufacturer_id'), fid: reqInt(j, 'food_id'),
+      notes: j.notes === undefined ? '' : optStr(j, 'notes'), ts: optStr(j, 'timestamp'),
+      kind: KINDS.includes(kind) ? kind : 'food' };
+  }
+
+  async function writeFeedings(t, batch, p, ratings, creator) {
+    const man = await t.get('SELECT name FROM manufacturers WHERE id = ?', [p.mid]);
+    const food = await t.get('SELECT name FROM foods WHERE id = ?', [p.fid]);
+    if (!man || !food) throw new HttpError(400, 'Hersteller oder Sorte ungültig');
+    const top = await maxScore(t);
+    if (Object.values(ratings).some((r) => r < 1 || r > top)) throw new HttpError(400, `Bewertung muss zwischen 1 und ${top} liegen`);
+    const ts = p.ts || nowLocal(), ids = [];
+    for (const [cat, rating] of Object.entries(ratings)) {
+      const r = await t.run('INSERT INTO feedings (batch_id, cat_name, manufacturer_id, food_id, manufacturer_name, food_name, rating, ' +
+        'notes, timestamp, kind, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        [batch, cat, p.mid, p.fid, man.name, food.name, rating, p.notes, ts, p.kind, creator.id, creator.username]);
+      ids.push(r.lastId);
+    }
+    return ids;
+  }
+
+  function formOf(f) {   // FormData (App) oder einfaches Objekt (Tests)
+    const o = {};
+    if (!f) return o;
+    if (typeof FormData !== 'undefined' && f instanceof FormData) { for (const [k, v] of f.entries()) o[k] = v; }
+    else Object.assign(o, f);
+    return o;
+  }
+  /* Wie FastAPI: ein leerer Text in einem Formularfeld gilt als nicht gesendet */
+  const fstr = (o, k) => (typeof o[k] === 'string' && o[k] !== '') ? o[k] : undefined;
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
@@ -424,6 +467,85 @@
 
     add('DELETE', /^\/api\/foods\/(\d+)$/, async ({ match }) => {
       await db.run('DELETE FROM foods WHERE id = ?', [+match[1]]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Fütterungen ----- */
+    add('POST', /^\/api\/feedings$/, async ({ json }) => {
+      const p = feedBody(json);
+      if (!Object.keys(p.ratings).length) throw new HttpError(400, 'Mindestens ein Tier auswählen');
+      const batch = crypto.randomUUID();
+      const ids = await db.tx((t) => writeFeedings(t, batch, p, p.ratings, LOCAL_USER));
+      return { status: 'ok', batch_id: batch, created: ids };
+    });
+
+    add('PUT', /^\/api\/feedings\/batch\/([^/]+)$/, async ({ json, match }) => {
+      const batch = decodeURIComponent(match[1]), p = feedBody(json);
+      if (!Object.keys(p.ratings).length) throw new HttpError(400, 'Mindestens ein Tier auswählen');
+      return db.tx(async (t) => {
+        const man = await t.get('SELECT name FROM manufacturers WHERE id = ?', [p.mid]);
+        const food = await t.get('SELECT name FROM foods WHERE id = ?', [p.fid]);
+        if (!man || !food) throw new HttpError(400, 'Hersteller oder Sorte ungültig');
+        const top = await maxScore(t);
+        if (Object.values(p.ratings).some((r) => r < 1 || r > top)) throw new HttpError(400, `Bewertung muss zwischen 1 und ${top} liegen`);
+        const old = await t.all('SELECT id, cat_name, created_by, created_by_name FROM feedings WHERE batch_id = ? ORDER BY id', [batch]);
+        const existing = {};
+        old.forEach((r) => { existing[r.cat_name] = r.id; });
+        const ts = p.ts || nowLocal();
+        for (const [cat, rating] of Object.entries(p.ratings)) {
+          if (cat in existing) {
+            await t.run('UPDATE feedings SET manufacturer_id = ?, food_id = ?, manufacturer_name = ?, food_name = ?, rating = ?, ' +
+              'notes = ?, timestamp = ?, kind = ? WHERE id = ?', [p.mid, p.fid, man.name, food.name, rating, p.notes, ts, p.kind, existing[cat]]);
+          }
+        }
+        for (const [cat, rid] of Object.entries(existing)) {
+          if (!(cat in p.ratings)) await t.run('DELETE FROM feedings WHERE id = ?', [rid]);
+        }
+        const added = {};
+        for (const [cat, r] of Object.entries(p.ratings)) if (!(cat in existing)) added[cat] = r;
+        if (Object.keys(added).length) {
+          const creator = old.length ? { id: old[0].created_by, username: old[0].created_by_name } : LOCAL_USER;
+          await writeFeedings(t, batch, { ...p, ts }, added, creator);
+        }
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/feedings\/batch\/([^/]+)$/, async ({ match }) => {
+      await db.run('DELETE FROM feedings WHERE batch_id = ?', [decodeURIComponent(match[1])]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Spucken (Fotos folgen) ----- */
+    const vomitKeys = async (q) => (await q.all('SELECT key FROM vomit_types WHERE hidden = 0')).map((r) => r.key);
+
+    add('POST', /^\/api\/vomits$/, async ({ form }) => {
+      const f = formOf(form), cat = fstr(f, 'cat_name');
+      if (cat === undefined) throw bad422();
+      const vt = fstr(f, 'vomit_type') || 'food', ts = fstr(f, 'timestamp') || nowLocal(), notes = fstr(f, 'notes') || '';
+      const type = (await vomitKeys(db)).includes(vt) ? vt : 'food';
+      const r = await db.run('INSERT INTO vomits (cat_name, vomit_type, timestamp, notes, image_path, created_by, created_by_name) VALUES (?,?,?,?,?,?,?)',
+        [cat, type, ts, notes, null, LOCAL_USER.id, LOCAL_USER.username]);
+      return { status: 'ok', id: r.lastId };
+    });
+
+    add('PUT', /^\/api\/vomits\/(\d+)$/, async ({ form, match }) => {
+      const id = +match[1], f = formOf(form), cat = fstr(f, 'cat_name');
+      if (cat === undefined) throw bad422();   // FastAPI prüft das Formular vor dem Handler
+      return db.tx(async (t) => {
+        const row = await t.get('SELECT image_path, timestamp, vomit_type FROM vomits WHERE id = ?', [id]);
+        if (!row) throw new HttpError(404, 'Eintrag nicht gefunden');
+        const vt = fstr(f, 'vomit_type') || 'food';
+        const type = ((await vomitKeys(t)).includes(vt) || vt === row.vomit_type) ? vt : 'food';
+        const img = fstr(f, 'remove_image') === '1' ? null : row.image_path;
+        await t.run('UPDATE vomits SET cat_name = ?, vomit_type = ?, timestamp = ?, notes = ?, image_path = ? WHERE id = ?',
+          [cat, type, fstr(f, 'timestamp') || row.timestamp, fstr(f, 'notes') || '', img, id]);
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/vomits\/(\d+)$/, async ({ match }) => {
+      await db.run('DELETE FROM vomits WHERE id = ?', [+match[1]]);
       return { status: 'deleted' };
     });
 

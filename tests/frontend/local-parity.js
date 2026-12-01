@@ -10,7 +10,7 @@ let cookie = '', fails = 0, n = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } };
 
 // Felder, die nie übereinstimmen können (zufällige Kennungen, Zeitstempel der Sync-Metadaten)
-const DROP = new Set(['uid', 'fts', 'cat_uid']);
+const DROP = new Set(['uid', 'fts', 'cat_uid', 'batch_id', 'created_by_name']);
 const norm = (v) => {
   if (Array.isArray(v)) return v.map(norm);
   if (v && typeof v === 'object') {
@@ -30,12 +30,15 @@ const diff = (a, b, path = '') => {
   return `${path}: Server=${JSON.stringify(a)?.slice(0, 120)} lokal=${JSON.stringify(b)?.slice(0, 120)}`;
 };
 
-async function server(method, url, json) {
-  const r = await fetch(BASE + url, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie },
-    body: json === undefined ? undefined : JSON.stringify(json) });
+async function server(method, url, json, form) {
+  const headers = { Cookie: cookie };
+  let body;
+  if (form) { body = new FormData(); for (const [k, v] of Object.entries(form)) body.append(k, v); }
+  else { headers['Content-Type'] = 'application/json'; if (json !== undefined) body = JSON.stringify(json); }
+  const r = await fetch(BASE + url, { method, headers, body });
   const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
-  let body = null; try { body = await r.json(); } catch (_) {}
-  return { status: r.status, body };
+  let b = null; try { b = await r.json(); } catch (_) {}
+  return { status: r.status, body: b };
 }
 
 (async () => {
@@ -46,17 +49,25 @@ async function server(method, url, json) {
   ok(await local.init() === true, 'init legt die Datenbank an');
   ok(await local.init() === false, 'zweites init ändert nichts');
 
-  const localCall = async (method, url, json) => {
-    try { return { status: 200, body: await local.request(method, url, { json }) }; }
+  const localCall = async (method, url, json, form) => {
+    try { return { status: 200, body: await local.request(method, url, { json, form }) }; }
     catch (e) { if (e instanceof LocalAPI.HttpError) return { status: e.status, body: { detail: e.detail } }; throw e; }
   };
-  const step = async (name, method, url, json, tweak) => {
-    const a = await server(method, url, json), b = await localCall(method, url, json);
+  const cmp = (name, a, b, tweak) => {
     const na = norm(a.body), nb = norm(b.body);
     if (tweak) { tweak(na); tweak(nb); }
     const d = a.status !== b.status ? `Status Server=${a.status} lokal=${b.status}` : (a.status === 422 ? null : diff(na, nb));
     ok(!d, `${name}${d ? ' → ' + d : ''}`);
   };
+  const step = async (name, method, url, json, tweak) => cmp(name, await server(method, url, json), await localCall(method, url, json), tweak);
+  const stepM = async (name, method, url, form) => cmp(name, await server(method, url, undefined, form), await localCall(method, url, undefined, form));
+  // Runde über die Notiz finden (die Kennungen sind je Seite zufällig)
+  const stepB = async (name, method, note, json) => {
+    const find = (rows) => { const r = rows.find((x) => x.notes === note); return r ? r.batch_id : 'unbekannt'; };
+    const bs = find((await server('GET', '/api/feedings')).body), bl = find((await localCall('GET', '/api/feedings')).body);
+    cmp(name, await server(method, '/api/feedings/batch/' + bs, json), await localCall(method, '/api/feedings/batch/' + bl, json));
+  };
+
   const noFeatures = (o) => { if (o) delete o.features; };   // Funktions-Schalter sind bewusst nicht identisch
 
   // ---- Lesen ----
@@ -170,6 +181,52 @@ async function server(method, url, json) {
   await step('Hersteller löschen (mit Sorten)', 'DELETE', '/api/manufacturers/6');
   await step('Hersteller löschen unbekannt', 'DELETE', '/api/manufacturers/999');
   await state('Endzustand');
+
+  // ---- Fütterungen ----
+  const F = (o) => ({ manufacturer_id: 1, food_id: 1, timestamp: '2026-11-01T08:00', kind: 'food', ...o });
+  await step('Fütterung A', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 3, Nalaa: 2 }, notes: 'A' }));
+  await step('Fütterung B (Snack)', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 1 }, notes: 'B', kind: 'snack', timestamp: '2026-11-01T10:00' }));
+  await step('Fütterung C (Art ungültig)', 'POST', '/api/feedings', F({ cat_ratings: { Nalaa: 3 }, notes: 'C', kind: 'x', timestamp: '2026-11-01T12:00' }));
+  await step('Fütterung D (Notiz null, unbekanntes Tier)', 'POST', '/api/feedings', F({ cat_ratings: { Phantom: 2 }, notes: null, timestamp: '2026-11-01T13:00' }));
+  await step('Fütterung ohne Tiere', 'POST', '/api/feedings', F({ cat_ratings: {} }));
+  await step('Fütterung Bewertung 4', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 4 } }));
+  await step('Fütterung Bewertung 0', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 0 } }));
+  await step('Fütterung Hersteller unbekannt', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 3 }, manufacturer_id: 999 }));
+  await step('Fütterung Sorte unbekannt', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 3 }, food_id: 999 }));
+  await step('Fütterung ohne Hersteller', 'POST', '/api/feedings', { cat_ratings: { Mia: 3 }, food_id: 1 });
+  await step('Fütterung Bewertung Text', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 'x' } }));
+  await step('Fütterung falscher Typ', 'POST', '/api/feedings', F({ cat_ratings: [1] }));
+  await step('Fütterungen lesen', 'GET', '/api/feedings');
+  await state('Zustand nach Fütterungen');
+
+  await stepB('Runde A bearbeiten (Tier raus, neues rein)', 'PUT', 'A', F({ cat_ratings: { Mia: 1, Luna: 2 }, notes: 'A2', kind: 'snack', timestamp: '2026-11-01T08:30' }));
+  await state('Zustand nach Bearbeiten');
+  await stepB('Runde bearbeiten ohne Tiere', 'PUT', 'A2', F({ cat_ratings: {} }));
+  await stepB('Runde bearbeiten Bewertung 9', 'PUT', 'A2', F({ cat_ratings: { Mia: 9 } }));
+  await stepB('Runde bearbeiten Hersteller ungültig', 'PUT', 'A2', F({ cat_ratings: { Mia: 1 }, manufacturer_id: 999 }));
+  await step('Unbekannte Runde bearbeiten', 'PUT', '/api/feedings/batch/gibtsnicht', F({ cat_ratings: { Mia: 2 }, notes: 'E' }));
+  await stepB('Runde löschen', 'DELETE', 'B');
+  await step('Unbekannte Runde löschen', 'DELETE', '/api/feedings/batch/gibtsnicht');
+  await state('Zustand nach Löschen');
+
+  // ---- Spucken (ohne Foto) ----
+  await stepM('Spucken Mia', 'POST', '/api/vomits', { cat_name: 'Mia', vomit_type: 'food', timestamp: '2026-11-01T09:00', notes: 'v1' });
+  await stepM('Spucken Galle', 'POST', '/api/vomits', { cat_name: 'Nalaa', vomit_type: 'bile_grass', timestamp: '2026-11-01T20:00', notes: 'v2' });
+  await stepM('Spucken Unbekannt', 'POST', '/api/vomits', { cat_name: 'Unbekannt', vomit_type: 'other', timestamp: '2026-11-01T11:00', notes: 'v3' });
+  await stepM('Spucken Art ungültig', 'POST', '/api/vomits', { cat_name: 'Mia', vomit_type: 'zzz', timestamp: '2026-11-01T14:00' });
+  await stepM('Spucken unbekanntes Tier', 'POST', '/api/vomits', { cat_name: 'Geist', timestamp: '2026-11-02T08:00' });
+  await stepM('Spucken ohne Tier', 'POST', '/api/vomits', { timestamp: '2026-11-01T14:00' });
+  await stepM('Spucken leeres Tier', 'POST', '/api/vomits', { cat_name: '', timestamp: '2026-11-01T14:00' });
+  await step('Spucken lesen', 'GET', '/api/vomits');
+  await state('Zustand nach Spucken');
+  await stepM('Spucken bearbeiten', 'PUT', '/api/vomits/1', { cat_name: 'Nalaa', vomit_type: 'hairball', timestamp: '2026-11-01T09:30', notes: 'neu' });
+  await stepM('Spucken bearbeiten ohne Zeit und Notiz', 'PUT', '/api/vomits/3', { cat_name: 'Mia', vomit_type: 'food' });
+  await stepM('Spucken bearbeiten Foto entfernen', 'PUT', '/api/vomits/3', { cat_name: 'Mia', remove_image: '1' });
+  await stepM('Spucken bearbeiten unbekannt', 'PUT', '/api/vomits/999', { cat_name: 'Mia' });
+  await stepM('Spucken bearbeiten ohne Tier', 'PUT', '/api/vomits/1', { notes: 'x' });
+  await step('Spucken löschen', 'DELETE', '/api/vomits/2');
+  await step('Spucken löschen unbekannt', 'DELETE', '/api/vomits/999');
+  await state('Endzustand 2');
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);
