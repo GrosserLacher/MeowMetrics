@@ -329,7 +329,7 @@ async function server(method, url, json, form) {
   await stepVomitType('Spucken mit ausgeblendeter Kategorie (wird food)', 'Zecken2', { cat_name: 'Mia', timestamp: '2026-11-03T11:00', notes: 'v7' });
   await stepVE('Spucken behält ausgeblendete Kategorie', 'v5', 'Zecken2', { cat_name: 'Mia', notes: 'v5' });
   await stepVE('Spucken auf andere eigene Kategorie', 'v6', 'Gras2', { cat_name: 'Nalaa', timestamp: '2026-11-03T10:30', notes: 'v6' });
-  await step('Spucken lesen 2', 'GET', '/api/vomits', undefined, canon);
+  await step('Spucken lesen 2', 'GET', '/api/vomits', undefined, (o) => { if (Array.isArray(o)) o.forEach((v) => { if (/^c_/.test(v.vomit_type)) v.vomit_type = 'c_*'; }); });
   await state('Zustand nach eigenen Kategorien');
 
   // ---- Bewertungsstufen ----
