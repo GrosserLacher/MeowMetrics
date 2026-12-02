@@ -234,6 +234,27 @@
   /* Wie FastAPI: ein leerer Text in einem Formularfeld gilt als nicht gesendet */
   const fstr = (o, k) => (typeof o[k] === 'string' && o[k] !== '') ? o[k] : undefined;
 
+  /* ---------- Präparate, Einstellungen, Kategorien ---------- */
+  const defBool = (j, k, d) => { if (j[k] === undefined) return d; if (typeof j[k] !== 'boolean') throw bad422(); return j[k]; };
+  const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const BUILTIN_VOMIT = ['food', 'bile_grass', 'hairball', 'other'];
+  const setMeta = (q, k, v) => q.run('INSERT OR REPLACE INTO local_meta (key, value) VALUES (?, ?)', [k, v]);
+
+  function isoOk(s) {   // wie datetime.fromisoformat für die üblichen Formen
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2})(?::(\d{2}))?)?$/.exec(s);
+    if (!m || !parseDay(`${m[1]}-${m[2]}-${m[3]}`)) return false;
+    return +(m[4] || 0) < 24 && +(m[5] || 0) < 60;
+  }
+
+  async function ensureDefaultDrink(t) {   // wie _ensure_default_drink
+    const row = await t.get("SELECT value FROM settings WHERE key = 'default_drink'");
+    const name = row ? row.value : 'Wasser';
+    if (await t.get("SELECT 1 AS x FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id WHERE m.kind = 'drink' AND f.name = ?", [name])) return;
+    const m = await t.get("SELECT id FROM manufacturers WHERE name = 'Standard' AND kind = 'drink'");
+    const mid = m ? m.id : (await t.run("INSERT INTO manufacturers (name, kind) VALUES ('Standard', 'drink')")).lastId;
+    await t.run('INSERT OR IGNORE INTO foods (manufacturer_id, name) VALUES (?, ?)', [mid, name]);
+  }
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
@@ -547,6 +568,166 @@
     add('DELETE', /^\/api\/vomits\/(\d+)$/, async ({ match }) => {
       await db.run('DELETE FROM vomits WHERE id = ?', [+match[1]]);
       return { status: 'deleted' };
+    });
+
+    /* ----- Präparate ----- */
+    const medBody = (json) => {
+      const j = body(json);
+      return { name: reqStr(j, 'name').trim(), dose: cut(defStr(j, 'dose', '').trim(), 60), unit: cut(defStr(j, 'unit', '').trim(), 30) };
+    };
+
+    add('POST', /^\/api\/meds$/, async ({ json }) => {
+      const p = medBody(json);
+      if (!p.name) throw new HttpError(400, 'Name darf nicht leer sein');
+      return db.tx(async (t) => {
+        if (await t.get('SELECT 1 AS x FROM meds WHERE hidden = 0 AND lower(name) = lower(?)', [p.name])) throw new HttpError(400, 'Dieses Präparat existiert bereits');
+        const nxt = (await t.get('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM meds')).n;
+        const r = await t.run('INSERT INTO meds (name, dose, unit, sort) VALUES (?, ?, ?, ?)', [p.name, p.dose, p.unit, nxt]);
+        return { id: r.lastId, name: p.name, dose: p.dose, unit: p.unit };
+      });
+    });
+
+    add('PUT', /^\/api\/meds\/(\d+)$/, async ({ json, match }) => {
+      const id = +match[1], p = medBody(json);
+      if (!p.name) throw new HttpError(400, 'Name darf nicht leer sein');
+      return db.tx(async (t) => {
+        if (await t.get('SELECT 1 AS x FROM meds WHERE hidden = 0 AND id != ? AND lower(name) = lower(?)', [id, p.name])) throw new HttpError(400, 'Dieses Präparat existiert bereits');
+        await t.run('UPDATE meds SET name = ?, dose = ?, unit = ? WHERE id = ?', [p.name, p.dose, p.unit, id]);   // wie am Server: kein 404
+        await t.run('UPDATE med_logs SET med_name = ? WHERE med_id = ?', [p.name, id]);
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/meds\/(\d+)$/, async ({ match }) => {
+      await db.run('UPDATE meds SET hidden = 1 WHERE id = ?', [+match[1]]);
+      return { status: 'hidden' };
+    });
+
+    /* ----- Präparat-Einträge ----- */
+    add('POST', /^\/api\/med-logs$/, async ({ json }) => {
+      const j = body(json);
+      if (!Array.isArray(j.cat_names) || j.cat_names.some((x) => typeof x !== 'string')) throw bad422();
+      const medId = reqInt(j, 'med_id'), dose = cut(defStr(j, 'dose', '').trim(), 60), wf = defBool(j, 'with_food', false);
+      const tsRaw = optStr(j, 'timestamp'), notes = (optStr(j, 'notes') || '').trim();
+      const names = [...new Set(j.cat_names.map((x) => x.trim()))].filter(Boolean);
+      if (!names.length) throw new HttpError(400, 'Bitte mindestens ein Tier wählen');
+      const ts = cut(tsRaw || nowLocal(), 16);
+      if (!isoOk(ts)) throw new HttpError(400, 'Zeitpunkt ungültig');
+      return db.tx(async (t) => {
+        const med = await t.get('SELECT id, name FROM meds WHERE id = ?', [medId]);
+        if (!med) throw new HttpError(400, 'Präparat nicht gefunden');
+        const cats = new Map((await t.all('SELECT id, name FROM cats')).map((r) => [r.name, r.id]));
+        const missing = names.filter((n) => !cats.has(n));
+        if (missing.length) throw new HttpError(400, 'Unbekanntes Tier: ' + missing.join(', '));
+        const batch = crypto.randomUUID().replace(/-/g, '');
+        for (const n of names) {
+          await t.run('INSERT INTO med_logs (batch_id, cat_id, cat_name, med_id, med_name, dose, with_food, timestamp, notes, created_by, created_by_name) ' +
+          'VALUES (?,?,?,?,?,?,?,?,?,?,?)', [batch, cats.get(n), n, med.id, med.name, dose, wf ? 1 : 0, ts, notes, LOCAL_USER.id, LOCAL_USER.username]);
+        }
+        return { batch_id: batch, count: names.length };
+      });
+    });
+
+    add('PUT', /^\/api\/med-logs\/batch\/([^/]+)$/, async ({ json, match }) => {
+      const j = body(json), dose = cut(defStr(j, 'dose', '').trim(), 60), wf = defBool(j, 'with_food', false);
+      const ts = cut(reqStr(j, 'timestamp'), 16), notes = (optStr(j, 'notes') || '').trim(), batch = decodeURIComponent(match[1]);
+      if (!isoOk(ts)) throw new HttpError(400, 'Zeitpunkt ungültig');
+      return db.tx(async (t) => {
+        if (!(await t.get('SELECT 1 AS x FROM med_logs WHERE batch_id = ?', [batch]))) throw new HttpError(404, 'Eintrag nicht gefunden');
+        await t.run('UPDATE med_logs SET dose = ?, with_food = ?, timestamp = ?, notes = ? WHERE batch_id = ?', [dose, wf ? 1 : 0, ts, notes, batch]);
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/med-logs\/batch\/([^/]+)$/, async ({ match }) => {
+      await db.run('DELETE FROM med_logs WHERE batch_id = ?', [decodeURIComponent(match[1])]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Spuck-Kategorien ----- */
+    const vtBody = (json) => {
+      const j = body(json);
+      return { label: reqStr(j, 'label').trim(), emoji: defStr(j, 'emoji', '').trim(), relevant: defBool(j, 'relevant', true) };
+    };
+
+    add('POST', /^\/api\/vomit-types$/, async ({ json }) => {
+      const p = vtBody(json);
+      if (!p.label) throw new HttpError(400, 'Name darf nicht leer sein');
+      const key = 'c_' + hex(3);
+      await db.tx(async (t) => {
+        const pos = (await t.get('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM vomit_types')).n;
+        await t.run('INSERT INTO vomit_types (key, label, emoji, relevant, sort) VALUES (?, ?, ?, ?, ?)', [key, p.label, p.emoji, p.relevant ? 1 : 0, pos]);
+      });
+      return { key };
+    });
+
+    add('PUT', /^\/api\/vomit-types\/([^/]+)$/, async ({ json, match }) => {
+      const p = vtBody(json);   // wie am Server: leere Bezeichnung und unbekannter Schlüssel werden nicht beanstandet
+      await db.run('UPDATE vomit_types SET label = ?, emoji = ?, relevant = ? WHERE key = ?', [p.label, p.emoji, p.relevant ? 1 : 0, decodeURIComponent(match[1])]);
+      return { status: 'ok' };
+    });
+
+    add('DELETE', /^\/api\/vomit-types\/([^/]+)$/, async ({ match }) => {
+      const key = decodeURIComponent(match[1]);
+      if (BUILTIN_VOMIT.includes(key)) throw new HttpError(400, 'Standard-Kategorien koennen nicht geloescht werden');
+      await db.run('UPDATE vomit_types SET hidden = 1 WHERE key = ?', [key]);
+      return { status: 'hidden' };
+    });
+
+    /* ----- Bewertungsstufen und Standardgetränk ----- */
+    add('PUT', /^\/api\/rating-levels$/, async ({ json }) => {
+      if (!Array.isArray(json)) throw bad422();
+      const levels = json.map((l) => { const j = body(l); return { score: reqInt(j, 'score'), label: reqStr(j, 'label'), emoji: defStr(j, 'emoji', '') }; });
+      const scores = levels.map((l) => l.score).sort((a, b) => a - b);
+      if (levels.length < 2 || levels.length > 7 || scores.some((s, i) => s !== i + 1)) throw new HttpError(400, '2 bis 7 Stufen mit den Punkten 1..N erforderlich');
+      if (levels.some((l) => !l.label.trim())) throw new HttpError(400, 'Jede Stufe braucht einen Namen');
+      return db.tx(async (t) => {
+        const used = ((await t.get('SELECT MAX(rating) AS m FROM feedings')) || {}).m || 0;
+        if (used > levels.length) throw new HttpError(409, 'Eine entfernte Stufe wird noch in Eintraegen verwendet');
+        await t.run('DELETE FROM rating_levels');
+        for (const l of levels) await t.run('INSERT INTO rating_levels (score, label, emoji) VALUES (?, ?, ?)', [l.score, l.label.trim(), l.emoji.trim()]);
+        for (const l of levels) if (l.score <= 3) await t.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', ['rating_' + l.score, l.label.trim()]);
+        return { status: 'ok' };
+      });
+    });
+
+    add('PUT', /^\/api\/default-drink$/, async ({ json }) => {
+      const name = reqStr(body(json), 'name').trim() || 'Wasser';
+      await db.tx(async (t) => {
+        await t.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('default_drink', ?)", [name]);
+        await ensureDefaultDrink(t);
+      });
+      return { name };
+    });
+
+    /* ----- Funktionen und Einstellungen ----- */
+    add('PUT', /^\/api\/features$/, async ({ json }) => {
+      const j = body(json);
+      let feats = null, sd = null;
+      if (j.features !== undefined && j.features !== null) {
+        if (typeof j.features !== 'object' || Array.isArray(j.features) || Object.values(j.features).some((v) => typeof v !== 'boolean')) throw bad422();
+        feats = j.features;
+      }
+      if (j.setup_done !== undefined && j.setup_done !== null) { if (typeof j.setup_done !== 'boolean') throw bad422(); sd = j.setup_done; }
+      return db.tx(async (t) => {
+        if (feats) {
+          const unknown = Object.keys(feats).filter((k) => !FEATURE_KEYS.includes(k));
+          if (unknown.length) throw new HttpError(400, 'Unbekannte Funktion: ' + unknown.join(', '));
+        }
+        const cur = (await R.features(t)).features;
+        if (feats) Object.assign(cur, feats);
+        await setMeta(t, 'features', JSON.stringify(cur));
+        if (sd !== null) await setMeta(t, 'features_setup_done', sd ? '1' : '0');
+        const out = await R.features(t);
+        return { features: out.features, setup_done: out.setup_done };
+      });
+    });
+
+    add('PUT', /^\/api\/prefs$/, async ({ json }) => {
+      const raw = JSON.stringify(body(json));
+      if (raw.length > 100000) throw new HttpError(413, 'Einstellungen zu groß');
+      await setMeta(db, 'prefs', raw);
+      return { status: 'ok' };
     });
 
     async function request(method, url, o) {

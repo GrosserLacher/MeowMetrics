@@ -67,8 +67,42 @@ async function server(method, url, json, form) {
     const bs = find((await server('GET', '/api/feedings')).body), bl = find((await localCall('GET', '/api/feedings')).body);
     cmp(name, await server(method, '/api/feedings/batch/' + bs, json), await localCall(method, '/api/feedings/batch/' + bl, json));
   };
+  // Ab Hier
+  const stepBM = async (name, method, note, json) => {   // Medikamenten-Runde über die Notiz finden
+    const find = (rows) => { const r = rows.find((x) => x.notes === note); return r ? r.batch_id : 'unbekannt'; };
+    const bs = find((await server('GET', '/api/med-logs')).body), bl = find((await localCall('GET', '/api/med-logs')).body);
+    cmp(name, await server(method, '/api/med-logs/batch/' + bs, json), await localCall(method, '/api/med-logs/batch/' + bl, json));
+  };
+  const vtKey = async (label) => {   // Schlüssel einer eigenen Kategorie über die Bezeichnung finden
+    const f = (rows) => { const r = rows.find((x) => x.label === label); return r ? r.key : 'unbekannt'; };
+    return [f((await server('GET', '/api/vomit-types?include_hidden=true')).body), f((await localCall('GET', '/api/vomit-types?include_hidden=true')).body)];
+  };
+  const stepVT = async (name, method, label, json) => {
+    const [ks, kl] = await vtKey(label);
+    cmp(name, await server(method, '/api/vomit-types/' + ks, json), await localCall(method, '/api/vomit-types/' + kl, json));
+  };
+  const stepVomitType = async (name, label, form) => {   // Spuck-Ereignis anlegen mit eigener Kategorie
+    const [ks, kl] = await vtKey(label);
+    cmp(name, await server('POST', '/api/vomits', undefined, { ...form, vomit_type: ks }), await localCall('POST', '/api/vomits', undefined, { ...form, vomit_type: kl }));
+  };
+  const stepVE = async (name, note, label, form) => {   // Spuck-Ereignis über die Notiz finden und bearbeiten
+    const idOf = (rows) => { const r = rows.find((x) => x.notes === note); return r ? r.id : 0; };
+    const is = idOf((await server('GET', '/api/vomits')).body), il = idOf((await localCall('GET', '/api/vomits')).body);
+    const [ks, kl] = await vtKey(label);
+    cmp(name, await server('PUT', '/api/vomits/' + is, undefined, { ...form, vomit_type: ks }), await localCall('PUT', '/api/vomits/' + il, undefined, { ...form, vomit_type: kl }));
+  };
+  const noKey = (o) => { if (o) delete o.key; };
+  // Ende
 
   const noFeatures = (o) => { if (o) delete o.features; };   // Funktions-Schalter sind bewusst nicht identisch
+
+  const canon = (o) => {
+    if (!o) return;
+    noFeatures(o);
+    const fix = (arr) => { const m = {}; arr.forEach((t) => { if (/^c_/.test(t.key)) { m[t.key] = 'c_' + t.label; t.key = m[t.key]; } }); return m; };
+    if (Array.isArray(o)) { fix(o); return; }
+    if (o.vomit_types) { const m = fix(o.vomit_types); (o.vomits || []).forEach((v) => { if (m[v.vomit_type]) v.vomit_type = m[v.vomit_type]; }); }
+  };
 
   // ---- Lesen ----
   await step('bootstrap', 'GET', '/api/bootstrap', undefined, noFeatures);
@@ -82,7 +116,7 @@ async function server(method, url, json, form) {
   await step('health overview', 'GET', '/api/health/overview');
   await step('vaccine-types', 'GET', '/api/health/vaccine-types');
 
-  const state = (name) => step(name, 'GET', '/api/bootstrap', undefined, noFeatures);
+  const state = (name) => step(name, 'GET', '/api/bootstrap', undefined, canon);
 
   // ---- Tiere ----
   await step('Tier Mia', 'POST', '/api/animals', { name: 'Mia', species: 'cat', birthday: '2020-05-01' });
@@ -227,6 +261,122 @@ async function server(method, url, json, form) {
   await step('Spucken löschen', 'DELETE', '/api/vomits/2');
   await step('Spucken löschen unbekannt', 'DELETE', '/api/vomits/999');
   await state('Endzustand 2');
+
+  // ---- Präparate ----
+  await step('Präparat 1', 'POST', '/api/meds', { name: 'Tablette A', dose: '1', unit: 'Tablette' });
+  await step('Präparat 2 (getrimmt)', 'POST', '/api/meds', { name: ' Paste ', dose: ' 2 ', unit: 'ml' });
+  await step('Präparat 3 (Kürzen)', 'POST', '/api/meds', { name: 'Lang', dose: 'x'.repeat(70), unit: 'u'.repeat(40) });
+  await step('Präparat doppelt (Groß/Klein)', 'POST', '/api/meds', { name: 'tablette a' });
+  await step('Präparat leer', 'POST', '/api/meds', { name: '  ' });
+  await step('Präparat ohne Name', 'POST', '/api/meds', {});
+  await step('Präparat Dosis falscher Typ', 'POST', '/api/meds', { name: 'Q', dose: 5 });
+  await step('Präparate lesen', 'GET', '/api/meds');
+
+  await step('Gabe 1', 'POST', '/api/med-logs', { cat_names: ['Mia', 'Nalaa', ' Mia '], med_id: 1, dose: '1 Tablette', with_food: true, timestamp: '2026-11-01T08:00', notes: 'M1' });
+  await step('Gabe 2', 'POST', '/api/med-logs', { cat_names: ['Mia'], med_id: 2, dose: ' 2 ml ', timestamp: '2026-11-01T18:00', notes: ' M2 ' });
+  await step('Gabe nur Datum', 'POST', '/api/med-logs', { cat_names: ['Nalaa'], med_id: 1, timestamp: '2026-11-03', notes: null });
+  await step('Gabe unbekanntes Tier', 'POST', '/api/med-logs', { cat_names: ['Mia', 'Geist', 'Phantom'], med_id: 1, timestamp: '2026-11-01T08:00' });
+  await step('Gabe ohne Tiere', 'POST', '/api/med-logs', { cat_names: [], med_id: 1, timestamp: '2026-11-01T08:00' });
+  await step('Gabe nur Leerzeichen', 'POST', '/api/med-logs', { cat_names: ['  '], med_id: 1 });
+  await step('Gabe Zeit ungültig', 'POST', '/api/med-logs', { cat_names: ['Mia'], med_id: 1, timestamp: 'xyz' });
+  await step('Gabe Zeit 13. Monat', 'POST', '/api/med-logs', { cat_names: ['Mia'], med_id: 1, timestamp: '2026-13-45T99:99' });
+  await step('Gabe Fehlerreihenfolge (Zeit vor Präparat)', 'POST', '/api/med-logs', { cat_names: ['Mia'], med_id: 999, timestamp: 'xyz' });
+  await step('Gabe Fehlerreihenfolge (Tiere vor Zeit)', 'POST', '/api/med-logs', { cat_names: [], med_id: 999, timestamp: 'xyz' });
+  await step('Gabe Präparat unbekannt', 'POST', '/api/med-logs', { cat_names: ['Mia'], med_id: 999, timestamp: '2026-11-01T08:00' });
+  await step('Gabe ohne Präparat', 'POST', '/api/med-logs', { cat_names: ['Mia'] });
+  await step('Gabe falscher Typ', 'POST', '/api/med-logs', { cat_names: 'Mia', med_id: 1 });
+  await step('Gabe with_food Text', 'POST', '/api/med-logs', { cat_names: ['Mia'], med_id: 1, with_food: 'x' });
+  await step('Gaben lesen', 'GET', '/api/med-logs');
+  await state('Zustand nach Präparaten');
+
+  await step('Präparat umbenennen', 'PUT', '/api/meds/1', { name: 'Tablette B', dose: '2', unit: 'Stück' });
+  await step('Präparat umbenennen doppelt', 'PUT', '/api/meds/1', { name: 'Paste' });
+  await step('Präparat umbenennen leer', 'PUT', '/api/meds/1', { name: '' });
+  await step('Präparat umbenennen unbekannt', 'PUT', '/api/meds/999', { name: 'Gibtsnicht' });
+  await step('Präparat umbenennen ohne Name', 'PUT', '/api/meds/1', {});
+  await stepBM('Gabe bearbeiten', 'PUT', 'M1', { dose: ' 3 Stück ', with_food: false, timestamp: '2026-11-01T09:00', notes: 'M1b' });
+  await stepBM('Gabe bearbeiten Zeit ungültig', 'PUT', 'M1b', { dose: '1', timestamp: 'xyz' });
+  await stepBM('Gabe bearbeiten ohne Zeit', 'PUT', 'M1b', { dose: '1' });
+  await step('Unbekannte Gabe bearbeiten', 'PUT', '/api/med-logs/batch/gibtsnicht', { dose: '1', timestamp: '2026-11-01T09:00' });
+  await step('Unbekannte Gabe, Zeit ungültig', 'PUT', '/api/med-logs/batch/gibtsnicht', { dose: '1', timestamp: 'xyz' });
+  await stepBM('Gabe löschen', 'DELETE', 'M2');
+  await step('Unbekannte Gabe löschen', 'DELETE', '/api/med-logs/batch/gibtsnicht');
+  await step('Präparat ausblenden', 'DELETE', '/api/meds/3');
+  await step('Präparat ausblenden unbekannt', 'DELETE', '/api/meds/999');
+  await step('Präparat nach Ausblenden wieder anlegen', 'POST', '/api/meds', { name: 'Lang' });
+  await step('Präparate lesen 2', 'GET', '/api/meds');
+  await state('Zustand nach Präparat-Änderungen');
+
+  // ---- Spuck-Kategorien ----
+  await step('Kategorie Zecken', 'POST', '/api/vomit-types', { label: ' Zecken ', emoji: ' 🐛 ', relevant: false }, noKey);
+  await step('Kategorie Gras2 (Standardwerte)', 'POST', '/api/vomit-types', { label: 'Gras2' }, noKey);
+  await step('Kategorie leer', 'POST', '/api/vomit-types', { label: '  ' });
+  await step('Kategorie ohne Bezeichnung', 'POST', '/api/vomit-types', {});
+  await step('Kategorie relevant Text', 'POST', '/api/vomit-types', { label: 'Q', relevant: 'x' });
+  await step('Kategorien lesen', 'GET', '/api/vomit-types?include_hidden=true', undefined, canon);
+  await stepVT('Kategorie bearbeiten', 'PUT', 'Zecken', { label: '  Zecken2  ', emoji: '', relevant: true });
+  await step('Standard-Kategorie bearbeiten', 'PUT', '/api/vomit-types/hairball', { label: 'Haarballen!', emoji: '🧶', relevant: true });
+  await step('Standard-Kategorie zurück', 'PUT', '/api/vomit-types/hairball', { label: 'Haarballen', emoji: '🧶', relevant: false });
+  await step('Kategorie unbekannt bearbeiten', 'PUT', '/api/vomit-types/c_nope', { label: 'Q' });
+  await step('Kategorie bearbeiten ohne Bezeichnung', 'PUT', '/api/vomit-types/hairball', {});
+  await step('Standard-Kategorie löschen', 'DELETE', '/api/vomit-types/food');
+  await step('Standard-Kategorie löschen (other)', 'DELETE', '/api/vomit-types/other');
+  await state('Zustand nach Kategorien');
+  await stepVomitType('Spucken mit eigener Kategorie', 'Zecken2', { cat_name: 'Mia', timestamp: '2026-11-03T09:00', notes: 'v5' });
+  await stepVomitType('Spucken 2 mit eigener Kategorie', 'Gras2', { cat_name: 'Mia', timestamp: '2026-11-03T10:00', notes: 'v6' });
+  await stepVT('Kategorie Zecken2 ausblenden', 'DELETE', 'Zecken2');
+  await step('Kategorie unbekannt ausblenden', 'DELETE', '/api/vomit-types/c_nope');
+  await stepVomitType('Spucken mit ausgeblendeter Kategorie (wird food)', 'Zecken2', { cat_name: 'Mia', timestamp: '2026-11-03T11:00', notes: 'v7' });
+  await stepVE('Spucken behält ausgeblendete Kategorie', 'v5', 'Zecken2', { cat_name: 'Mia', notes: 'v5' });
+  await stepVE('Spucken auf andere eigene Kategorie', 'v6', 'Gras2', { cat_name: 'Nalaa', timestamp: '2026-11-03T10:30', notes: 'v6' });
+  await step('Spucken lesen 2', 'GET', '/api/vomits', undefined, canon);
+  await state('Zustand nach eigenen Kategorien');
+
+  // ---- Bewertungsstufen ----
+  const L = (n) => Array.from({ length: n }, (_, i) => ({ score: n - i, label: ' Stufe' + (n - i) + ' ', emoji: i === 0 ? ' 🎉 ' : '' }));
+  await step('Stufen 4', 'PUT', '/api/rating-levels', L(4));
+  await step('Fütterung mit 4', 'POST', '/api/feedings', F({ cat_ratings: { Mia: 4 }, notes: 'R4', timestamp: '2026-11-04T08:00' }));
+  await step('Stufen 3 (4 noch benutzt)', 'PUT', '/api/rating-levels', L(3));
+  await stepB('Runde R4 löschen', 'DELETE', 'R4');
+  await step('Stufen 3', 'PUT', '/api/rating-levels', L(3));
+  await step('Stufen 2 (3 noch benutzt)', 'PUT', '/api/rating-levels', L(2));
+  await step('Stufen 1', 'PUT', '/api/rating-levels', L(1));
+  await step('Stufen 8', 'PUT', '/api/rating-levels', L(8));
+  await step('Stufen 1,2,4', 'PUT', '/api/rating-levels', [{ score: 1, label: 'a' }, { score: 2, label: 'b' }, { score: 4, label: 'c' }]);
+  await step('Stufen doppelt', 'PUT', '/api/rating-levels', [{ score: 1, label: 'a' }, { score: 1, label: 'b' }, { score: 2, label: 'c' }]);
+  await step('Stufe ohne Namen', 'PUT', '/api/rating-levels', [{ score: 1, label: 'a' }, { score: 2, label: '  ' }]);
+  await step('Stufen kein Array', 'PUT', '/api/rating-levels', { score: 1 });
+  await step('Stufe ohne Punkte', 'PUT', '/api/rating-levels', [{ label: 'a' }, { score: 2, label: 'b' }]);
+  await step('Stufen lesen', 'GET', '/api/rating-levels');
+  await state('Zustand nach Stufen');
+
+  // ---- Standardgetränk ----
+  await step('Standardgetränk neu', 'PUT', '/api/default-drink', { name: ' Katzenmilch ' });
+  await step('Standardgetränk vorhanden (anderer Hersteller)', 'PUT', '/api/default-drink', { name: 'Ente' });
+  await step('Standardgetränk leer → Wasser', 'PUT', '/api/default-drink', { name: '   ' });
+  await step('Standardgetränk ohne Name', 'PUT', '/api/default-drink', {});
+  await step('Standardgetränk lesen', 'GET', '/api/default-drink');
+  for (const k of ['drink']) await step('Katalog ' + k + ' 2', 'GET', '/api/catalog?kind=' + k);
+  await state('Zustand nach Standardgetränk');
+
+  // ---- Funktionen und Einstellungen ----
+  await step('Funktionen lesen', 'GET', '/api/features');
+  await step('Funktionen ausschalten', 'PUT', '/api/features', { features: { stool: false, push: false } });
+  await step('Funktionen setup_done', 'PUT', '/api/features', { setup_done: true });
+  await step('Funktionen leer', 'PUT', '/api/features', {});
+  await step('Funktionen unbekannt', 'PUT', '/api/features', { features: { xyz: true, abc: false } });
+  await step('Funktionen Text statt Bool', 'PUT', '/api/features', { features: { stool: 'x' } });
+  await step('Funktionen kein Objekt', 'PUT', '/api/features', { features: [1] });
+  await step('Funktionen an und setup_done aus', 'PUT', '/api/features', { features: { stool: true }, setup_done: false });
+  await step('Funktionen lesen 2', 'GET', '/api/features');
+  await step('Einstellungen lesen', 'GET', '/api/prefs');
+  await step('Einstellungen speichern', 'PUT', '/api/prefs', { a: 1, ui: { x: 'ü', cc: { 1: '#fff' } }, hd: 1 });
+  await step('Einstellungen lesen 2', 'GET', '/api/prefs');
+  await step('Einstellungen kein Objekt', 'PUT', '/api/prefs', [1]);
+  await step('Einstellungen zu groß', 'PUT', '/api/prefs', { a: 'x'.repeat(100001) });
+  await step('Einstellungen lesen 3 (unverändert)', 'GET', '/api/prefs');
+  await step('Einstellungen leeren', 'PUT', '/api/prefs', {});
+  await state('Endzustand 3');
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);
