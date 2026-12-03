@@ -12,6 +12,7 @@ const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } };
 // Felder, die nie übereinstimmen können (zufällige Kennungen, Zeitstempel der Sync-Metadaten)
 const DROP = new Set(['uid', 'fts', 'cat_uid', 'batch_id', 'created_by_name']);
 const norm = (v) => {
+  if (typeof v === 'string') return v.replace(/^(\/uploads\/[a-z]+(?:_\d+)?)_\d{8}_\d{6}(?:_\d{6})?(_\d)?(\.\w+)$/, '$1_*$2$3');
   if (Array.isArray(v)) return v.map(norm);
   if (v && typeof v === 'object') {
     const o = {};
@@ -33,7 +34,7 @@ const diff = (a, b, path = '') => {
 async function server(method, url, json, form) {
   const headers = { Cookie: cookie };
   let body;
-  if (form) { body = new FormData(); for (const [k, v] of Object.entries(form)) body.append(k, v); }
+  if (form) { body = new FormData(); for (const [k, v] of Object.entries(form)) { if (Array.isArray(v)) v.forEach((x) => body.append(k, x)); else body.append(k, v); } }
   else { headers['Content-Type'] = 'application/json'; if (json !== undefined) body = JSON.stringify(json); }
   const r = await fetch(BASE + url, { method, headers, body });
   const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
@@ -45,7 +46,9 @@ async function server(method, url, json, form) {
   let r = await server('POST', '/api/setup-admin', { username: 'admin', password: 'geheim1234' });
   if (r.status !== 200) await server('POST', '/api/login', { username: 'admin', password: 'geheim1234' });
 
-  const local = LocalAPI.create(createDB(nodeDriver()), window.LOCAL_SCHEMA);
+  const store = new Map();   // Dateispeicher der lokalen Variante (im Test im Speicher)
+  const files = { put: async (n, b) => { store.set(n, b); }, remove: async (n) => { store.delete(n); } };
+  const local = LocalAPI.create(createDB(nodeDriver()), window.LOCAL_SCHEMA, files);
   ok(await local.init() === true, 'init legt die Datenbank an');
   ok(await local.init() === false, 'zweites init ändert nichts');
 
@@ -102,6 +105,46 @@ async function server(method, url, json, form) {
     const fix = (arr) => { const m = {}; arr.forEach((t) => { if (/^c_/.test(t.key)) { m[t.key] = 'c_' + t.label; t.key = m[t.key]; } }); return m; };
     if (Array.isArray(o)) { fix(o); return; }
     if (o.vomit_types) { const m = fix(o.vomit_types); (o.vomits || []).forEach((v) => { if (m[v.vomit_type]) v.vomit_type = m[v.vomit_type]; }); }
+  };
+
+  // Dateien: jede referenzierte Datei existiert (Inhalt gleich), entfernte sind weg, lokal bleibt nichts liegen
+  const seenS = new Set(), seenL = new Set();
+  const refs = (b) => {
+    const out = [];
+    (b.findings || []).forEach((f) => out.push(...f.images));
+    (b.vomits || []).forEach((v) => { if (v.image_path) out.push(v.image_path); });
+    (b.profiles || []).forEach((p) => { if (p.photo) out.push(p.photo); });
+    return out;
+  };
+  const getS = (p) => fetch(BASE + p, { headers: { Cookie: cookie } });
+  const lname = (p) => p.split('/').pop();
+  const filesOk = async (name) => {
+    const rs = refs((await server('GET', '/api/bootstrap')).body), rl = refs((await localCall('GET', '/api/bootstrap')).body), probs = [];
+    if (rs.length !== rl.length) probs.push(`Verweise Server=${rs.length} lokal=${rl.length}`);
+    for (let i = 0; i < rs.length; i++) {
+      const r = await getS(rs[i]);
+      if (r.status !== 200) { probs.push('Server fehlt ' + rs[i]); continue; }
+      seenS.add(rs[i]);
+      if (i < rl.length) {
+        const lb = store.get(lname(rl[i]));
+        if (!lb) probs.push('lokal fehlt ' + rl[i]);
+        else if (!Buffer.from(await r.arrayBuffer()).equals(Buffer.from(lb))) probs.push('Inhalt verschieden ' + rs[i]);
+      }
+    }
+    rl.forEach((p) => seenL.add(p));
+    for (const p of seenS) if (!rs.includes(p) && (await getS(p)).status !== 404) probs.push('Server Waise ' + p);
+    for (const p of seenL) if (!rl.includes(p) && store.has(lname(p))) probs.push('lokal Waise ' + p);
+    if (store.size !== rl.length) probs.push(`lokal Speicher=${store.size} Verweise=${rl.length}`);
+    ok(!probs.length, `${name}${probs.length ? ' → ' + probs.join('; ') : ''}`);
+  };
+  const idBy = (rows, note) => { const r = rows.find((x) => x.notes === note); return r ? r.id : 0; };
+  const stepVN = async (name, method, note, form) => {   // Spuck-Ereignis über die Notiz finden
+    const is = idBy((await server('GET', '/api/vomits')).body, note), il = idBy((await localCall('GET', '/api/vomits')).body, note);
+    cmp(name, await server(method, '/api/vomits/' + is, undefined, form), await localCall(method, '/api/vomits/' + il, undefined, form));
+  };
+  const stepFN = async (name, method, note, json) => {   // Befund über die Notiz finden
+    const is = idBy((await server('GET', '/api/findings')).body, note), il = idBy((await localCall('GET', '/api/findings')).body, note);
+    cmp(name, await server(method, '/api/findings/' + is, json), await localCall(method, '/api/findings/' + il, json));
   };
 
   // ---- Lesen ----
@@ -549,6 +592,103 @@ async function server(method, url, json, form) {
   await step('Praxis löschen (Zuordnung fällt weg)', 'DELETE', '/api/vets/1');
   await step('Praxis löschen unbekannt', 'DELETE', '/api/vets/999');
   await state('Endzustand 4');
+
+  // ---- Kot und Befunde (mit Fotos) ----
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('png-daten')]);
+  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('jpg-daten')]);
+  const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([1, 2, 3, 4]), Buffer.from('WEBPdaten')]);
+  const GIF = Buffer.from('GIF89adaten');
+  const TXT = Buffer.from('das ist kein bild');
+  const BIG = (n) => Buffer.concat([JPG, Buffer.alloc(n - JPG.length)]);
+  const mk = (b, name) => new File([b], name, { type: 'application/octet-stream' });
+  const FM = (o) => {
+    const r = { cat_name: 'Mia', kind: 'other', timestamp: '2026-11-05T08:00', ...o };
+    Object.keys(r).forEach((k) => { if (r[k] === undefined) delete r[k]; });
+    return r;
+  };
+  await filesOk('Dateien am Anfang');
+  await stepM('Kot mit 2 Fotos (Endung egal)', 'POST', '/api/findings', FM({ kind: 'stool', bristol: '4', details: ' mucus, blood ,xx', location: ' hinten ', notes: ' f1 ', images: [mk(PNG, 'a.png'), mk(JPG, 'b.dat')] }));
+  await stepM('Ohr mit Foto (Bristol wird ignoriert)', 'POST', '/api/findings', FM({ kind: 'ear', bristol: '3', details: 'blood', location: ' linkes Ohr ', notes: 'f2', images: mk(WEBP, 'c.webp') }));
+  await stepM('Wunde ohne Foto, Unbekannt', 'POST', '/api/findings', FM({ kind: 'wound', cat_name: 'Unbekannt', notes: 'f3' }));
+  await stepM('Sonstiges, Unknown', 'POST', '/api/findings', FM({ kind: 'other', cat_name: 'Unknown', notes: 'f4' }));
+  await stepM('Kot mit GIF', 'POST', '/api/findings', FM({ kind: 'stool', cat_name: 'Nalaa', bristol: '7', notes: 'f5', images: mk(GIF, 'd.gif') }));
+  await stepM('Haut mit 4 Fotos', 'POST', '/api/findings', FM({ kind: 'skin', notes: 'f6', images: [mk(PNG, '1.png'), mk(JPG, '2.jpg'), mk(WEBP, '3.webp'), mk(GIF, '4.gif')] }));
+  await filesOk('Dateien nach Befunden');
+  await stepM('Befund 5 Fotos (vor Tierprüfung)', 'POST', '/api/findings', FM({ cat_name: 'Geist', images: [PNG, PNG, PNG, PNG, PNG].map((b, i) => mk(b, i + '.png')) }));
+  await stepM('Befund unbekanntes Tier mit Foto', 'POST', '/api/findings', FM({ cat_name: 'Geist', images: mk(PNG, 'x.png') }));
+  await stepM('Befund zweites Foto kein Bild (erstes wird entfernt)', 'POST', '/api/findings', FM({ notes: 'f7', images: [mk(PNG, 'ok.png'), mk(TXT, 'x.png')] }));
+  await stepM('Befund Foto zu groß (12 MB + 1)', 'POST', '/api/findings', FM({ notes: 'f8', images: mk(BIG(12 * 1024 * 1024 + 1), 'big.jpg') }));
+  await stepM('Befund Art ungültig', 'POST', '/api/findings', FM({ kind: 'x' }));
+  await stepM('Befund ohne Art', 'POST', '/api/findings', FM({ kind: undefined }));
+  await stepM('Befund ohne Tier', 'POST', '/api/findings', FM({ cat_name: undefined }));
+  await stepM('Kot ohne Bristol', 'POST', '/api/findings', FM({ kind: 'stool' }));
+  await stepM('Kot Bristol 0', 'POST', '/api/findings', FM({ kind: 'stool', bristol: '0' }));
+  await stepM('Kot Bristol 8', 'POST', '/api/findings', FM({ kind: 'stool', bristol: '8' }));
+  await stepM('Kot Bristol Text', 'POST', '/api/findings', FM({ kind: 'stool', bristol: 'x' }));
+  await stepM('Befund Bristol Text (nicht Kot)', 'POST', '/api/findings', FM({ bristol: 'x' }));
+  await stepM('Befund Zeit ungültig', 'POST', '/api/findings', FM({ timestamp: 'xyz' }));
+  await stepM('Befund Art vor Zeit', 'POST', '/api/findings', FM({ kind: 'x', timestamp: 'xyz' }));
+  await stepM('Befund Zeit vor Fotoanzahl', 'POST', '/api/findings', FM({ timestamp: 'xyz', images: [PNG, PNG, PNG, PNG, PNG].map((b, i) => mk(b, i + '.png')) }));
+  await stepM('Befund Notiz und Ort kürzen', 'POST', '/api/findings', FM({ notes: 'n'.repeat(1100), location: 'l'.repeat(100) }));
+  await step('Befunde lesen', 'GET', '/api/findings');
+  await filesOk('Dateien nach Fehlerfällen');
+  await state('Zustand nach Befunden');
+
+  await stepFN('Kot bearbeiten', 'PUT', 'f1', { bristol: 2, details: ' worms ', notes: ' n2 ', location: ' x ', timestamp: '2026-11-05T09:00' });
+  await stepFN('Kot Bristol 0', 'PUT', 'n2', { bristol: 0 });
+  await stepFN('Kot Bristol null', 'PUT', 'n2', { bristol: null });
+  await stepFN('Kot Bristol 8', 'PUT', 'n2', { bristol: 8 });
+  await stepFN('Kot Bristol Text', 'PUT', 'n2', { bristol: 'x' });
+  await stepFN('Kot Bristol Kommazahl', 'PUT', 'n2', { bristol: 4.5 });
+  await stepFN('Kot Zeit vor Bristol', 'PUT', 'n2', { timestamp: 'x', bristol: 0 });
+  await stepFN('Kot Zeit ungültig', 'PUT', 'n2', { timestamp: 'x' });
+  await stepFN('Kot Details leeren', 'PUT', 'n2', { details: null, notes: null });
+  await stepFN('Ohr bearbeiten (Bristol und Details ignoriert)', 'PUT', 'f2', { bristol: 99, details: 'blood', notes: 'f2b' });
+  await stepFN('Befund leer bearbeiten', 'PUT', 'f2b', {});
+  await step('Befund unbekannt bearbeiten', 'PUT', '/api/findings/999', { notes: 'q' });
+  await step('Befund unbekannt, Zeit ungültig', 'PUT', '/api/findings/999', { timestamp: 'x' });
+  await step('Befund Typfehler', 'PUT', '/api/findings/1', { notes: 5 });
+  await state('Zustand nach Befund-Änderungen');
+  await stepFN('Befund mit Fotos löschen', 'DELETE', 'f6');
+  await stepFN('Befund ohne Fotos löschen', 'DELETE', 'f3');
+  await step('Befund löschen unbekannt', 'DELETE', '/api/findings/999');
+  await filesOk('Dateien nach Löschen');
+
+  // ---- Spucken mit Foto ----
+  const VF = (o) => ({ cat_name: 'Mia', timestamp: '2026-11-06T08:00', ...o });
+  await stepM('Spucken mit Foto', 'POST', '/api/vomits', VF({ notes: 'p1', image: mk(PNG, 'v.png') }));
+  await stepM('Spucken Endung unbekannt (.jpg)', 'POST', '/api/vomits', VF({ notes: 'p2', image: mk(JPG, 'x.xyz') }));
+  await stepM('Spucken Endung groß (.heic)', 'POST', '/api/vomits', VF({ notes: 'p3', image: mk(WEBP, 'Y.HEIC') }));
+  await stepM('Spucken Foto wird nicht geprüft', 'POST', '/api/vomits', VF({ notes: 'p4', image: mk(TXT, 'z.txt') }));
+  await stepM('Spucken ohne Dateiendung', 'POST', '/api/vomits', VF({ notes: 'p5', image: mk(PNG, 'foto') }));
+  await filesOk('Dateien nach Spucken mit Foto');
+  await stepVN('Spucken Foto ersetzen', 'PUT', 'p1', { cat_name: 'Mia', notes: 'p1', image: mk(JPG, 'neu.jpeg') });
+  await stepVN('Spucken ohne Foto behält es', 'PUT', 'p2', { cat_name: 'Mia', notes: 'p2' });
+  await stepVN('Spucken Foto entfernen', 'PUT', 'p3', { cat_name: 'Mia', notes: 'p3', remove_image: '1' });
+  await stepVN('Spucken Foto gewinnt gegen Entfernen', 'PUT', 'p4', { cat_name: 'Mia', notes: 'p4', remove_image: '1', image: mk(PNG, 'w.png') });
+  await filesOk('Dateien nach Foto-Änderungen');
+  await stepVN('Spucken mit Foto löschen', 'DELETE', 'p5');
+  await filesOk('Dateien nach Spucken löschen');
+
+  // ---- Tierfoto ----
+  await stepM('Tierfoto', 'POST', '/api/animals/1/photo', { image: mk(PNG, 'p.png') });
+  await filesOk('Dateien nach Tierfoto');
+  await new Promise((r) => setTimeout(r, 1100));   // der Server benennt Tierfotos nur sekundengenau
+  await stepM('Tierfoto ersetzen', 'POST', '/api/animals/1/photo', { image: mk(JPG, 'q.jpg') });
+  await filesOk('Dateien nach Ersetzen (altes weg)');
+  await stepM('Tierfoto kein Bild', 'POST', '/api/animals/1/photo', { image: mk(TXT, 'q.jpg') });
+  await stepM('Tierfoto zu groß (8 MB + 1)', 'POST', '/api/animals/1/photo', { image: mk(BIG(8 * 1024 * 1024 + 1), 'big.jpg') });
+  await stepM('Tierfoto ohne Bild', 'POST', '/api/animals/1/photo', {});
+  await stepM('Tierfoto unbekanntes Tier', 'POST', '/api/animals/999/photo', { image: mk(PNG, 'p.png') });
+  await stepM('Tierfoto unbekanntes Tier, kein Bild', 'POST', '/api/animals/999/photo', { image: mk(TXT, 'p.png') });
+  await stepM('Tierfoto unbekanntes Tier, zu groß', 'POST', '/api/animals/999/photo', { image: mk(BIG(8 * 1024 * 1024 + 1), 'p.jpg') });
+  await filesOk('Dateien nach Tierfoto-Fehlern');
+  await state('Zustand mit Tierfoto');
+  await step('Tierfoto löschen', 'DELETE', '/api/animals/1/photo');
+  await step('Tierfoto nochmal löschen', 'DELETE', '/api/animals/1/photo');
+  await step('Tierfoto unbekanntes Tier löschen', 'DELETE', '/api/animals/999/photo');
+  await filesOk('Dateien am Ende');
+  await state('Endzustand 5');
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);

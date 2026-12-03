@@ -224,13 +224,15 @@
     return ids;
   }
 
-  function formOf(f) {   // FormData (App) oder einfaches Objekt (Tests)
+  function formOf(f) {   // FormData (App) oder einfaches Objekt (Tests); wiederholte Felder werden zur Liste
     const o = {};
     if (!f) return o;
-    if (typeof FormData !== 'undefined' && f instanceof FormData) { for (const [k, v] of f.entries()) o[k] = v; }
-    else Object.assign(o, f);
+    if (typeof FormData !== 'undefined' && f instanceof FormData) {
+      for (const [k, v] of f.entries()) { if (k in o) o[k] = [].concat(o[k], v); else o[k] = v; }
+    } else Object.assign(o, f);
     return o;
   }
+
   /* Wie FastAPI: ein leerer Text in einem Formularfeld gilt als nicht gesendet */
   const fstr = (o, k) => (typeof o[k] === 'string' && o[k] !== '') ? o[k] : undefined;
 
@@ -296,6 +298,47 @@
     return { name: cut(name, 120), address: cut(address.trim(), 300), phone: cut(phone.trim(), 40), email };
   }
 
+  /* ---------- Kot/Befunde und Fotos ---------- */
+  const FIND_KINDS = ['stool', 'skin', 'wound', 'ear', 'other'];
+  const FLAGS = ['blood', 'mucus', 'worms'];
+  const IMG_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif'];
+  const MAX_FINDING = 12 * 1024 * 1024, MAX_PET = 8 * 1024 * 1024;
+  const NOT_IMAGE = 'Nur Fotos im Format JPG, PNG, WebP oder GIF erlaubt';
+  let fileSeq = 0;
+  const stamp = () => {   // JJJJMMTT_HHMMSS_ffffff, eindeutig auch innerhalb einer Millisekunde
+    const d = new Date();
+    return `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}_` +
+    String(d.getMilliseconds() * 1000 + (fileSeq++ % 1000)).padStart(6, '0');
+  };
+  const isFile = (v) => !!v && typeof v === 'object' && typeof v.arrayBuffer === 'function';
+  const fileList = (v) => (Array.isArray(v) ? v : (v === undefined || v === null) ? [] : [v]).filter((x) => isFile(x) && x.name);
+  const bytesOf = async (f) => new Uint8Array(await f.arrayBuffer());
+
+  function extFromBytes(b) {   // wie _ext_from_bytes
+    if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return '.jpg';
+    if ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x)) return '.png';
+    const s = (a, z) => String.fromCharCode(...b.slice(a, z));
+    if (s(0, 4) === 'RIFF' && s(8, 12) === 'WEBP') return '.webp';
+    if (s(0, 6) === 'GIF87a' || s(0, 6) === 'GIF89a') return '.gif';
+    return null;
+  }
+  function imgExt(name) {   // wie os.path.splitext(...)[1].lower(), unbekannt -> .jpg
+    const rest = String(name).split('/').pop().replace(/^\.+/, '');
+    const dot = rest.lastIndexOf('.');
+    const e = dot >= 0 ? rest.slice(dot).toLowerCase() : '';
+    return IMG_EXT.includes(e) ? e : '.jpg';
+  }
+  const cleanDetails = (raw) => {
+    const set = new Set((raw || '').split(',').map((x) => x.trim()));
+    return FLAGS.filter((x) => set.has(x)).join(',');
+  };
+  function findTs(raw) {   // wie _clean_ts in findings.py (leer -> jetzt)
+    const v = cut((raw || '').trim(), 16) || nowLocal();
+    if (!isoOk(v)) throw new HttpError(400, 'Zeitpunkt ungültig');
+    return v;
+  }
+  const jsonList = (a) => '[' + a.map((s) => JSON.stringify(s)).join(', ') + ']';   // wie json.dumps in Python
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
@@ -322,10 +365,19 @@
   }
 
   /* ---------- Router ---------- */
-  function create(db, schema) {
+  function create(db, schema, files) {
     const routes = [];
     const add = (method, re, fn) => routes.push([method, re, fn]);
     const num = (v, d) => (v === undefined || v === '' || isNaN(+v) ? d : +v);
+    const putFile = async (name, bytes) => {
+      if (!files) throw new HttpError(501, 'Kein Dateispeicher');
+      await files.put(name, bytes);
+      return '/uploads/' + name;
+    };
+    const dropFiles = async (paths) => {
+      if (!files) return;
+      for (const p of paths) { if (!p) continue; try { await files.remove(String(p).split('/').pop()); } catch (_) {} }
+    };
 
     add('GET', /^\/api\/bootstrap$/, () => db.tx((t) => R.bootstrap(t)));
     add('GET', /^\/api\/animals$/, () => R.animals(db));
@@ -578,7 +630,7 @@
       return { status: 'deleted' };
     });
 
-    /* ----- Spucken (Fotos folgen) ----- */
+    /* ----- Spucken ----- */
     const vomitKeys = async (q) => (await q.all('SELECT key FROM vomit_types WHERE hidden = 0')).map((r) => r.key);
 
     add('POST', /^\/api\/vomits$/, async ({ form }) => {
@@ -586,24 +638,134 @@
       if (cat === undefined) throw bad422();
       const vt = fstr(f, 'vomit_type') || 'food', ts = fstr(f, 'timestamp') || nowLocal(), notes = fstr(f, 'notes') || '';
       const type = (await vomitKeys(db)).includes(vt) ? vt : 'food';
-      const r = await db.run('INSERT INTO vomits (cat_name, vomit_type, timestamp, notes, image_path, created_by, created_by_name) VALUES (?,?,?,?,?,?,?)',
-        [cat, type, ts, notes, null, LOCAL_USER.id, LOCAL_USER.username]);
-      return { status: 'ok', id: r.lastId };
+      const up = fileList(f.image)[0];
+      let img = null;
+      if (up) img = await putFile('vomit_' + stamp() + imgExt(up.name), await bytesOf(up));   // wie am Server: Inhalt wird nicht geprüft
+      try {
+        const r = await db.run('INSERT INTO vomits (cat_name, vomit_type, timestamp, notes, image_path, created_by, created_by_name) VALUES (?,?,?,?,?,?,?)',
+                               [cat, type, ts, notes, img, LOCAL_USER.id, LOCAL_USER.username]);
+        return { status: 'ok', id: r.lastId };
+      } catch (e) { await dropFiles([img]); throw e; }
     });
 
     add('PUT', /^\/api\/vomits\/(\d+)$/, async ({ form, match }) => {
       const id = +match[1], f = formOf(form), cat = fstr(f, 'cat_name');
-      if (cat === undefined) throw bad422();   // FastAPI prüft das Formular vor dem Handler
+      if (cat === undefined) throw bad422();
+      const up = fileList(f.image)[0];
+      let removeOld = null, added = null;
+      try {
+        const out = await db.tx(async (t) => {
+          const row = await t.get('SELECT image_path, timestamp, vomit_type FROM vomits WHERE id = ?', [id]);
+          if (!row) throw new HttpError(404, 'Eintrag nicht gefunden');
+          const vt = fstr(f, 'vomit_type') || 'food';
+          const type = ((await vomitKeys(t)).includes(vt) || vt === row.vomit_type) ? vt : 'food';
+          let img = row.image_path;
+          if (up) {   // neues Foto ersetzt das alte
+            img = added = await putFile('vomit_' + stamp() + imgExt(up.name), await bytesOf(up));
+            removeOld = row.image_path;
+          } else if (fstr(f, 'remove_image') === '1') { removeOld = row.image_path; img = null; }
+          await t.run('UPDATE vomits SET cat_name = ?, vomit_type = ?, timestamp = ?, notes = ?, image_path = ? WHERE id = ?',
+                      [cat, type, fstr(f, 'timestamp') || row.timestamp, fstr(f, 'notes') || '', img, id]);
+          return { status: 'ok' };
+        });
+        await dropFiles([removeOld]);
+        return out;
+      } catch (e) { await dropFiles([added]); throw e; }
+    });
+
+    add('DELETE', /^\/api\/vomits\/(\d+)$/, async ({ match }) => {
+      const id = +match[1];
+      const row = await db.get('SELECT image_path FROM vomits WHERE id = ?', [id]);
+      if (row) await dropFiles([row.image_path]);
+      await db.run('DELETE FROM vomits WHERE id = ?', [id]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Kot und Befunde ----- */
+    add('POST', /^\/api\/findings$/, async ({ form }) => {
+      const f = formOf(form), cat = fstr(f, 'cat_name'), kind = fstr(f, 'kind');
+      if (cat === undefined || kind === undefined) throw bad422();
+      let bristol = null;
+      const bs = fstr(f, 'bristol');
+      if (bs !== undefined) { if (!isInt(bs)) throw bad422(); bristol = parseInt(bs, 10); }
+      let details = fstr(f, 'details') || '';
+      const location = fstr(f, 'location') || '', notes = fstr(f, 'notes') || '', upl = fileList(f.images);
+      if (!FIND_KINDS.includes(kind)) throw new HttpError(400, 'Unbekannte Art');
+      if (kind === 'stool' && !(bristol && bristol >= 1 && bristol <= 7)) throw new HttpError(400, 'Bitte die Bristol-Stufe (1–7) wählen');
+      if (kind !== 'stool') { bristol = null; details = ''; }
+      const ts = findTs(fstr(f, 'timestamp'));
+      if (upl.length > 4) throw new HttpError(400, 'Höchstens 4 Fotos pro Eintrag');
+      const saved = [];
+      try {
+        const names = new Set((await db.all('SELECT name FROM cats')).map((r) => r.name));
+        if (!names.has(cat) && !UNKNOWN.includes(cat)) throw new HttpError(400, 'Unbekanntes Tier');
+        for (let i = 0; i < upl.length; i++) {
+          const bytes = await bytesOf(upl[i]);
+          if (bytes.length > MAX_FINDING) throw new HttpError(413, 'Foto zu groß (max. 12 MB)');
+          const ext = extFromBytes(bytes);
+          if (!ext) throw new HttpError(400, NOT_IMAGE);
+          saved.push(await putFile(`finding_${stamp()}_${i}${ext}`, bytes));
+        }
+        const r = await db.run('INSERT INTO findings (cat_name, kind, bristol, details, location, timestamp, notes, images, created_by, created_by_name) ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?)', [cat, kind, bristol, cleanDetails(details), cut(location.trim(), 80), ts, cut(notes.trim(), 1000),
+                               jsonList(saved), LOCAL_USER.id, LOCAL_USER.username]);
+        return { id: r.lastId, images: saved };
+      } catch (e) { await dropFiles(saved); throw e; }   // bei Fehler keine verwaisten Dateien
+    });
+
+    add('PUT', /^\/api\/findings\/(\d+)$/, async ({ json, match }) => {
+      const fid = +match[1], j = body(json), s = {};
+      for (const k of ['timestamp', 'notes', 'location', 'details']) if (k in j) s[k] = optStr(j, k);
+      if ('bristol' in j) s.bristol = optInt(j, 'bristol');
       return db.tx(async (t) => {
-        const row = await t.get('SELECT image_path, timestamp, vomit_type FROM vomits WHERE id = ?', [id]);
+        const row = await t.get('SELECT kind FROM findings WHERE id = ?', [fid]);
         if (!row) throw new HttpError(404, 'Eintrag nicht gefunden');
-        const vt = fstr(f, 'vomit_type') || 'food';
-        const type = ((await vomitKeys(t)).includes(vt) || vt === row.vomit_type) ? vt : 'food';
-        const img = fstr(f, 'remove_image') === '1' ? null : row.image_path;
-        await t.run('UPDATE vomits SET cat_name = ?, vomit_type = ?, timestamp = ?, notes = ?, image_path = ? WHERE id = ?',
-          [cat, type, fstr(f, 'timestamp') || row.timestamp, fstr(f, 'notes') || '', img, id]);
+        const upd = {};
+        if ('timestamp' in s) upd.timestamp = findTs(s.timestamp);
+        if ('notes' in s) upd.notes = cut((s.notes || '').trim(), 1000);
+        if ('location' in s) upd.location = cut((s.location || '').trim(), 80);
+        if (row.kind === 'stool') {
+          if ('bristol' in s) {
+            if (!(s.bristol && s.bristol >= 1 && s.bristol <= 7)) throw new HttpError(400, 'Bristol-Stufe 1–7');
+            upd.bristol = s.bristol;
+          }
+          if ('details' in s) upd.details = cleanDetails(s.details);
+        }
+        await patch(t, 'findings', upd, fid);
         return { status: 'ok' };
       });
+    });
+
+    add('DELETE', /^\/api\/findings\/(\d+)$/, async ({ match }) => {
+      const id = +match[1];
+      const row = await db.get('SELECT images FROM findings WHERE id = ?', [id]);
+      if (row) { let l = []; try { l = JSON.parse(row.images || '[]'); } catch (_) {} await dropFiles(l); }
+      await db.run('DELETE FROM findings WHERE id = ?', [id]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Tierfoto ----- */
+    add('POST', /^\/api\/animals\/(\d+)\/photo$/, async ({ form, match }) => {
+      const aid = +match[1], img = formOf(form).image;
+      if (!isFile(img)) throw bad422();
+      const bytes = await bytesOf(img);
+      if (bytes.length > MAX_PET) throw new HttpError(413, 'Foto zu groß (max. 8 MB)');
+      const ext = extFromBytes(bytes);
+      if (!ext) throw new HttpError(400, NOT_IMAGE);
+      const row = await db.get('SELECT photo FROM cats WHERE id = ?', [aid]);
+      if (!row) throw new HttpError(404, 'Tier nicht gefunden');
+      const path = await putFile(`pet_${aid}_${stamp()}${ext}`, bytes);
+      try { await db.run('UPDATE cats SET photo = ? WHERE id = ?', [path, aid]); }
+      catch (e) { await dropFiles([path]); throw e; }
+      await dropFiles([row.photo]);   // erst das neue Foto speichern, dann das alte entfernen
+      return { photo: path };
+    });
+
+    add('DELETE', /^\/api\/animals\/(\d+)\/photo$/, async ({ match }) => {
+      const aid = +match[1];
+      const row = await db.get('SELECT photo FROM cats WHERE id = ?', [aid]);
+      if (row) { await dropFiles([row.photo]); await db.run("UPDATE cats SET photo = '' WHERE id = ?", [aid]); }
+      return { status: 'deleted' };
     });
 
     add('DELETE', /^\/api\/vomits\/(\d+)$/, async ({ match }) => {
