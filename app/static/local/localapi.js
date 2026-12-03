@@ -255,6 +255,47 @@
     await t.run('INSERT OR IGNORE INTO foods (manufacturer_id, name) VALUES (?, ?)', [mid, name]);
   }
 
+  /* ---------- Gesundheit, Impfpass, Behandlungen, Praxen ---------- */
+  const optInt = (j, k) => { if (j[k] === undefined || j[k] === null) return null; if (!isInt(j[k])) throw bad422(); return parseInt(j[k], 10); };
+  const optBool = (j, k) => { if (j[k] === undefined || j[k] === null) return null; if (typeof j[k] !== 'boolean') throw bad422(); return j[k]; };
+  const reqNum = (j, k) => {
+    const v = j[k];
+    if (typeof v === 'number' && isFinite(v)) return v;
+    if (typeof v === 'string' && v.trim() !== '' && isFinite(+v)) return +v;
+    throw bad422();
+  };
+  const patch = async (t, table, upd, id) => {
+    const c = Object.keys(upd);
+    if (c.length) await t.run(`UPDATE ${table} SET ${c.map((x) => x + ' = ?').join(', ')} WHERE id = ?`, [...Object.values(upd), id]);
+  };
+  function isoDate(raw, label) {   // wie _iso_date
+    const v = (raw == null ? '' : String(raw)).trim();
+    if (!v) return null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !parseDay(v)) throw new HttpError(400, `${label}: Datum ungültig`);
+    return v;
+  }
+  function cleanTs(raw, label) {   // wie _clean_ts in health.py
+    const v = cut((raw == null ? '' : String(raw)).trim(), 16);
+    if (!isoOk(v)) throw new HttpError(400, `${label} ungültig`);
+    return v;
+  }
+  function cleanInterval(v) {
+    if (v === null || v === undefined) return null;
+    if (v < 1 || v > 168) throw new HttpError(400, 'Intervall muss zwischen 1 und 168 Stunden liegen');
+    return v;
+  }
+  const titleTaken = async (q, cat, title, ex) =>
+  !!(await q.get('SELECT 1 AS x FROM treatments WHERE cat_id = ? AND lower(title) = lower(?) AND id != ?', [cat, title, ex]));
+  const TITLE_TAKEN = 'Für dieses Tier gibt es bereits eine Behandlung mit dieser Bezeichnung';
+
+  function vetClean(json) {
+    const j = body(json);
+    const name = reqStr(j, 'name').trim(), address = defStr(j, 'address', ''), phone = defStr(j, 'phone', ''), email = defStr(j, 'email', '').trim();
+    if (!name) throw new HttpError(400, 'Name der Praxis darf nicht leer sein');
+    if (email && (!email.includes('@') || email.includes(' ') || Array.from(email).length > 120)) throw new HttpError(400, 'E-Mail-Adresse ungültig');
+    return { name: cut(name, 120), address: cut(address.trim(), 300), phone: cut(phone.trim(), 40), email };
+  }
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
@@ -728,6 +769,251 @@
       if (raw.length > 100000) throw new HttpError(413, 'Einstellungen zu groß');
       await setMeta(db, 'prefs', raw);
       return { status: 'ok' };
+    });
+
+    /* ----- Geburtstag und Messfelder ----- */
+    add('PUT', /^\/api\/health\/birthday\/(\d+)$/, async ({ json, match }) => {
+      const b = cleanBirthday(optStr(body(json), 'birthday'));
+      await db.run('UPDATE cats SET birthday = ? WHERE id = ?', [b, +match[1]]);
+      return { status: 'ok' };
+    });
+
+    const fieldBody = (json) => { const j = body(json); return { name: reqStr(j, 'name').trim(), unit: cut(defStr(j, 'unit', '').trim(), 12) }; };
+
+    add('POST', /^\/api\/health\/fields$/, async ({ json }) => {
+      const p = fieldBody(json);
+      if (!p.name) throw new HttpError(400, 'Name darf nicht leer sein');
+      return db.tx(async (t) => {
+        if (await t.get('SELECT 1 AS x FROM health_fields WHERE hidden = 0 AND lower(name) = lower(?)', [p.name])) throw new HttpError(400, 'Dieses Feld existiert bereits');
+        const nxt = (await t.get('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM health_fields')).n;
+        const r = await t.run('INSERT INTO health_fields (name, unit, sort) VALUES (?, ?, ?)', [p.name, p.unit, nxt]);
+        return { id: r.lastId, name: p.name };
+      });
+    });
+
+    add('PUT', /^\/api\/health\/fields\/(\d+)$/, async ({ json, match }) => {
+      const p = fieldBody(json);
+      if (!p.name) throw new HttpError(400, 'Name darf nicht leer sein');
+      await db.run('UPDATE health_fields SET name = ?, unit = ? WHERE id = ?', [p.name, p.unit, +match[1]]);   // wie am Server: kein 404
+      return { status: 'ok' };
+    });
+
+    add('DELETE', /^\/api\/health\/fields\/(\d+)$/, async ({ match }) => {
+      const id = +match[1];
+      return db.tx(async (t) => {
+        const row = await t.get('SELECT builtin FROM health_fields WHERE id = ?', [id]);
+        if (row && row.builtin) throw new HttpError(400, 'Standardfelder können nicht gelöscht werden');
+        await t.run('UPDATE health_fields SET hidden = 1 WHERE id = ?', [id]);
+        return { status: 'hidden' };
+      });
+    });
+
+    /* ----- Messwerte ----- */
+    add('POST', /^\/api\/health\/values$/, async ({ json }) => {
+      const j = body(json);
+      const cat = reqInt(j, 'cat_id'), field = reqInt(j, 'field_id'), value = reqNum(j, 'value'), ts = optStr(j, 'ts'), note = optStr(j, 'note');
+      if (Math.abs(value) > 1e6) throw new HttpError(400, 'Wert ungültig');
+      return db.tx(async (t) => {
+        if (!(await t.get('SELECT 1 AS x FROM cats WHERE id = ?', [cat])) || !(await t.get('SELECT 1 AS x FROM health_fields WHERE id = ?', [field]))) {
+          throw new HttpError(400, 'Tier oder Feld ungültig');
+        }
+        const r = await t.run('INSERT INTO health_values (cat_id, field_id, value, ts, note, created_by, created_by_name) VALUES (?,?,?,?,?,?,?)',
+                              [cat, field, value, ts || nowLocal(), note || '', LOCAL_USER.id, LOCAL_USER.username]);
+        return { id: r.lastId };
+      });
+    });
+
+    add('DELETE', /^\/api\/health\/values\/(\d+)$/, async ({ match }) => {
+      await db.run('DELETE FROM health_values WHERE id = ?', [+match[1]]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Impfpass ----- */
+    add('POST', /^\/api\/health\/vaccinations$/, async ({ json }) => {
+      const j = body(json);
+      const cat = reqInt(j, 'cat_id'), nameRaw = reqStr(j, 'vaccine_name'), dg = optStr(j, 'date_given'), vu = optStr(j, 'valid_until');
+      const noExp = defBool(j, 'no_expiry', false), pd = optStr(j, 'planned_date');
+      const name = nameRaw.trim();
+      if (!name) throw new HttpError(400, 'Name der Impfung fehlt');
+      let given = isoDate(dg, 'Verabreicht'), until = isoDate(vu, 'Gültig bis');
+      const planned = isoDate(pd, 'Geplant für');
+      if (planned) { given = null; until = null; }
+      if (noExp) until = null;
+      if (given && until && until < given) throw new HttpError(400, '„Gültig bis“ liegt vor dem Impfdatum');
+      return db.tx(async (t) => {
+        if (!(await t.get('SELECT 1 AS x FROM cats WHERE id = ?', [cat]))) throw new HttpError(400, 'Tier ungültig');
+        const r = await t.run('INSERT INTO vaccinations (cat_id, vaccine_name, date_given, valid_until, no_expiry, planned_date, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?)',
+                              [cat, cut(name, 80), given, until, noExp && !planned ? 1 : 0, planned, LOCAL_USER.id, LOCAL_USER.username]);
+        return { id: r.lastId };
+      });
+    });
+
+    add('PUT', /^\/api\/health\/vaccinations\/(\d+)$/, async ({ json, match }) => {
+      const id = +match[1], j = body(json), f = {};
+      for (const k of ['vaccine_name', 'date_given', 'valid_until', 'planned_date']) if (k in j) f[k] = optStr(j, k);
+      if ('no_expiry' in j) f.no_expiry = optBool(j, 'no_expiry');
+      const upd = {};
+      if ('vaccine_name' in f) {
+        const n = (f.vaccine_name || '').trim();
+        if (!n) throw new HttpError(400, 'Name der Impfung fehlt');
+        upd.vaccine_name = cut(n, 80);
+      }
+      for (const [k, l] of [['date_given', 'Verabreicht'], ['valid_until', 'Gültig bis'], ['planned_date', 'Geplant für']]) if (k in f) upd[k] = isoDate(f[k], l);
+      if ('no_expiry' in f) { upd.no_expiry = f.no_expiry ? 1 : 0; if (upd.no_expiry) upd.valid_until = null; }
+      if (upd.date_given) upd.planned_date = null;
+      return db.tx(async (t) => {
+        const row = await t.get('SELECT date_given, valid_until FROM vaccinations WHERE id = ?', [id]);
+        if (!row) throw new HttpError(404, 'Impfung nicht gefunden');
+        const given = 'date_given' in upd ? upd.date_given : row.date_given, until = 'valid_until' in upd ? upd.valid_until : row.valid_until;
+        if (given && until && until < given) throw new HttpError(400, '„Gültig bis“ liegt vor dem Impfdatum');
+        await patch(t, 'vaccinations', upd, id);
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/health\/vaccinations\/(\d+)$/, async ({ match }) => {
+      await db.run('DELETE FROM vaccinations WHERE id = ?', [+match[1]]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Impfarten ----- */
+    const vtypeName = (json) => cut(reqStr(body(json), 'name').trim(), 80);
+
+    add('POST', /^\/api\/health\/vaccine-types$/, async ({ json }) => {
+      const name = vtypeName(json);
+      if (!name) throw new HttpError(400, 'Name darf nicht leer sein');
+      return db.tx(async (t) => {
+        const row = await t.get('SELECT id FROM vaccine_types WHERE lower(name) = lower(?)', [name]);
+        let id;
+        if (row) { await t.run('UPDATE vaccine_types SET hidden = 0 WHERE id = ?', [row.id]); id = row.id; }
+        else id = (await t.run('INSERT INTO vaccine_types (name, builtin, sort) VALUES (?, 0, 100)', [name])).lastId;
+        return { id, name };
+      });
+    });
+
+    add('PUT', /^\/api\/health\/vaccine-types\/(\d+)$/, async ({ json, match }) => {
+      const tid = +match[1], name = vtypeName(json);
+      if (!name) throw new HttpError(400, 'Name darf nicht leer sein');
+      return db.tx(async (t) => {
+        const row = await t.get('SELECT name, builtin FROM vaccine_types WHERE id = ?', [tid]);
+        if (!row) throw new HttpError(404, 'Impfart nicht gefunden');
+        if (row.builtin) throw new HttpError(400, 'Feste Impfarten können nicht geändert werden');
+        if (await t.get('SELECT 1 AS x FROM vaccine_types WHERE lower(name) = lower(?) AND id != ? AND hidden = 0', [name, tid])) throw new HttpError(400, 'Diese Impfart existiert bereits');
+        await t.run('UPDATE vaccine_types SET name = ? WHERE id = ?', [name, tid]);
+        await t.run('UPDATE vaccinations SET vaccine_name = ? WHERE vaccine_name = ?', [name, row.name]);
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/health\/vaccine-types\/(\d+)$/, async ({ match }) => {
+      const tid = +match[1];
+      return db.tx(async (t) => {
+        const row = await t.get('SELECT builtin FROM vaccine_types WHERE id = ?', [tid]);
+        if (row && row.builtin) throw new HttpError(400, 'Feste Impfarten können nicht gelöscht werden');
+        await t.run('UPDATE vaccine_types SET hidden = 1 WHERE id = ?', [tid]);
+        return { status: 'hidden' };
+      });
+    });
+
+    /* ----- Behandlungen ----- */
+    add('POST', /^\/api\/health\/treatments$/, async ({ json }) => {
+      const j = body(json);
+      const cat = optInt(j, 'cat_id'), title = (optStr(j, 'title') || '').trim(), st = optStr(j, 'start_timestamp');
+      optStr(j, 'end_timestamp');
+      const iv = optInt(j, 'interval_hours'), notes = optStr(j, 'notes');
+      optBool(j, 'is_active');
+      if (!title || cat === null) throw new HttpError(400, 'Tier und Bezeichnung sind erforderlich');
+      const start = st ? cleanTs(st, 'Startzeitpunkt') : nowLocal();
+      const interval = cleanInterval(iv);
+      return db.tx(async (t) => {
+        if (!(await t.get('SELECT 1 AS x FROM cats WHERE id = ?', [cat]))) throw new HttpError(400, 'Tier ungültig');
+        if (await titleTaken(t, cat, title, 0)) throw new HttpError(400, TITLE_TAKEN);
+        const r = await t.run('INSERT INTO treatments (cat_id, title, start_timestamp, interval_hours, notes, is_active, created_by, created_by_name) VALUES (?,?,?,?,?,1,?,?)',
+                              [cat, cut(title, 120), start, interval, cut((notes || '').trim(), 2000), LOCAL_USER.id, LOCAL_USER.username]);
+        return { id: r.lastId };
+      });
+    });
+
+    add('PUT', /^\/api\/health\/treatments\/(\d+)$/, async ({ json, match }) => {
+      const id = +match[1], j = body(json), f = {};
+      optInt(j, 'cat_id');
+      for (const k of ['title', 'start_timestamp', 'end_timestamp', 'notes']) if (k in j) f[k] = optStr(j, k);
+      if ('interval_hours' in j) f.interval_hours = optInt(j, 'interval_hours');
+      if ('is_active' in j) f.is_active = optBool(j, 'is_active');
+      return db.tx(async (t) => {
+        const row = await t.get('SELECT * FROM treatments WHERE id = ?', [id]);
+        if (!row) throw new HttpError(404, 'Behandlung nicht gefunden');
+        const upd = {};
+        if ('title' in f) {
+          const title = (f.title || '').trim();
+          if (!title) throw new HttpError(400, 'Bezeichnung darf nicht leer sein');
+          if (await titleTaken(t, row.cat_id, title, id)) throw new HttpError(400, TITLE_TAKEN);
+          upd.title = cut(title, 120);
+        }
+        if ('start_timestamp' in f) upd.start_timestamp = cleanTs(f.start_timestamp, 'Startzeitpunkt');
+        if ('interval_hours' in f) upd.interval_hours = cleanInterval(f.interval_hours);
+        if ('notes' in f) upd.notes = cut((f.notes || '').trim(), 2000);
+        if ('end_timestamp' in f) upd.end_timestamp = f.end_timestamp ? cleanTs(f.end_timestamp, 'Endzeitpunkt') : null;
+        if ('is_active' in f) {
+          upd.is_active = f.is_active ? 1 : 0;
+          if (!f.is_active && !('end_timestamp' in f)) upd.end_timestamp = nowLocal();
+          if (f.is_active) upd.end_timestamp = null;
+        }
+        await patch(t, 'treatments', upd, id);
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/health\/treatments\/(\d+)$/, async ({ match }) => {
+      const id = +match[1];
+      await db.tx(async (t) => {
+        await t.run('DELETE FROM treatment_logs WHERE treatment_id = ?', [id]);
+        await t.run('DELETE FROM treatments WHERE id = ?', [id]);
+      });
+      return { status: 'deleted' };
+    });
+
+    add('POST', /^\/api\/health\/treatments\/(\d+)\/logs$/, async ({ json, match }) => {
+      const tid = +match[1], j = body(json);
+      const tsRaw = optStr(j, 'timestamp'), kind = reqStr(j, 'log_type').trim(), comment = optStr(j, 'value_comment');
+      if (!kind) throw new HttpError(400, 'Art des Eintrags fehlt');
+      const ts = tsRaw ? cleanTs(tsRaw, 'Zeitpunkt') : nowLocal();
+      return db.tx(async (t) => {
+        if (!(await t.get('SELECT 1 AS x FROM treatments WHERE id = ?', [tid]))) throw new HttpError(404, 'Behandlung nicht gefunden');
+        const r = await t.run('INSERT INTO treatment_logs (treatment_id, timestamp, log_type, value_comment, created_by, created_by_name) VALUES (?,?,?,?,?,?)',
+                              [tid, ts, cut(kind, 40), cut((comment || '').trim(), 1000), LOCAL_USER.id, LOCAL_USER.username]);
+        return { id: r.lastId };
+      });
+    });
+
+    add('DELETE', /^\/api\/health\/treatments\/(\d+)\/logs\/(\d+)$/, async ({ match }) => {
+      await db.run('DELETE FROM treatment_logs WHERE id = ? AND treatment_id = ?', [+match[2], +match[1]]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Tierarztpraxen ----- */
+    add('POST', /^\/api\/vets$/, async ({ json }) => {
+      const d = vetClean(json);
+      const r = await db.run('INSERT INTO vet_clinics (name, address, phone, email) VALUES (?, ?, ?, ?)', [d.name, d.address, d.phone, d.email]);
+      return { id: r.lastId, ...d };
+    });
+
+    add('PUT', /^\/api\/vets\/(\d+)$/, async ({ json, match }) => {
+      const d = vetClean(json), id = +match[1];
+      return db.tx(async (t) => {
+        if (!(await t.get('SELECT 1 AS x FROM vet_clinics WHERE id = ?', [id]))) throw new HttpError(404, 'Praxis nicht gefunden');
+        await t.run('UPDATE vet_clinics SET name = ?, address = ?, phone = ?, email = ? WHERE id = ?', [d.name, d.address, d.phone, d.email, id]);
+        return { status: 'ok' };
+      });
+    });
+
+    add('DELETE', /^\/api\/vets\/(\d+)$/, async ({ match }) => {
+      const id = +match[1];
+      await db.tx(async (t) => {
+        await t.run('UPDATE cats SET vet_clinic_id = NULL WHERE vet_clinic_id = ?', [id]);
+        await t.run('DELETE FROM vet_clinics WHERE id = ?', [id]);
+      });
+      return { status: 'deleted' };
     });
 
     async function request(method, url, o) {

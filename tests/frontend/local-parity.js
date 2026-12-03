@@ -116,7 +116,9 @@ async function server(method, url, json, form) {
   await step('health overview', 'GET', '/api/health/overview');
   await step('vaccine-types', 'GET', '/api/health/vaccine-types');
 
-  const state = (name) => step(name, 'GET', '/api/bootstrap', undefined, canon);
+  const closeFix = (l) => l.forEach((t) => { if (t.end_timestamp && t.end_timestamp >= '2024') t.end_timestamp = 'jetzt'; });
+  const canon2 = (o) => { canon(o); if (!o) return; if (Array.isArray(o)) closeFix(o); else if (o.treatments) closeFix(o.treatments); };
+  const state = (name) => step(name, 'GET', '/api/bootstrap', undefined, canon2);
 
   // ---- Tiere ----
   await step('Tier Mia', 'POST', '/api/animals', { name: 'Mia', species: 'cat', birthday: '2020-05-01' });
@@ -377,6 +379,176 @@ async function server(method, url, json, form) {
   await step('Einstellungen lesen 3 (unverändert)', 'GET', '/api/prefs');
   await step('Einstellungen leeren', 'PUT', '/api/prefs', {});
   await state('Endzustand 3');
+
+  // ---- Geburtstag ----
+  await step('Geburtstag setzen', 'PUT', '/api/health/birthday/1', { birthday: '2019-03-04' });
+  await step('Geburtstag leer', 'PUT', '/api/health/birthday/1', { birthday: '' });
+  await step('Geburtstag Müll', 'PUT', '/api/health/birthday/1', { birthday: 'abc' });
+  await step('Geburtstag Zukunft', 'PUT', '/api/health/birthday/1', { birthday: '2999-01-01' });
+  await step('Geburtstag null', 'PUT', '/api/health/birthday/1', { birthday: null });
+  await step('Geburtstag ohne Feld', 'PUT', '/api/health/birthday/3', {});
+  await step('Geburtstag unbekanntes Tier', 'PUT', '/api/health/birthday/999', { birthday: '2020-01-01' });
+  await step('Geburtstag Mia wieder setzen', 'PUT', '/api/health/birthday/1', { birthday: '2018-02-03' });
+
+  // ---- Messfelder ----
+  await step('Feld Puls', 'POST', '/api/health/fields', { name: ' Puls ', unit: '  bpm  ' });
+  await step('Feld doppelt (Groß/Klein)', 'POST', '/api/health/fields', { name: 'puls' });
+  await step('Feld leer', 'POST', '/api/health/fields', { name: '' });
+  await step('Feld ohne Name', 'POST', '/api/health/fields', {});
+  await step('Feld Einheit kürzen', 'POST', '/api/health/fields', { name: 'Lang', unit: 'x'.repeat(20) });
+  await step('Feld Einheit falscher Typ', 'POST', '/api/health/fields', { name: 'Q', unit: 5 });
+  await step('Feld umbenennen', 'PUT', '/api/health/fields/3', { name: 'Puls2', unit: '1/min' });
+  await step('Feld umbenennen leer', 'PUT', '/api/health/fields/3', { name: ' ' });
+  await step('Feld umbenennen unbekannt', 'PUT', '/api/health/fields/999', { name: 'Gibtsnicht' });
+  await step('Standardfeld löschen', 'DELETE', '/api/health/fields/1');
+  await step('Feld ausblenden', 'DELETE', '/api/health/fields/4');
+  await step('Feld ausblenden unbekannt', 'DELETE', '/api/health/fields/999');
+  await step('Feld nach Ausblenden wieder anlegen', 'POST', '/api/health/fields', { name: 'Lang' });
+  await step('Messfelder lesen', 'GET', '/api/health/overview');
+
+  // ---- Messwerte ----
+  await step('Wert 1', 'POST', '/api/health/values', { cat_id: 1, field_id: 2, value: 4.2, ts: '2026-10-01T08:00', note: 'a' });
+  await step('Wert 2 (Text als Zahl)', 'POST', '/api/health/values', { cat_id: 1, field_id: 2, value: '4.3', ts: '2026-10-08T08:00', note: null });
+  await step('Wert 3 (negativ)', 'POST', '/api/health/values', { cat_id: 3, field_id: 3, value: -5, ts: '2026-10-09T08:00' });
+  await step('Wert zu groß', 'POST', '/api/health/values', { cat_id: 1, field_id: 2, value: 1000001, ts: '2026-10-01T08:00' });
+  await step('Wert Grenze 1e6', 'POST', '/api/health/values', { cat_id: 1, field_id: 2, value: 1000000, ts: '2026-10-02T08:00' });
+  await step('Wert zu groß vor Tierprüfung', 'POST', '/api/health/values', { cat_id: 999, field_id: 999, value: 1e9 });
+  await step('Wert Text', 'POST', '/api/health/values', { cat_id: 1, field_id: 2, value: 'abc' });
+  await step('Wert fehlt', 'POST', '/api/health/values', { cat_id: 1, field_id: 2 });
+  await step('Wert gelöschtes Tier', 'POST', '/api/health/values', { cat_id: 2, field_id: 2, value: 1 });
+  await step('Wert unbekanntes Feld', 'POST', '/api/health/values', { cat_id: 1, field_id: 999, value: 1 });
+  await step('Werte lesen', 'GET', '/api/health/values');
+  await step('Wert löschen', 'DELETE', '/api/health/values/1');
+  await step('Wert löschen unbekannt', 'DELETE', '/api/health/values/999');
+  await state('Zustand nach Messwerten');
+
+  // ---- Impfpass ----
+  await step('Impfung Tollwut', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: ' Tollwut ', date_given: '2026-01-01', valid_until: '2027-01-01' });
+  await step('Impfung ohne Ablauf', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: 'Grundimmunisierung', date_given: '2026-01-01', valid_until: '2030-01-01', no_expiry: true });
+  await step('Impfung geplant', 'POST', '/api/health/vaccinations', { cat_id: 3, vaccine_name: 'Leukose', planned_date: '2027-05-01', date_given: '2026-01-01', valid_until: '2027-01-01', no_expiry: true });
+  await step('Impfung Name kürzen', 'POST', '/api/health/vaccinations', { cat_id: 3, vaccine_name: 'N'.repeat(100), date_given: '  ' });
+  await step('Impfung Ablauf vor Datum', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: 'X', date_given: '2026-05-01', valid_until: '2026-04-01' });
+  await step('Impfung leerer Name', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: '  ' });
+  await step('Impfung Datum Müll', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: 'X', date_given: 'x', valid_until: 'y' });
+  await step('Impfung Ablauf Müll', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: 'X', valid_until: 'y' });
+  await step('Impfung Plan Müll', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: 'X', planned_date: '2026-02-30' });
+  await step('Impfung Name vor Datum', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: '', date_given: 'x' });
+  await step('Impfung Datum vor Tier', 'POST', '/api/health/vaccinations', { cat_id: 999, vaccine_name: 'X', date_given: 'x' });
+  await step('Impfung Ablauf vor Tier', 'POST', '/api/health/vaccinations', { cat_id: 999, vaccine_name: 'X', date_given: '2026-05-01', valid_until: '2026-04-01' });
+  await step('Impfung gelöschtes Tier', 'POST', '/api/health/vaccinations', { cat_id: 2, vaccine_name: 'X' });
+  await step('Impfung ohne Tier', 'POST', '/api/health/vaccinations', { vaccine_name: 'X' });
+  await step('Impfung no_expiry Text', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: 'X', no_expiry: 'x' });
+  await step('Impfung no_expiry null', 'POST', '/api/health/vaccinations', { cat_id: 1, vaccine_name: 'X', no_expiry: null });
+  await step('Impfung bearbeiten Ablauf', 'PUT', '/api/health/vaccinations/1', { valid_until: '2028-01-01' });
+  await step('Impfung bearbeiten Name', 'PUT', '/api/health/vaccinations/1', { vaccine_name: ' Neu ' });
+  await step('Impfung bearbeiten leerer Name', 'PUT', '/api/health/vaccinations/1', { vaccine_name: '' });
+  await step('Impfung bearbeiten Datum nach Ablauf', 'PUT', '/api/health/vaccinations/1', { date_given: '2030-01-01' });
+  await step('Impfung bearbeiten no_expiry an', 'PUT', '/api/health/vaccinations/1', { no_expiry: true });
+  await step('Impfung bearbeiten no_expiry aus', 'PUT', '/api/health/vaccinations/1', { no_expiry: false });
+  await step('Impfung bearbeiten no_expiry null', 'PUT', '/api/health/vaccinations/1', { no_expiry: null });
+  await step('Impfung bearbeiten Plan setzen', 'PUT', '/api/health/vaccinations/1', { planned_date: '2027-06-01' });
+  await step('Impfung bearbeiten Datum null', 'PUT', '/api/health/vaccinations/1', { date_given: null });
+  await step('Impfung geplant → gegeben', 'PUT', '/api/health/vaccinations/3', { date_given: '2026-06-01', valid_until: '2027-06-01' });
+  await step('Impfung bearbeiten Datum Müll', 'PUT', '/api/health/vaccinations/3', { date_given: 'x' });
+  await step('Impfung bearbeiten leer', 'PUT', '/api/health/vaccinations/3', {});
+  await step('Impfung bearbeiten unbekannt', 'PUT', '/api/health/vaccinations/999', {});
+  await step('Impfung bearbeiten unbekannt + Müll', 'PUT', '/api/health/vaccinations/999', { date_given: 'x' });
+  await step('Impfung bearbeiten unbekannt + Ablauf', 'PUT', '/api/health/vaccinations/999', { vaccine_name: 'Q' });
+  await step('Impfungen lesen', 'GET', '/api/health/vaccinations');
+  await step('Impfung löschen', 'DELETE', '/api/health/vaccinations/2');
+  await step('Impfung löschen unbekannt', 'DELETE', '/api/health/vaccinations/999');
+
+  // ---- Impfarten ----
+  await step('Impfart Leukose', 'POST', '/api/health/vaccine-types', { name: ' Leukose ' });
+  await step('Impfart doppelt (blendet ein)', 'POST', '/api/health/vaccine-types', { name: 'leukose' });
+  await step('Impfart leer', 'POST', '/api/health/vaccine-types', { name: '  ' });
+  await step('Impfart ohne Name', 'POST', '/api/health/vaccine-types', {});
+  await step('Impfart lang', 'POST', '/api/health/vaccine-types', { name: 'I'.repeat(100) });
+  await step('Impfart ausblenden', 'DELETE', '/api/health/vaccine-types/3');
+  await step('Feste Impfart ausblenden', 'DELETE', '/api/health/vaccine-types/1');
+  await step('Impfart ausblenden unbekannt', 'DELETE', '/api/health/vaccine-types/999');
+  await step('Impfart wieder anlegen', 'POST', '/api/health/vaccine-types', { name: 'Leukose' });
+  await step('Impfart umbenennen', 'PUT', '/api/health/vaccine-types/3', { name: 'Leukose2' });
+  await step('Impfart umbenennen auf sich selbst', 'PUT', '/api/health/vaccine-types/3', { name: 'Leukose2' });
+  await step('Impfart umbenennen doppelt', 'PUT', '/api/health/vaccine-types/3', { name: 'tollwut' });
+  await step('Feste Impfart umbenennen', 'PUT', '/api/health/vaccine-types/1', { name: 'Q' });
+  await step('Impfart umbenennen unbekannt', 'PUT', '/api/health/vaccine-types/999', { name: 'Q' });
+  await step('Impfart umbenennen leer', 'PUT', '/api/health/vaccine-types/999', { name: ' ' });
+  await step('Impfarten lesen', 'GET', '/api/health/vaccine-types');
+  await state('Zustand nach Impfpass');
+
+  // ---- Behandlungen ----
+  await step('Behandlung 1', 'POST', '/api/health/treatments', { cat_id: 1, title: ' Zahn OP ', start_timestamp: '2020-01-01T08:00', interval_hours: 4, notes: ' n ' });
+  await step('Behandlung 2 (anderes Tier, gleicher Titel)', 'POST', '/api/health/treatments', { cat_id: 3, title: 'zahn op', start_timestamp: '2020-01-02T09:00' });
+  await step('Behandlung 3', 'POST', '/api/health/treatments', { cat_id: 1, title: 'Kontrolle', start_timestamp: '2020-01-03T09:00', interval_hours: 168 });
+  await step('Behandlung Titel doppelt', 'POST', '/api/health/treatments', { cat_id: 1, title: 'ZAHN op', start_timestamp: '2020-01-01T08:00' });
+  await step('Behandlung ohne Titel', 'POST', '/api/health/treatments', { cat_id: 1, start_timestamp: '2020-01-01T08:00' });
+  await step('Behandlung ohne Tier', 'POST', '/api/health/treatments', { title: 'x', start_timestamp: '2020-01-01T08:00' });
+  await step('Behandlung Start Müll', 'POST', '/api/health/treatments', { cat_id: 1, title: 'x', start_timestamp: 'xyz' });
+  await step('Behandlung Start nur Leerzeichen', 'POST', '/api/health/treatments', { cat_id: 1, title: 'x', start_timestamp: '   ' });
+  await step('Behandlung Intervall 0', 'POST', '/api/health/treatments', { cat_id: 1, title: 'x', start_timestamp: '2020-01-01T08:00', interval_hours: 0 });
+  await step('Behandlung Intervall 169', 'POST', '/api/health/treatments', { cat_id: 1, title: 'x', start_timestamp: '2020-01-01T08:00', interval_hours: 169 });
+  await step('Behandlung Intervall Kommazahl', 'POST', '/api/health/treatments', { cat_id: 1, title: 'x', start_timestamp: '2020-01-01T08:00', interval_hours: 4.5 });
+  await step('Behandlung Start vor Tier', 'POST', '/api/health/treatments', { cat_id: 2, title: 'x', start_timestamp: 'xyz' });
+  await step('Behandlung Intervall vor Tier', 'POST', '/api/health/treatments', { cat_id: 2, title: 'x', start_timestamp: '2020-01-01T08:00', interval_hours: 0 });
+  await step('Behandlung gelöschtes Tier', 'POST', '/api/health/treatments', { cat_id: 2, title: 'x', start_timestamp: '2020-01-01T08:00' });
+  await step('Behandlung Titel kürzen', 'POST', '/api/health/treatments', { cat_id: 3, title: 'T'.repeat(130), start_timestamp: '2020-01-04T09:00', notes: 'z'.repeat(2100) });
+  await step('Behandlung bearbeiten', 'PUT', '/api/health/treatments/1', { title: ' Zahn ', interval_hours: 6, notes: 'neu' });
+  await step('Behandlung bearbeiten Titel leer', 'PUT', '/api/health/treatments/1', { title: '' });
+  await step('Behandlung bearbeiten Titel doppelt', 'PUT', '/api/health/treatments/1', { title: 'kontrolle' });
+  await step('Behandlung bearbeiten Titel auf sich selbst', 'PUT', '/api/health/treatments/1', { title: 'ZAHN' });
+  await step('Behandlung bearbeiten Start Müll', 'PUT', '/api/health/treatments/1', { start_timestamp: 'x' });
+  await step('Behandlung bearbeiten Start null', 'PUT', '/api/health/treatments/1', { start_timestamp: null });
+  await step('Behandlung bearbeiten Start neu', 'PUT', '/api/health/treatments/1', { start_timestamp: '2020-01-01T07:30' });
+  await step('Behandlung bearbeiten Intervall 200', 'PUT', '/api/health/treatments/1', { interval_hours: 200 });
+  await step('Behandlung bearbeiten Intervall null', 'PUT', '/api/health/treatments/1', { interval_hours: null });
+  await step('Behandlung bearbeiten Ende', 'PUT', '/api/health/treatments/1', { end_timestamp: '2020-02-01T10:00' });
+  await step('Behandlung bearbeiten Ende Müll', 'PUT', '/api/health/treatments/1', { end_timestamp: 'x' });
+  await step('Behandlung bearbeiten Ende leer', 'PUT', '/api/health/treatments/1', { end_timestamp: '' });
+  await step('Behandlung abschließen (Ende jetzt)', 'PUT', '/api/health/treatments/1', { is_active: false });
+  await step('Behandlung abschließen mit Ende', 'PUT', '/api/health/treatments/3', { is_active: false, end_timestamp: '2020-03-01T10:00' });
+  await step('Behandlung aktivieren', 'PUT', '/api/health/treatments/3', { is_active: true, end_timestamp: '2020-05-01T10:00' });
+  await step('Behandlung bearbeiten leer', 'PUT', '/api/health/treatments/1', {});
+  await step('Behandlung unbekannt', 'PUT', '/api/health/treatments/999', {});
+  await step('Behandlung unbekannt + leerer Titel', 'PUT', '/api/health/treatments/999', { title: '' });
+  await step('Behandlung Intervall Typ', 'PUT', '/api/health/treatments/1', { interval_hours: 'x' });
+  await step('Behandlungen lesen', 'GET', '/api/health/treatments', undefined, canon2);
+
+  await step('Eintrag 1', 'POST', '/api/health/treatments/1/logs', { log_type: ' Medikament ', timestamp: '2020-01-01T12:00', value_comment: ' x ' });
+  await step('Eintrag 2', 'POST', '/api/health/treatments/1/logs', { log_type: 'Wundkontrolle', timestamp: '2020-01-01T16:00' });
+  await step('Eintrag 3 (Kürzen, Kommentar null)', 'POST', '/api/health/treatments/3/logs', { log_type: 'L'.repeat(50), timestamp: '2020-01-04T10:00', value_comment: null });
+  await step('Eintrag ohne Art', 'POST', '/api/health/treatments/1/logs', { log_type: ' ', timestamp: 'x' });
+  await step('Eintrag Zeit Müll', 'POST', '/api/health/treatments/1/logs', { log_type: 'a', timestamp: 'x' });
+  await step('Eintrag ohne log_type', 'POST', '/api/health/treatments/1/logs', { timestamp: '2020-01-01T12:00' });
+  await step('Eintrag unbekannte Behandlung', 'POST', '/api/health/treatments/999/logs', { log_type: 'a', timestamp: '2020-01-01T12:00' });
+  await step('Eintrag Zeit vor Behandlung', 'POST', '/api/health/treatments/999/logs', { log_type: 'a', timestamp: 'x' });
+  await step('Eintrag löschen', 'DELETE', '/api/health/treatments/1/logs/1');
+  await step('Eintrag löschen falsche Behandlung', 'DELETE', '/api/health/treatments/3/logs/2');
+  await step('Eintrag löschen unbekannt', 'DELETE', '/api/health/treatments/1/logs/999');
+  await step('Behandlung löschen', 'DELETE', '/api/health/treatments/2');
+  await step('Behandlung löschen unbekannt', 'DELETE', '/api/health/treatments/999');
+  await state('Zustand nach Behandlungen');
+
+  // ---- Praxen ----
+  await step('Praxis 1', 'POST', '/api/vets', { name: ' Dr. Meier ', address: ' Str 1 ', phone: ' 123 ', email: ' a@b.de ' });
+  await step('Praxis 2 (nur Name)', 'POST', '/api/vets', { name: 'Zwei' });
+  await step('Praxis Kürzen', 'POST', '/api/vets', { name: 'n'.repeat(130), address: 'a'.repeat(310), phone: 'p'.repeat(50) });
+  await step('Praxis leer', 'POST', '/api/vets', { name: '' });
+  await step('Praxis ohne Name', 'POST', '/api/vets', {});
+  await step('Praxis E-Mail ohne @', 'POST', '/api/vets', { name: 'Q', email: 'abc' });
+  await step('Praxis E-Mail mit Leerzeichen', 'POST', '/api/vets', { name: 'Q', email: 'a b@c.de' });
+  await step('Praxis E-Mail zu lang', 'POST', '/api/vets', { name: 'Q', email: 'a'.repeat(120) + '@b.de' });
+  await step('Praxis bearbeiten', 'PUT', '/api/vets/1', { name: 'Dr. Meier2', address: '', phone: '', email: '' });
+  await step('Praxis bearbeiten leer', 'PUT', '/api/vets/1', { name: ' ' });
+  await step('Praxis bearbeiten E-Mail', 'PUT', '/api/vets/1', { name: 'Q', email: 'x' });
+  await step('Praxis bearbeiten unbekannt', 'PUT', '/api/vets/999', { name: 'Q' });
+  await step('Praxis bearbeiten unbekannt + leer', 'PUT', '/api/vets/999', { name: '' });
+  await step('Praxis lesen', 'GET', '/api/vets');
+  await step('Praxis dem Tier zuordnen', 'PUT', '/api/animals/1/profile', { vet_clinic_id: 1 });
+  await state('Zustand mit Praxis');
+  await step('Praxis löschen (Zuordnung fällt weg)', 'DELETE', '/api/vets/1');
+  await step('Praxis löschen unbekannt', 'DELETE', '/api/vets/999');
+  await state('Endzustand 4');
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);
