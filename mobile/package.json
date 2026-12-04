@@ -2,7 +2,7 @@
   "name": "meowmetrics-android",
   "version": "0.1.0",
   "private": true,
-  "description": "Android-Shell f\u00fcr MeowMetrics (Capacitor)",
+  "description": "Android-Shell für MeowMetrics (Capacitor)",
   "license": "MIT",
   "scripts": {
     "build:www": "node scripts/build-www.mjs",
@@ -10,6 +10,7 @@
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
+    "@capacitor-community/sqlite": "^7.0.3",
     "@capacitor/android": "^7.0.0",
     "@capacitor/core": "^7.0.0",
     "@capacitor/filesystem": "^7.0.0",

@@ -50,8 +50,11 @@
      zerlegt Trigger-Rümpfe an Semikolons). Für CREATE gibt es den Rückfall auf execute(). Noch nicht auf dem Gerät erprobt:
      das zeigt der Selbsttest in boot.js. */
   function capacitorDriver(plugin, database) {
-    const isCreate = (s) => /^\s*CREATE\b/i.test(s);
+    const isDdl = (s) => /^\s*(CREATE|PRAGMA)\b/i.test(s);
+    const txKind = (s) => { const m = /^\s*(BEGIN|COMMIT|ROLLBACK)\b/i.exec(s); return m && m[1].toUpperCase(); };
+    let nativeTx = false;   // true, wenn BEGIN über execute() nicht ging und die Plugin-Transaktionen genutzt werden
     return {
+      get nativeTx() { return nativeTx; },
       async open() {
         try { await plugin.createConnection({ database, version: 1, encrypted: false, mode: 'no-encryption', readonly: false }); }
         catch (e) { if (!/already exists/i.test(String(e && e.message))) throw e; }
@@ -67,13 +70,20 @@
         return { changes: c.changes || 0, lastId: c.lastId };
       },
       async exec(sql) {
-        if (/^\s*(BEGIN|COMMIT|ROLLBACK)\b/i.test(sql)) {   // manuelle Transaktion, das Plugin soll nichts selbst umschließen
-          await plugin.execute({ database, statements: sql, transaction: false });
+        const k = txKind(sql);
+        if (k) {
+          if (!nativeTx) {
+            try { await plugin.execute({ database, statements: sql, transaction: false }); return; }
+            catch (e) { if (k !== 'BEGIN') throw e; nativeTx = true; }
+          }
+          if (k === 'BEGIN') await plugin.beginTransaction({ database });
+          else if (k === 'COMMIT') await plugin.commitTransaction({ database });
+          else await plugin.rollbackTransaction({ database });
           return;
         }
         try { await plugin.run({ database, statement: sql, values: [], transaction: false, readonly: false }); }
         catch (e) {
-          if (!isCreate(sql)) throw e;
+          if (!isDdl(sql)) throw e;
           await plugin.execute({ database, statements: sql, transaction: false });
         }
       },

@@ -31,7 +31,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg'
   // 1) Erststart
   let w=await open();
   ok(await until(()=>text(w).includes('Wie möchtest du MeowMetrics nutzen?')),'Erststart zeigt die Wahl Server/Lokal');
-  ok(w.document.querySelector('#mloc').disabled,'Lokal ist noch gesperrt');
+  ok(!w.document.querySelector('#mloc').disabled,'Lokal ist wählbar');
   w.document.querySelector('#mser').click();await wait(50);
   w.document.querySelector('#su').value='kein-server';w.document.querySelector('#sok').click();
   ok(await until(()=>!w.document.querySelector('#se').hidden),'ungültige oder nicht erreichbare Adresse wird gemeldet');
