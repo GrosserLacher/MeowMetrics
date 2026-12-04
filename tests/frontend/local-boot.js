@@ -60,7 +60,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg'
     // 3) Neustart mit derselben Datenbank
     w=await open(cfg);
     ok(await until(()=>w.eval('FT_DONE')===true&&w.eval('B0.length')===1),'Neustart: Daten sind da');
-    ok(text(w).includes('Mia')&&w.eval('WZ')===null,'Neustart: Tier sichtbar, keine erneute Erst-Auswahl');
+    ok(await until(()=>text(w).includes('Mia'))&&w.eval('WZ')===null,'Neustart: Tier sichtbar, keine erneute Erst-Auswahl');
     ok(fetched.length===0,'Neustart ohne Netzwerkzugriff');
     const real=errors.filter(e=>!/fonts\.(googleapis|gstatic)|Not implemented: navigation/.test(e));
     ok(real.length==0,'keine JavaScript-Fehler ('+real.length+')');real.forEach(e=>console.log('   !',e));
