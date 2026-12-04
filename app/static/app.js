@@ -114,8 +114,12 @@ const loginShell=inner=>{let el=$('#login');if(!el){document.body.insertAdjacent
 const scrollOnFocus=sels=>sels.forEach(q=>{const e=$(q);if(e)e.addEventListener('focus',ev=>setTimeout(()=>ev.target.scrollIntoView({block:'center',behavior:'smooth'}),350))});
 /* Android-App, erster Start: Server oder lokal */
 function showMode(){
-  loginShell(`<h2 class="ph">Wie möchtest du MeowMetrics nutzen?</h2><button class="btn primary block" id="mser">Mit Server verbinden</button><button class="btn ghost block" id="mloc" style="margin-top:10px" disabled>Lokal auf diesem Gerät</button><p class="muted fine">Der lokale Modus ohne Server folgt in einem späteren Update. Bis dahin brauchst du einen MeowMetrics-Server.</p>`);
-  $('#mser').onclick=showServer}
+  loginShell(`<h2 class="ph">Wie möchtest du MeowMetrics nutzen?</h2><button class="btn primary block" id="mser">Mit Server verbinden</button><button class="btn ghost block" id="mloc" style="margin-top:10px">Lokal auf diesem Gerät</button><p class="muted fine">Lokal bleiben alle Daten auf diesem Gerät, ein Server ist nicht nötig. Den Abgleich mit einem Server ergänzen wir später.</p><button class="btn ghost block" id="mtest" style="margin-top:6px">Datenbank testen</button><pre id="mtr" class="muted fine pre" hidden></pre>`);
+  $('#mser').onclick=showServer;
+  $('#mloc').onclick=()=>{BACKEND.setCfg({mode:'local'});$('#login').remove();initApp()};
+  $('#mtest').onclick=()=>runSelftest($('#mtr'))}
+  async function runSelftest(out){out.hidden=false;out.textContent='Teste …';
+    try{out.textContent=window.LocalBoot?await LocalBoot.selftestText():'Nicht verfügbar'}catch(e){out.textContent='Abbruch: '+((e&&e.message)||e)}}
 function normServer(raw){let s=(raw||'').trim();const bad={e:'Bitte eine gültige Adresse eingeben, z. B. https://meowmetrics.example.org'};
   if(!s)return bad;if(location.protocol=='https:'&&/^http:\/\//i.test(s))return{e:'Aus Sicherheitsgründen sind nur Adressen mit https:// erlaubt.'};if(!/^https?:\/\//i.test(s))s='https://'+s;   // http nur außerhalb der App (Tests)
   try{const u=new URL(s);if(!u.hostname||(u.hostname.indexOf('.')<0&&u.hostname!='localhost'))return bad;return{u:u.origin+(u.pathname=='/'?'':u.pathname.replace(/\/$/,''))}}catch(e){return bad}}
@@ -157,6 +161,7 @@ function startFrom(p){PREFS={...p,ui:{...(p.ui||{})}};HD=!!p.hd;if(p.lang&&L10N[
 /* Android-App: Abgleich mit dem Server im Hintergrund (höchstens einmal pro Minute, außer erzwungen) */
 let LASTREFRESH=0;
 async function refreshOnline(force){
+  if(BACKEND.local)return;
   if(!force&&Date.now()-LASTREFRESH<60000)return;LASTREFRESH=Date.now();
   try{
     const st=await BACKEND.raw('GET','/api/auth/status').then(r=>r.json());
@@ -166,8 +171,20 @@ async function refreshOnline(force){
     try{const k=await API('GET','/api/auth/media-key');if(k.key!==BACKEND.cfg.key)BACKEND.setCfg({key:k.key})}catch(e){}
     OFFLINE=false;await syncOutbox();await load();render()
   }catch(e){if(e&&e.message=='401')return;OFFLINE=true;render()}}
+function showLocalError(e){
+  loginShell(`<h2 class="ph">Lokaler Start fehlgeschlagen</h2><div class="warnbox">${esc((e&&e.message)||String(e))}</div><button class="btn primary block" style="margin-top:12px" onclick="location.reload()">Erneut versuchen</button><button class="btn ghost block" id="mtest" style="margin-top:8px">Datenbank testen</button><pre id="mtr" class="muted fine pre" hidden></pre><button class="btn ghost block" id="mback" style="margin-top:8px">Zur Moduswahl</button>`);
+  $('#mtest').onclick=()=>runSelftest($('#mtr'));
+  $('#mback').onclick=()=>{BACKEND.setCfg({mode:''});showMode()}}
+async function initLocal(){
+  try{await LocalBoot.start()}catch(e){console.error(e);showLocalError(e);return}
+  try{
+    const st=await API('GET','/api/auth/status');ME=st.user;
+    startFrom(await API('GET','/api/prefs'));
+    await load();LASTSYNC=0;render()
+  }catch(e){console.error(e);showLocalError(e)}}
 async function initApp(){
   if(BACKEND.bundled){
+    if(BACKEND.cfg.mode=='local'){await initLocal();return}
     if(!BACKEND.cfg.server){showMode();return}
     if(!BACKEND.cfg.token){showLogin(false);return}
     const me=HAVE_IDB?await IDB.get('me').catch(()=>null):null,pr=HAVE_IDB?await IDB.get('prefs').catch(()=>null):null,bt=HAVE_IDB?await IDB.get('bootstrap').catch(()=>null):null;

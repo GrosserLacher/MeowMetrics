@@ -1,15 +1,35 @@
 #!/usr/bin/env bash
-# Rauchtest der Oberfläche: startet einen Server mit leerer Datenbank, lädt die App in jsdom und klickt durch.
-# Voraussetzungen: Node 20+, Python mit den Paketen aus requirements.txt. Aufruf: bash tests/frontend/run.sh
+# Tests der Oberfläche und des lokalen Modus. Voraussetzungen: Node 22 (node:sqlite), Python mit requirements.txt.
+# Aufruf: bash tests/frontend/run.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(cd ../.. && pwd)"
 [ -d node_modules ] || npm install --no-audit --no-fund
-export DATA_DIR="$(mktemp -d)"
-(cd "$ROOT" && CORS_ORIGINS=https://localhost exec python3 -m uvicorn app.main:app --port 8123 --log-level warning) &
-PID=$!
-trap 'kill $PID 2>/dev/null || true' EXIT
-for _ in $(seq 1 40); do curl -sf http://127.0.0.1:8123/api/auth/status >/dev/null && break; sleep 0.5; done
+PID=""
+start_server() {
+  export DATA_DIR="$(mktemp -d)"
+  (cd "$ROOT" && CORS_ORIGINS=https://localhost exec python3 -m uvicorn app.main:app --port 8123 --log-level warning) &
+  PID=$!
+  for _ in $(seq 1 40); do curl -sf http://127.0.0.1:8123/api/auth/status >/dev/null && break; sleep 0.5; done
+}
+stop_server() {
+  if [ -n "$PID" ]; then
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+    PID=""
+  fi
+  return 0
+}
+
+start_server
 node smoke.js
 node appshell.js
 node bundled.js
+stop_server
+
+node db-test.js
+node local-boot.js
+
+start_server        # frische Datenbank: der Paritätstest legt selbst Daten an
+node local-parity.js
+stop_server
