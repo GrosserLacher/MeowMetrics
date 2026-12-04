@@ -42,7 +42,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg'
             // 2) Lokal starten
             w.document.querySelector('#mloc').click();
     ok(await until(()=>w.eval('ME!==null')&&!w.document.querySelector('#login')),'Lokaler Start, kein Anmeldebildschirm');
-    ok(w.eval('WZ!==null'),'Erst-Auswahl der Funktionen erscheint');
+    ok(await until(()=>w.eval('WZ!==null')),'Erst-Auswahl der Funktionen erscheint');
     await w.eval('A.wzdone()');
     ok(w.eval('FT_DONE')===true&&w.eval('WZ')===null,'Erst-Auswahl gespeichert');
     await w.eval("API('POST','/api/animals',{name:'Mia',species:'cat'})");
@@ -59,7 +59,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg'
     w.close();
     // 3) Neustart mit derselben Datenbank
     w=await open(cfg);
-    ok(await until(()=>w.eval('ME!==null')&&w.eval('B0.length')===1),'Neustart: Daten sind da');
+    ok(await until(()=>w.eval('FT_DONE')===true&&w.eval('B0.length')===1),'Neustart: Daten sind da');
     ok(text(w).includes('Mia')&&w.eval('WZ')===null,'Neustart: Tier sichtbar, keine erneute Erst-Auswahl');
     ok(fetched.length===0,'Neustart ohne Netzwerkzugriff');
     const real=errors.filter(e=>!/fonts\.(googleapis|gstatic)|Not implemented: navigation/.test(e));
