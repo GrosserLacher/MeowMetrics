@@ -12,8 +12,14 @@ start_server() {
   PID=$!
   for _ in $(seq 1 40); do curl -sf http://127.0.0.1:8123/api/auth/status >/dev/null && break; sleep 0.5; done
 }
-stop_server() { [ -n "$PID" ] && { kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; }; }
-trap stop_server EXIT
+stop_server() {
+  if [ -n "$PID" ]; then
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+    PID=""
+  fi
+  return 0
+}
 
 start_server
 node smoke.js
