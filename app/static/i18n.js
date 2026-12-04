@@ -683,7 +683,15 @@ window.I18N = {
     'Foto zuschneiden': 'Crop photo',
     'Ohne Zuschneiden': 'Use as is',
     'Übernehmen': 'Apply',
-    'Verbunden mit': 'Connected to'
+    'Verbunden mit': 'Connected to',
+    'Datenbank testen': 'Test database',
+    'Lokaler Modus': 'Local mode',
+    'Zur Moduswahl': 'Back to mode selection',
+    'Lokaler Start fehlgeschlagen': 'Local start failed',
+    'Im lokalen Modus noch nicht verfügbar': 'Not yet available in local mode',
+    'Lokal bleiben alle Daten auf diesem Gerät, ein Server ist nicht nötig. Den Abgleich mit einem Server ergänzen wir später.': 'In local mode all data stays on this device, no server needed. Syncing with a server will be added later.',
+    'Deine Daten liegen auf diesem Gerät. Es gibt kein Konto und keinen Server.': 'Your data is stored on this device. There is no account and no server.',
+    'Die lokalen Daten bleiben dabei auf dem Gerät erhalten.': 'The local data stays on the device.'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */

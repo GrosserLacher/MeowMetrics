@@ -15,6 +15,7 @@ async function refreshPending(){try{OPS=HAVE_IDB?await IDB.all():[]}catch(e){OPS
 /* Eintrag senden – ohne Verbindung landet er in der Warteschlange (mit eindeutiger Kennung, damit er nie doppelt ankommt) */
 async function mut(method,url,json,entries,pend){
   const cid=uuid();
+  if(BACKEND.local)return API(method,url,json,entries?toFD(entries):undefined);   // lokal: direkt in die Datenbank, keine Warteschlange
   if(BACKEND.bundled&&HAVE_IDB){   // App: Eintrag zuerst auf dem Gerät sichern, der Abgleich mit dem Server läuft danach im Hintergrund
     await IDB.add({cid,method,url,json:json===undefined?null:json,entries:entries||null,pend,ts:Date.now()});
     QN=true;await refreshPending();setTimeout(()=>syncOutbox(),0);return{queued:true}}
