@@ -691,7 +691,18 @@ window.I18N = {
     'Im lokalen Modus noch nicht verfügbar': 'Not yet available in local mode',
     'Lokal bleiben alle Daten auf diesem Gerät, ein Server ist nicht nötig. Den Abgleich mit einem Server ergänzen wir später.': 'In local mode all data stays on this device, no server needed. Syncing with a server will be added later.',
     'Deine Daten liegen auf diesem Gerät. Es gibt kein Konto und keinen Server.': 'Your data is stored on this device. There is no account and no server.',
-    'Die lokalen Daten bleiben dabei auf dem Gerät erhalten.': 'The local data stays on the device.'
+    'Die lokalen Daten bleiben dabei auf dem Gerät erhalten.': 'The local data stays on the device.',
+    'Sicherung': 'Backup',
+    'Sicherung erstellen': 'Create backup',
+    'Sicherung wiederherstellen': 'Restore backup',
+    'Sicherung wiederherstellen?': 'Restore backup?',
+    'Sicherung wiederhergestellt': 'Backup restored',
+    'Wiederherstellung fehlgeschlagen': 'Restore failed',
+    'Weiter': 'Continue',
+    'Deine Daten liegen nur auf diesem Gerät. Die Sicherung ist eine ZIP-Datei mit allen Einträgen und Fotos. Bewahre sie außerhalb des Geräts auf (Teilen-Dialog).': 'Your data is stored only on this device. The backup is a ZIP file with all entries and photos. Keep it outside the device (share dialog).',
+    'Alle lokalen Daten werden durch den Inhalt der Sicherung ersetzt. Erstelle vorher eine aktuelle Sicherung.': 'All local data will be replaced by the contents of the backup. Create a current backup first.',
+    'Als HTML-Datei speichern': 'Save as HTML file',
+    'Öffnet den Teilen-Dialog. Die Datei im Browser öffnen und dort als PDF drucken.': 'Opens the share dialog. Open the file in a browser and print it as PDF there.'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */

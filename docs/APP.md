@@ -22,6 +22,7 @@ Der Server braucht HTTPS (auch mit eigener Zertifizierungsstelle, die auf dem Ha
 - **Fotos:** Sie werden mit einem Foto-Schlüssel vom Server geladen (nur lesend, gilt nur für Fotos, verfällt bei Passwortänderung).
 - **Dateien** (Bericht als PDF, CSV, Datenbank-Sicherung) öffnen den Android-Teilen-Dialog. Direkt drucken gibt es in der App noch nicht.
 - **Server wechseln:** *Mehr → Konto & Benutzer*.
+- **Lokaler Modus:** siehe docs/LOCAL.md
 
 ## Bauen
 ```bash

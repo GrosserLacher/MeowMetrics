@@ -48,6 +48,6 @@ async function saveBlob(blob,name){
     await P.Share.share({title:name,url:f.uri,dialogTitle:name});return}
   const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}
 async function download(path,name){
-  if(BACKEND.local){toast('Im lokalen Modus noch nicht verfügbar');return}
+  if(BACKEND.local){try{const f=await BACKEND.local.file(path);await saveBlob(new Blob([f.bytes],{type:f.type}),name)}catch(e){toast((e&&e.message)||'Download fehlgeschlagen')}return}
   if(!BACKEND.bundled){location.href=BACKEND.url(path);return}
   try{const r=await BACKEND.raw('GET',path,{timeout:90000});if(!r.ok)throw new Error('Fehler '+r.status);await saveBlob(await r.blob(),name)}catch(e){toast(e.message||'Download fehlgeschlagen')}}

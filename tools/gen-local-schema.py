@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Erzeugt app/static/local/schema.js aus einer frisch angelegten Server-Datenbank (wie ein Serverstart).
+"""Erzeugt app/static/local/schema.js und report-assets.js aus dem Server-Code.
 
-Aufruf:  python tools/gen-local-schema.py           schreibt die Datei
-         python tools/gen-local-schema.py --check   prüft nur, ob sie aktuell ist (Exit-Code 1 wenn nicht)
+Aufruf:  python tools/gen-local-schema.py           schreibt die Dateien
+         python tools/gen-local-schema.py --check   prüft nur, ob sie aktuell sind (Exit-Code 1 wenn nicht)
 
-Inhalt: DDL (Tabellen, Indizes, Trigger) und Beispieldaten mit Nullstempel in fts.
-Nicht enthalten: Benutzer/Sitzungen, Push-Tabellen und alle Sync-Metadaten (sync_clock, sync_ctx, sync_log,
-sync_tomb, sync_pending). Diese legt local/localapi.js in init() selbst an.
+schema.js:        DDL (Tabellen, Indizes, Trigger) und Beispieldaten mit Nullstempel in fts.
+report-assets.js: CSS, Texte und Konstanten des Berichts aus app/report.py (damit sie nur einmal gepflegt werden).
+Nicht im Schema: Benutzer/Sitzungen, Push und Sync-Metadaten (legt localapi.js in init() selbst an).
 """
 import json
 import os
@@ -16,31 +16,33 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, "app", "static", "local", "schema.js")
-
-# Tabellen, die es lokal nicht gibt (Server-Anmeldung, Push)
+OUT_DIR = os.path.join(ROOT, "app", "static", "local")
 SKIP_TABLES = {"users", "sessions", "sync_ops", "push_subs", "push_treat", "push_vac_sent", "push_sent"}
-# Tabellen, deren Struktur übernommen wird, deren Zeilen aber nicht
 NO_DATA = {"sync_clock", "sync_ctx", "sync_log", "sync_tomb", "sync_pending"}
 
 
-def fresh_db() -> str:
+def server_env() -> dict:
     d = tempfile.mkdtemp(prefix="mm-schema-")
-    env = dict(os.environ, DATA_DIR=d, PYTHONPATH=ROOT)
+    env = dict(os.environ, DATA_DIR=d, PYTHONPATH=ROOT, PYTHONIOENCODING="utf-8")
     env.pop("CORS_ORIGINS", None)
-    r = subprocess.run([sys.executable, "-c", "import app.main"], cwd=ROOT, env=env, capture_output=True, text=True)
+    return env
+
+
+def run_py(code: str, env: dict) -> str:
+    r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
     if r.returncode != 0:
-        sys.exit("import app.main fehlgeschlagen:\n" + r.stderr)
-    return os.path.join(d, "tracker.db")
+        sys.exit("Python-Aufruf fehlgeschlagen (läuft das Skript im venv?):\n" + r.stderr)
+    return r.stdout
 
 
-def build() -> str:
-    conn = sqlite3.connect(fresh_db())
+def build_schema(env: dict) -> str:
+    run_py("import app.main", env)
+    conn = sqlite3.connect(os.path.join(env["DATA_DIR"], "tracker.db"))
     conn.row_factory = sqlite3.Row
     master = conn.execute("SELECT type, name, tbl_name, sql FROM sqlite_master "
                           "WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid").fetchall()
     ddl = []
-    for kind in ("table", "index", "trigger"):   # Reihenfolge: erst Tabellen, dann Indizes, dann Trigger
+    for kind in ("table", "index", "trigger"):
         ddl += [" ".join(r["sql"].split()) if kind != "trigger" else r["sql"].strip()
                 for r in master if r["type"] == kind and r["tbl_name"] not in SKIP_TABLES]
     seed = []
@@ -59,19 +61,36 @@ def build() -> str:
             f"window.LOCAL_SCHEMA = {body};\n")
 
 
+def build_assets(env: dict) -> str:
+    code = ("import json\n"
+            "from app.report import REPORT_CSS, FONT_LINK, HERO_CAT, TXT, EXTRA\n"
+            "from app.extras import EN_VOMIT\n"
+            "from app.main import KIND_DE, KIND_EN\n"
+            "print(json.dumps({'css': REPORT_CSS, 'fontLink': FONT_LINK, 'heroCat': HERO_CAT, 'txt': TXT, 'extra': EXTRA,"
+            " 'enVomit': EN_VOMIT, 'kindDe': KIND_DE, 'kindEn': KIND_EN}, ensure_ascii=False))\n")
+    data = json.loads(run_py(code, env).strip().splitlines()[-1])
+    body = json.dumps(data, ensure_ascii=False, indent=1)
+    return ("/* GENERIERT von tools/gen-local-schema.py aus app/report.py – nicht von Hand ändern.\n"
+            "   Neu erzeugen: python tools/gen-local-schema.py */\n"
+            f"window.LOCAL_REPORT = {body};\n")
+
+
 def main():
-    text = build()
+    env = server_env()
+    files = {"schema.js": build_schema(env), "report-assets.js": build_assets(env)}
     if "--check" in sys.argv:
-        cur = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
-        if cur != text:
-            print("app/static/local/schema.js ist nicht aktuell. Bitte `python tools/gen-local-schema.py` ausführen.")
+        bad = [n for n, text in files.items()
+               if (open(os.path.join(OUT_DIR, n), encoding="utf-8").read() if os.path.exists(os.path.join(OUT_DIR, n)) else "") != text]
+        if bad:
+            print("Nicht aktuell: " + ", ".join(bad) + ". Bitte `python tools/gen-local-schema.py` ausführen.")
             sys.exit(1)
-        print("schema.js ist aktuell.")
+        print("Schema und Bericht-Assets sind aktuell.")
         return
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
-        f.write(text)
-    print(f"geschrieben: {os.path.relpath(OUT, ROOT)}")
+    os.makedirs(OUT_DIR, exist_ok=True)
+    for n, text in files.items():
+        with open(os.path.join(OUT_DIR, n), "w", encoding="utf-8") as f:
+            f.write(text)
+        print("geschrieben: app/static/local/" + n)
 
 
 if __name__ == "__main__":

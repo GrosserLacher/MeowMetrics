@@ -191,7 +191,7 @@ async def set_photo(aid: int, image: UploadFile = File(...)):
         conn.close()
         raise HTTPException(status_code=404, detail="Tier nicht gefunden")
     os.makedirs(UPLOAD_DIR, exist_ok=True)
-    name = f"pet_{aid}_{datetime.now().strftime('%Y%m%d_%H%M%S')}{ext}"
+    name = f"pet_{aid}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}{ext}"
     with open(os.path.join(UPLOAD_DIR, name), "wb") as out:
         out.write(data)
     _remove_photo(row["photo"])

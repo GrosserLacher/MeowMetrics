@@ -4,6 +4,9 @@
   class HttpError extends Error {
     constructor(status, detail) { super(detail); this.status = status; this.detail = detail; }
   }
+  const isNode = typeof module !== 'undefined' && module.exports;
+  const LR = () => (isNode ? require('./report.js') : root.LocalReport);
+  const LZ = () => (isNode ? require('./zip.js') : root.LocalZip);
   const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'vomit', 'stool', 'finding', 'medical', 'vaccination',
     'values', 'treatment', 'petinfo', 'stats', 'report', 'push'];
   const UNKNOWN = ['Unbekannt', 'Unknown'];
@@ -378,7 +381,113 @@
       if (!files) return;
       for (const p of paths) { if (!p) continue; try { await files.remove(String(p).split('/').pop()); } catch (_) {} }
     };
+    /* ----- Export (CSV, Bericht), Sicherung, Wiederherstellung ----- */
+    const enc = (s) => new TextEncoder().encode(s);
+    const MEDIA_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,120}$/, IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+    const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.heic': 'image/heic', '.heif': 'image/heif' };
+    const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
 
+    async function referencedFiles(q) {
+      const s = new Set(), add = (p) => { if (p && typeof p === 'string' && p.startsWith('/uploads/')) s.add(p.split('/').pop()); };
+      for (const r of await q.all('SELECT images FROM findings')) { try { JSON.parse(r.images || '[]').forEach(add); } catch (_) {} }
+      for (const r of await q.all('SELECT image_path FROM vomits')) add(r.image_path);
+      for (const r of await q.all('SELECT photo FROM cats')) add(r.photo);
+      return s;
+    }
+
+    async function embedImages(html) {   // Fotos als data:-Adressen einbetten (höchstens 40 MB), damit die Datei allein lesbar ist
+      if (!files || !files.read) return html;
+      const re = /(['"])(\/uploads\/[A-Za-z0-9][A-Za-z0-9_.-]*)\1/g;
+      const paths = [...new Set([...html.matchAll(re)].map((m) => m[2]))];
+      let budget = 40 * 1024 * 1024;
+      const map = {};
+      for (const p of paths) {
+        try {
+          const b = await files.read(p.split('/').pop());
+          if (b.length > budget) continue;
+          budget -= b.length;
+          const dot = p.lastIndexOf('.');
+          map[p] = 'data:' + (MIME[dot >= 0 ? p.slice(dot).toLowerCase() : ''] || 'image/jpeg') + ';base64,' + toB64(b);
+        } catch (_) {}
+      }
+      return html.replace(re, (m, qt, p) => (map[p] ? qt + map[p] + qt : m));
+    }
+
+    async function backup() {
+      if (!files || !files.read) throw new HttpError(501, 'Kein Dateispeicher');
+      const { dump, names } = await db.tx(async (t) => {
+        const tables = {};
+        for (const n of (await t.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")).map((r) => r.name)) {
+          const cols = (await t.all('SELECT name FROM pragma_table_info(?)', [n])).map((r) => r.name);
+          const rows = await t.all(`SELECT * FROM ${n}`);
+          tables[n] = { c: cols, r: rows.map((r) => cols.map((c) => (r[c] === undefined ? null : r[c]))) };
+        }
+        return { dump: { format: 'meowmetrics-local-backup', version: 1, created: new Date().toISOString(), tables }, names: await referencedFiles(t) };
+      });
+      const entries = [];
+      const missing = [];
+      for (const n of names) { try { entries.push({ name: 'uploads/' + n, data: await files.read(n) }); } catch (_) { missing.push(n); } }
+      dump.missing = missing;
+      entries.unshift({ name: 'meowmetrics.json', data: enc(JSON.stringify(dump)) });
+      return LZ().create(entries);
+    }
+
+    async function restore(bytes) {
+      if (!files) throw new HttpError(501, 'Kein Dateispeicher');
+      let entries;
+      try { entries = LZ().read(bytes); } catch (e) { throw new HttpError(400, 'Keine gültige Sicherung: ' + e.message); }
+      const meta = entries.find((e) => e.name === 'meowmetrics.json');
+      if (!meta) throw new HttpError(400, 'Keine MeowMetrics-Sicherung');
+      let dump;
+      try { dump = JSON.parse(new TextDecoder().decode(meta.data)); } catch (_) { throw new HttpError(400, 'Sicherung beschädigt'); }
+      if (!dump || dump.format !== 'meowmetrics-local-backup') throw new HttpError(400, 'Keine MeowMetrics-Sicherung');
+      if (dump.version !== 1) throw new HttpError(400, 'Diese Sicherung stammt aus einer neueren Version');
+      const tbl = dump.tables;
+      if (!tbl || typeof tbl !== 'object' || !tbl.cats) throw new HttpError(400, 'Sicherung unvollständig');
+      for (const [n, d] of Object.entries(tbl)) {
+        if (!IDENT.test(n) || !d || !Array.isArray(d.c) || !d.c.every((c) => IDENT.test(c)) || !Array.isArray(d.r) || !d.r.every((r) => Array.isArray(r) && r.length === d.c.length)) throw new HttpError(400, 'Sicherung beschädigt (' + n + ')');
+      }
+      const photos = entries.filter((e) => e.name.startsWith('uploads/')).map((e) => ({ name: e.name.slice(8), data: e.data }));
+      if (photos.some((p) => !MEDIA_NAME.test(p.name))) throw new HttpError(400, 'Sicherung enthält ungültige Dateinamen');
+      const old = await referencedFiles(db), added = [];
+      let count = 0;
+      try {
+        for (const p of photos) { await files.put(p.name, p.data); if (!old.has(p.name)) added.push('/uploads/' + p.name); }
+        await db.tx(async (t) => {
+          const local = new Set((await t.all("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name));
+          await t.run('UPDATE sync_ctx SET active = 1');   // Trigger ruhen, das Protokoll kommt aus der Sicherung
+          for (const [name, d] of Object.entries(tbl)) {
+            if (!local.has(name) || name === 'sync_ctx' || name.startsWith('sqlite_')) continue;
+            const have = (await t.all('SELECT name FROM pragma_table_info(?)', [name])).map((r) => r.name);
+            const idx = d.c.map((c, i) => (have.includes(c) ? i : -1)).filter((i) => i >= 0), cols = idx.map((i) => d.c[i]);
+            await t.run(`DELETE FROM ${name}`);
+            if (cols.length) for (const row of d.r) await t.run(`INSERT INTO ${name} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, idx.map((i) => row[i]));
+            count++;
+          }
+          if (tbl.sync_clock) await t.run('UPDATE sync_clock SET node = ?', ['loc-' + hex(4)]);   // neue Knoten-ID für dieses Gerät
+          await t.run('UPDATE sync_ctx SET active = 0');
+        });
+      } catch (e) { await dropFiles(added); throw e; }
+      const keep = await referencedFiles(db);
+      await dropFiles([...old].filter((n) => !keep.has(n)).map((n) => '/uploads/' + n));
+      return { status: 'ok', tables: count, photos: photos.length };
+    }
+
+    const fileRoutes = [];
+    const addFile = (re, fn) => fileRoutes.push([re, fn]);
+    addFile(/^\/api\/export\/csv$/, async ({ query }) => ({ bytes: enc(await db.tx((t) => LR().csv(t, query))), type: 'text/csv; charset=utf-8' }));
+    addFile(/^\/api\/export\/report$/, async ({ query }) => {
+      let html = await db.tx((t) => LR().build(t, query));
+      if (query.embed === '1') html = await embedImages(html);
+      return { bytes: enc(html), type: 'text/html; charset=utf-8' };
+    });
+    addFile(/^\/api\/export\/db$/, async () => ({ bytes: await backup(), type: 'application/zip' }));
+    async function file(url) {
+      const [path, qs] = url.split('?');
+      const query = Object.fromEntries(new URLSearchParams(qs || ''));
+      for (const [re, fn] of fileRoutes) if (re.test(path)) return fn({ query });
+      throw new HttpError(404, 'Nicht gefunden: ' + path);
+    }
     add('GET', /^\/api\/bootstrap$/, () => db.tx((t) => R.bootstrap(t)));
     add('GET', /^\/api\/animals$/, () => R.animals(db));
     add('GET', /^\/api\/animals\/profiles$/, () => R.profiles(db));
@@ -1187,7 +1296,7 @@
       }
       throw new HttpError(404, 'Nicht gefunden: ' + method + ' ' + path);
     }
-    return { request, init: () => init(db, schema), db };
+    return { request, file, backup, restore, init: () => init(db, schema), db };
   }
 
   const api = { create, init, HttpError, R, LOCAL_USER };

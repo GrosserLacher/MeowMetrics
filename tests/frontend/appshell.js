@@ -1,7 +1,8 @@
 const mapSignal=o=>{const {signal,...rest}=o||{};if(signal){const ac=new AbortController();signal.addEventListener('abort',()=>ac.abort());rest.signal=ac.signal}return rest};
 const {JSDOM,VirtualConsole}=require('jsdom');
 const BASE='http://127.0.0.1:8123';let cookie='';
-process.on('uncaughtException',e=>{if(!/reading 'querySelector'/.test(String(e)))throw e});
+let closed=false;
+process.on('uncaughtException',e=>{if(!closed)throw e;});
 (async()=>{
   const r=await fetch(BASE+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'geheim1234'})});
   cookie=r.headers.get('set-cookie').split(';')[0];
@@ -16,5 +17,5 @@ process.on('uncaughtException',e=>{if(!/reading 'querySelector'/.test(String(e))
     console.log(ua.includes('App')?'App   ':'Browser','| pwa-Klasse:',w.document.documentElement.classList.contains('pwa'),'| Karte "Navigation":',[...w.document.querySelectorAll('#app h2')].some(h=>h.textContent.trim()=='Navigation'),'| Farbthemen:',t.includes('Farbthemen'));
     $('#app [data-a="mback"]').click();await wait(50);$('#app [data-v="account"]').click();await wait(200);
     console.log('        Konto: "Server wechseln":',$('#app').textContent.includes('Server wechseln'));
-    await wait(500);w.close();}
+    await wait(500);closed=true;w.close();}
   process.exit(0)})();
