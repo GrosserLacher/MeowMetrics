@@ -4,6 +4,7 @@ const LocalAPI = require('../../app/static/local/localapi.js');
 const nodeDriver = require('./node-driver.js');
 global.window = global;
 require('../../app/static/local/schema.js');
+require('../../app/static/local/report-assets.js');
 
 const BASE = process.env.SERVER || 'http://127.0.0.1:8123';
 let cookie = '', fails = 0, n = 0;
@@ -47,7 +48,7 @@ async function server(method, url, json, form) {
   if (r.status !== 200) await server('POST', '/api/login', { username: 'admin', password: 'geheim1234' });
 
   const store = new Map();   // Dateispeicher der lokalen Variante (im Test im Speicher)
-  const files = { put: async (n, b) => { store.set(n, b); }, remove: async (n) => { store.delete(n); } };
+  const files = { put: async (n, b) => { store.set(n, b); }, remove: async (n) => { store.delete(n); }, read: async (n) => { if (!store.has(n)) throw new Error('fehlt'); return store.get(n); } };
   const local = LocalAPI.create(createDB(nodeDriver()), window.LOCAL_SCHEMA, files);
   ok(await local.init() === true, 'init legt die Datenbank an');
   ok(await local.init() === false, 'zweites init ändert nichts');
@@ -673,7 +674,6 @@ async function server(method, url, json, form) {
   // ---- Tierfoto ----
   await stepM('Tierfoto', 'POST', '/api/animals/1/photo', { image: mk(PNG, 'p.png') });
   await filesOk('Dateien nach Tierfoto');
-  await new Promise((r) => setTimeout(r, 1100));   // der Server benennt Tierfotos nur sekundengenau
   await stepM('Tierfoto ersetzen', 'POST', '/api/animals/1/photo', { image: mk(JPG, 'q.jpg') });
   await filesOk('Dateien nach Ersetzen (altes weg)');
   await stepM('Tierfoto kein Bild', 'POST', '/api/animals/1/photo', { image: mk(TXT, 'q.jpg') });
@@ -689,6 +689,89 @@ async function server(method, url, json, form) {
   await step('Tierfoto unbekanntes Tier löschen', 'DELETE', '/api/animals/999/photo');
   await filesOk('Dateien am Ende');
   await state('Endzustand 5');
+
+  // ---- Bericht (HTML) und CSV ----
+  const nzH = (h) => h.replace(/<title>[^<]*<\/title>/, '<title>*</title>')
+  .replace(/(Erstellt am|Created on) \d{2,4}[-.]\d{2}[-.]\d{2,4} \d{2}:\d{2}/, '$1 *')
+  .replace(/\/uploads\/[a-z]+_\d{8}_\d{6}(?:_\d{6})?(?:_\d)?\.\w+/g, '/uploads/*');
+  const stepH = async (name, q) => {
+    const url = '/api/export/report?' + q + '&autoprint=0';
+    const rs = await fetch(BASE + url, { headers: { Cookie: cookie } });
+    if (rs.status !== 200) { ok(false, `${name} → Server ${rs.status}`); return; }
+    const hs = nzH(await rs.text());
+    let hl;
+    try { hl = nzH(new TextDecoder().decode((await local.file(url)).bytes)); } catch (e) { ok(false, `${name} → ${e.stack}`); return; }
+    let i = 0; while (i < hs.length && hs[i] === hl[i]) i++;
+    ok(hs === hl, `${name}${hs === hl ? '' : ` → ab Zeichen ${i}: Server=${JSON.stringify(hs.slice(Math.max(0, i - 40), i + 90))} lokal=${JSON.stringify(hl.slice(Math.max(0, i - 40), i + 90))}`}`);
+  };
+  const W = 'date_from=2019-01-01&date_to=2030-12-31';
+  await stepH('Bericht alles (de)', W);
+  await stepH('Bericht alles (en)', W + '&lang=en');
+  await stepH('Bericht gemischt (de)', W + '&mode=mixed');
+  await stepH('Bericht gemischt (en)', W + '&mode=mixed&lang=en');
+  await stepH('Bericht Futter und Spucken', W + '&kinds=food,vomit');
+  await stepH('Bericht nur Messwerte', W + '&kinds=health');
+  await stepH('Bericht nur Graphen', W + '&kinds=hgraph');
+  await stepH('Bericht Impfpass und Behandlungen', W + '&kinds=vacc,treat');
+  await stepH('Bericht Kot, Befunde, Präparate', W + '&kinds=stool,finding,meds');
+  await stepH('Bericht Snacks und Getränke', W + '&kinds=snack,drink');
+  await stepH('Bericht unbekannte Art', W + '&kinds=xyz');
+  await stepH('Bericht Tiere 1 und 3', W + '&animals=1,3');
+  await stepH('Bericht ohne Tiere', W + '&animals=');
+  await stepH('Bericht Tier 1 und Unbekannt', W + '&animals=1&unknown=1');
+  await stepH('Bericht nur Unbekannt (Spucken, Kot)', W + '&animals=&unknown=1&kinds=vomit,stool');
+  await stepH('Bericht Farben', W + '&cc=1-ff0000,3-00ff00');
+  await stepH('Bericht Datum vertauscht', 'date_from=2030-12-31&date_to=2019-01-01');
+  await stepH('Bericht ungültige Daten (Rückfall auf Tage)', 'days=400&date_from=xx&date_to=yy');
+  await stepH('Bericht Tage', 'days=400');
+  await stepH('Bericht schmaler Zeitraum', 'date_from=2026-11-01&date_to=2026-11-02');
+  await stepH('Bericht 2020 (Behandlungen)', 'date_from=2020-01-01&date_to=2020-12-31');
+
+  const stepCsv = async (name, qs) => {
+    const url = '/api/export/csv' + qs;
+    const rs = await fetch(BASE + url, { headers: { Cookie: cookie } });
+    const nz = (s) => s.split('\r\n').map((l) => { const f = l.split(';'); if (f.length >= 12) { f[2] = '*'; f[11] = '*'; } return f.join(';'); }).join('\r\n');
+    const a = nz(await rs.text()), b = nz(new TextDecoder().decode((await local.file(url)).bytes));
+    let i = 0; while (i < a.length && a[i] === b[i]) i++;
+    ok(a === b, `${name}${a === b ? '' : ` → ab Zeichen ${i}: Server=${JSON.stringify(a.slice(Math.max(0, i - 30), i + 80))} lokal=${JSON.stringify(b.slice(Math.max(0, i - 30), i + 80))}`}`);
+  };
+  await stepCsv('CSV alles', '');
+  await stepCsv('CSV englisch', '?lang=en');
+  await stepCsv('CSV Snacks', '?kind=snack');
+  await stepCsv('CSV unbekannte Art', '?kind=x');
+
+  const em = new TextDecoder().decode((await local.file('/api/export/report?' + W + '&embed=1&autoprint=0')).bytes);
+  ok(em.includes("src='data:image/") && !/(?:src|href)='\/uploads\//.test(em), 'Bericht mit eingebetteten Fotos');
+
+  // ---- Sicherung und Wiederherstellung ----
+  const dumpAll = async (db) => {
+    const out = {};
+    for (const r of await db.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")) {
+      out[r.name] = await db.all(`SELECT * FROM ${r.name} ORDER BY rowid`);
+      if (r.name === 'sync_clock') out[r.name] = out[r.name].map((x) => ({ ...x, node: '*' }));
+    }
+    return JSON.stringify(out);
+  };
+  const zip = (await local.file('/api/export/db')).bytes;
+  const db2 = createDB(nodeDriver()), store2 = new Map();
+  const files2 = { put: async (n, b) => { store2.set(n, b); }, remove: async (n) => { store2.delete(n); }, read: async (n) => { if (!store2.has(n)) throw new Error('fehlt'); return store2.get(n); } };
+  const local2 = LocalAPI.create(db2, window.LOCAL_SCHEMA, files2);
+  await local2.init();
+  const res = await local2.restore(zip);
+  ok(res.status === 'ok' && res.photos === store.size, `Wiederherstellung meldet ok (${res.tables} Tabellen, ${res.photos} Fotos)`);
+  ok(await dumpAll(local.db) === await dumpAll(db2), 'alle Tabellen nach der Wiederherstellung identisch');
+  ok(store.size === store2.size && [...store].every(([n, b]) => store2.has(n) && Buffer.from(b).equals(Buffer.from(store2.get(n)))), 'alle Fotos identisch');
+  const nodeA = (await local.db.get('SELECT node FROM sync_clock')).node, nodeB = (await db2.get('SELECT node FROM sync_clock')).node;
+  ok(nodeA !== nodeB && /^loc-/.test(nodeB), 'wiederhergestelltes Gerät bekommt eine neue Knoten-ID');
+  const before = await dumpAll(db2);
+  const badZip = zip.slice(); badZip[50] ^= 0xff;
+  for (const [name, data] of [['beschädigte Datei', badZip], ['kein ZIP', new Uint8Array([1, 2, 3])]]) {
+    let st = 0; try { await local2.restore(data); } catch (e) { st = e.status; }
+    ok(st === 400 && await dumpAll(db2) === before, `Wiederherstellung lehnt ab (${name}), Daten unverändert`);
+  }
+  await local2.db.run("UPDATE cats SET breed = 'nachher' WHERE id = 1");
+  await local2.restore(zip);
+  ok(await dumpAll(local.db) === await dumpAll(db2), 'zweite Wiederherstellung überschreibt Änderungen');
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);

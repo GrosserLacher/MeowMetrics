@@ -7,6 +7,7 @@ ROOT="$(cd ../.. && pwd)"
 [ -d node_modules ] || npm install --no-audit --no-fund
 PID=""
 start_server() {
+  if curl -sf http://127.0.0.1:8123/api/auth/status >/dev/null 2>&1; then echo "Port 8123 ist belegt (alter Server läuft noch)"; exit 1; fi
   export DATA_DIR="$(mktemp -d)"
   (cd "$ROOT" && CORS_ORIGINS=https://localhost exec python3 -m uvicorn app.main:app --port 8123 --log-level warning) &
   PID=$!
@@ -20,6 +21,7 @@ stop_server() {
   fi
   return 0
 }
+trap stop_server EXIT INT TERM
 
 start_server
 node smoke.js
@@ -28,6 +30,7 @@ node bundled.js
 stop_server
 
 node db-test.js
+node zip-test.js
 node local-boot.js
 
 start_server        # frische Datenbank: der Paritätstest legt selbst Daten an
