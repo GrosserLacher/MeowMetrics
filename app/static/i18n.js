@@ -702,7 +702,11 @@ window.I18N = {
     'Deine Daten liegen nur auf diesem Gerät. Die Sicherung ist eine ZIP-Datei mit allen Einträgen und Fotos. Bewahre sie außerhalb des Geräts auf (Teilen-Dialog).': 'Your data is stored only on this device. The backup is a ZIP file with all entries and photos. Keep it outside the device (share dialog).',
     'Alle lokalen Daten werden durch den Inhalt der Sicherung ersetzt. Erstelle vorher eine aktuelle Sicherung.': 'All local data will be replaced by the contents of the backup. Create a current backup first.',
     'Als HTML-Datei speichern': 'Save as HTML file',
-    'Öffnet den Teilen-Dialog. Die Datei im Browser öffnen und dort als PDF drucken.': 'Opens the share dialog. Open the file in a browser and print it as PDF there.'
+    'Alles als CSV-ZIP exportieren': 'Export everything as CSV ZIP',
+    'Alle lokalen Daten werden durch den Inhalt der Sicherung ersetzt. Vorher wird der aktuelle Stand gesichert (Teilen-Dialog).': 'All local data will be replaced by the contents of the backup. The current state is backed up first (share dialog).',
+    'Aktuellen Stand nicht gesichert': 'Current state not backed up',
+    'Die Sicherung des aktuellen Stands wurde abgebrochen oder ist fehlgeschlagen. Trotzdem wiederherstellen?': 'Backing up the current state was cancelled or failed. Restore anyway?',
+    'Trotzdem wiederherstellen': 'Restore anyway'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */

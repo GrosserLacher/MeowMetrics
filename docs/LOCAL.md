@@ -18,9 +18,12 @@ Ohne Server ist sie die einzige Kopie der Daten, deshalb regelmäßig außerhalb
 *Wiederherstellen* ersetzt alle lokalen Daten. Die Datei wird vollständig geprüft (Prüfsummen), bevor etwas geändert wird;
 die Datenbank wird in einer Transaktion ersetzt. Das Gerät bekommt dabei eine neue Knoten-ID (wichtig für den späteren Abgleich).
 
-## Bericht und CSV
-Der Bericht ist eine HTML-Datei mit eingebetteten Fotos (bis 40 MB). Sie wird über den Teilen-Dialog gespeichert oder versendet
-und im Browser als PDF gedruckt. CSV wie am Server.
+## Bericht, CSV und Gesamtexport
+Der Bericht ist eine HTML-Datei ohne Fotos. Er wird über den Teilen-Dialog gespeichert oder versendet und im Browser als PDF gedruckt.
+Die CSV enthält wie am Server alle Fütterungen. *Alles als CSV-ZIP exportieren* liefert eine CSV je Bereich (Tiere, Fütterungen,
+Spucken, Kot/Befunde, Präparate, Messwerte, Impfungen, Behandlungen, Behandlungs-Einträge). Die Abfragen stehen in `app/export_all.py`
+und werden mit dem Generator in die App übernommen; der Export gibt es am Server unter `/api/export/all.zip`.
+Vor dem Wiederherstellen wird der aktuelle Stand automatisch über den Teilen-Dialog gesichert.
 
 ## Noch offen
 Abgleich mit einem Server (MS5), Android-Benachrichtigungen (MS6).

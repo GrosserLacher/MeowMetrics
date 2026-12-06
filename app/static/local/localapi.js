@@ -482,6 +482,7 @@
       return { bytes: enc(html), type: 'text/html; charset=utf-8' };
     });
     addFile(/^\/api\/export\/db$/, async () => ({ bytes: await backup(), type: 'application/zip' }));
+    addFile(/^\/api\/export\/all\.zip$/, async () => ({ bytes: LZ().create(await db.tx((t) => LR().exportAll(t))), type: 'application/zip' }));
     async function file(url) {
       const [path, qs] = url.split('?');
       const query = Object.fromEntries(new URLSearchParams(qs || ''));
