@@ -38,6 +38,11 @@ try:
 except ImportError:  # Start ohne Paketstruktur
     from extras import vomit_label, max_score
 
+try:
+    from app.export_all import build_zip
+except ImportError:  # Start ohne Paketstruktur
+    from export_all import build_zip
+
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 DB_PATH = os.path.join(DATA_DIR, "tracker.db")
 router = APIRouter(prefix="/api/export")
@@ -804,3 +809,8 @@ def export_report_pdf(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] =
     pdf = HTML(string=_prepare_for_pdf(resp.body.decode("utf-8")), base_url="file:///").write_pdf()
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="report.pdf"', "Cache-Control": "no-store"})
+@router.get("/all.zip")
+def export_all_zip():
+    """Gesamtexport: eine CSV pro Bereich in einer ZIP-Datei."""
+    return Response(content=build_zip(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="export.zip"', "Cache-Control": "no-store"})

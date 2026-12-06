@@ -6,6 +6,8 @@ global.window = global;
 require('../../app/static/local/schema.js');
 require('../../app/static/local/report-assets.js');
 
+const LZ = require('../../app/static/local/zip.js');
+
 const BASE = process.env.SERVER || 'http://127.0.0.1:8123';
 let cookie = '', fails = 0, n = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } };
@@ -772,6 +774,25 @@ async function server(method, url, json, form) {
   await local2.db.run("UPDATE cats SET breed = 'nachher' WHERE id = 1");
   await local2.restore(zip);
   ok(await dumpAll(local.db) === await dumpAll(db2), 'zweite Wiederherstellung überschreibt Änderungen');
+
+  // ---- Gesamtexport (CSV-ZIP) und Bericht ohne Fotos ----
+  const rz = await fetch(BASE + '/api/export/all.zip', { headers: { Cookie: cookie } });
+  const zs = LZ.read(new Uint8Array(await rz.arrayBuffer())), zl = LZ.read((await local.file('/api/export/all.zip')).bytes);
+  const nzCsv = (s) => {
+    const lines = s.split('\r\n'), head = lines[0].split(';'), skip = ['batch_id', 'entered_by'].map((h) => head.indexOf(h)).filter((i) => i >= 0);
+    return lines.map((l, k) => { const f = l.split(';'); if (k > 0 && f.length === head.length) skip.forEach((i) => { f[i] = '*'; }); return f.join(';'); }).join('\r\n');
+  };
+  ok(zs.map((e) => e.name).join() === zl.map((e) => e.name).join() && zs.length === 9, `Gesamtexport: gleiche Dateien (${zs.map((e) => e.name).join(', ')})`);
+  for (const e of zs) {
+    const o = zl.find((x) => x.name === e.name);
+    const a = nzCsv(new TextDecoder().decode(e.data)), b = o ? nzCsv(new TextDecoder().decode(o.data)) : '(fehlt)';
+    let i = 0; while (i < a.length && a[i] === b[i]) i++;
+    ok(a === b, `Gesamtexport ${e.name}${a === b ? '' : ` → ab Zeichen ${i}: Server=${JSON.stringify(a.slice(Math.max(0, i - 30), i + 80))} lokal=${JSON.stringify(b.slice(Math.max(0, i - 30), i + 80))}`}`);
+  }
+  const nonEmpty = zs.filter((e) => e.data.length > 200).length;
+  ok(nonEmpty >= 7, `Gesamtexport enthält Daten (${nonEmpty} von 9 Dateien gefüllt)`);
+  const np = new TextDecoder().decode((await local.file('/api/export/report?' + W + '&photos=0&autoprint=0')).bytes);
+  ok(!np.includes('/uploads/') && !np.includes('data:image/'), 'Bericht mit photos=0 enthält keine Fotos');
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);
