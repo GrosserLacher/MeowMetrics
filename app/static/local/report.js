@@ -1,5 +1,5 @@
 /* local/report.js – Bericht (HTML) und CSV im lokalen Modus. Übertragung von report.py und export_csv (main.py).
- CSS und Texte kommen aus report-assets.js (erzeugt au*s report.py). */
+ CSS und Texte kommen aus report-assets.js (erzeugt au*s* report.py). */
 (function (root) {
     const ALL_KINDS = ['food', 'snack', 'drink', 'meds', 'vomit', 'stool', 'finding', 'health', 'hgraph', 'vacc', 'treat'];
     const KIND_KEYS = ['food', 'snack', 'drink'];
@@ -248,6 +248,7 @@
             return out + '</tbody></table>';
         };
         const thumbs = (f) => {
+            if (P.photos === '0') return '';   // lokale App: Berichte ohne Fotos
             let paths = [];
             try { paths = JSON.parse(f.images || '[]').filter((x) => String(x).startsWith('/uploads/')); } catch (_) {}
             return paths.length ? "<div class='thumbs'>" + paths.map((x) => `<a href='${esc(x)}' target='_blank'><img src='${esc(x)}' alt=''></a>`).join('') + '</div>' : '';
@@ -503,6 +504,17 @@ ${autoprint ? "<script>window.addEventListener('load',()=>{setTimeout(()=>window
         function isUnk(n) { return n === 'Unbekannt' || n === 'Unknown'; }
     }
 
-    const api = { build, csv, fixed, num };
+    const cellOf = (v) => { const s = v == null ? '' : String(v); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    async function exportAll(q) {   // eine CSV je Bereich; SQL und Spalten stammen aus app/export_all.py
+        const out = [];
+        for (const d of root.LOCAL_REPORT.exportAll) {
+            const rows = await q.all(d.sql);
+            const lines = [d.cols, ...rows.map((r) => d.cols.map((c) => r[c]))];
+            out.push({ name: d.file, data: new TextEncoder().encode('\ufeff' + lines.map((l) => l.map(cellOf).join(';')).join('\r\n') + '\r\n') });
+        }
+        return out;
+    }
+
+    const api = { build, csv, exportAll, fixed, num };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LocalReport = api;
 })(typeof window !== 'undefined' ? window : globalThis);
