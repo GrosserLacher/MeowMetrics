@@ -33,6 +33,10 @@ node db-test.js
 node zip-test.js
 node local-boot.js
 
+start_server
+node sync-test.js
+stop_server
+
 start_server        # frische Datenbank: der Paritätstest legt selbst Daten an
 node local-parity.js
 stop_server
