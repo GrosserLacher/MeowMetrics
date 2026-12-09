@@ -7,6 +7,9 @@
   const isNode = typeof module !== 'undefined' && module.exports;
   const LR = () => (isNode ? require('./report.js') : root.LocalReport);
   const LZ = () => (isNode ? require('./zip.js') : root.LocalZip);
+  const LC = () => (isNode ? require('./synccore.js') : root.SyncCore);
+  const LS = () => root.LOCAL_SYNC;
+  const ZERO = '0000000000000-0000-0';
   const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'vomit', 'stool', 'finding', 'medical', 'vaccination',
     'values', 'treatment', 'petinfo', 'stats', 'report', 'push'];
   const UNKNOWN = ['Unbekannt', 'Unknown'];
@@ -413,6 +416,78 @@
       return html.replace(re, (m, qt, p) => (map[p] ? qt + map[p] + qt : m));
     }
 
+    function readBackup(bytes) {   // prüft die ZIP vollständig, bevor etwas geändert wird
+      let entries;
+      try { entries = LZ().read(bytes); } catch (e) { throw new HttpError(400, 'Keine gültige Sicherung: ' + e.message); }
+      const meta = entries.find((e) => e.name === 'meowmetrics.json');
+      if (!meta) throw new HttpError(400, 'Keine MeowMetrics-Sicherung');
+      let dump;
+      try { dump = JSON.parse(new TextDecoder().decode(meta.data)); } catch (_) { throw new HttpError(400, 'Sicherung beschädigt'); }
+      if (!dump || dump.format !== 'meowmetrics-local-backup') throw new HttpError(400, 'Keine MeowMetrics-Sicherung');
+      if (dump.version !== 1) throw new HttpError(400, 'Diese Sicherung stammt aus einer neueren Version');
+      const tbl = dump.tables;
+      if (!tbl || typeof tbl !== 'object' || !tbl.cats) throw new HttpError(400, 'Sicherung unvollständig');
+      for (const [n, d] of Object.entries(tbl)) {
+        if (!IDENT.test(n) || !d || !Array.isArray(d.c) || !d.c.every((c) => IDENT.test(c)) || !Array.isArray(d.r) || !d.r.every((r) => Array.isArray(r) && r.length === d.c.length)) throw new HttpError(400, 'Sicherung beschädigt (' + n + ')');
+      }
+      const photos = entries.filter((e) => e.name.startsWith('uploads/')).map((e) => ({ name: e.name.slice(8), data: e.data }));
+      if (photos.some((p) => !MEDIA_NAME.test(p.name))) throw new HttpError(400, 'Sicherung enthält ungültige Dateinamen');
+      return { tbl, photos };
+    }
+
+    function changesFromBackup(tbl) {   // Zeilen und Tombstones der Sicherung als Sync-Änderungen
+      const reg = LS().registry, idUid = {}, hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+      for (const s of reg) {
+        const d = tbl[s.name];
+        if (!d) continue;
+        const ii = d.c.indexOf('id'), iu = d.c.indexOf('uid'), m = {};
+        if (ii >= 0 && iu >= 0) for (const r of d.r) if (r[iu]) m[r[ii]] = r[iu];
+        idUid[s.name] = m;
+      }
+      const out = [];
+      for (const s of reg) {
+        const d = tbl[s.name];
+        if (!d) continue;
+        const iu = d.c.indexOf('uid'), ifts = d.c.indexOf('fts');
+        if (iu < 0) continue;
+        const cols = s.cols.concat(s.catname ? ['cat_uid'] : []).filter((c) => d.c.includes(c));
+        for (const r of d.r) {
+          const uid = r[iu];
+          if (!uid) continue;
+          let fts = {};
+          try { fts = JSON.parse(r[ifts] || '{}') || {}; } catch (_) {}
+          const f = {};
+          for (const c of cols) {
+            let v = r[d.c.indexOf(c)];
+            if (hasOwn(s.refs, c)) v = v == null ? null : ((idUid[s.refs[c]] || {})[v] ?? null);
+            f[c] = [v === undefined ? null : v, fts[c] || ZERO];
+          }
+          out.push({ tbl: s.name, uid, f });
+        }
+      }
+      const tb = tbl.sync_tomb;
+      if (tb) {
+        const a = tb.c.indexOf('tbl'), b = tb.c.indexOf('uid'), h = tb.c.indexOf('hlc');
+        if (a >= 0 && b >= 0 && h >= 0) for (const r of tb.r) if (r[a] && r[b] && r[h]) out.push({ tbl: r[a], uid: r[b], d: r[h] });
+      }
+      return out;
+    }
+
+    async function merge(bytes) {
+      if (!files) throw new HttpError(501, 'Kein Dateispeicher');
+      const { tbl, photos } = readBackup(bytes);
+      const changes = changesFromBackup(tbl);
+      const old = await referencedFiles(db), added = [];
+      try {
+        for (const p of photos) { await files.put(p.name, p.data); if (!old.has(p.name)) added.push('/uploads/' + p.name); }
+        const core = LC().create(db, LS());
+        const stats = await core.apply(await core.node(), changes);   // eigene Knoten-ID: Änderungen gehen später an den Server
+        const keep = await referencedFiles(db);
+        await dropFiles(added.filter((p) => !keep.has(p.split('/').pop())));   // Fotos von nicht übernommenen Zeilen
+        return { status: 'ok', ...stats, photos: photos.length };
+      } catch (e) { await dropFiles(added); throw e; }
+    }
+
     async function backup() {
       if (!files || !files.read) throw new HttpError(501, 'Kein Dateispeicher');
       const { dump, names } = await db.tx(async (t) => {
@@ -434,21 +509,7 @@
 
     async function restore(bytes) {
       if (!files) throw new HttpError(501, 'Kein Dateispeicher');
-      let entries;
-      try { entries = LZ().read(bytes); } catch (e) { throw new HttpError(400, 'Keine gültige Sicherung: ' + e.message); }
-      const meta = entries.find((e) => e.name === 'meowmetrics.json');
-      if (!meta) throw new HttpError(400, 'Keine MeowMetrics-Sicherung');
-      let dump;
-      try { dump = JSON.parse(new TextDecoder().decode(meta.data)); } catch (_) { throw new HttpError(400, 'Sicherung beschädigt'); }
-      if (!dump || dump.format !== 'meowmetrics-local-backup') throw new HttpError(400, 'Keine MeowMetrics-Sicherung');
-      if (dump.version !== 1) throw new HttpError(400, 'Diese Sicherung stammt aus einer neueren Version');
-      const tbl = dump.tables;
-      if (!tbl || typeof tbl !== 'object' || !tbl.cats) throw new HttpError(400, 'Sicherung unvollständig');
-      for (const [n, d] of Object.entries(tbl)) {
-        if (!IDENT.test(n) || !d || !Array.isArray(d.c) || !d.c.every((c) => IDENT.test(c)) || !Array.isArray(d.r) || !d.r.every((r) => Array.isArray(r) && r.length === d.c.length)) throw new HttpError(400, 'Sicherung beschädigt (' + n + ')');
-      }
-      const photos = entries.filter((e) => e.name.startsWith('uploads/')).map((e) => ({ name: e.name.slice(8), data: e.data }));
-      if (photos.some((p) => !MEDIA_NAME.test(p.name))) throw new HttpError(400, 'Sicherung enthält ungültige Dateinamen');
+      const { tbl, photos } = readBackup(bytes);
       const old = await referencedFiles(db), added = [];
       let count = 0;
       try {
@@ -1297,7 +1358,7 @@
       }
       throw new HttpError(404, 'Nicht gefunden: ' + method + ' ' + path);
     }
-    return { request, file, backup, restore, init: () => init(db, schema), db };
+    return { request, file, backup, restore, merge, init: () => init(db, schema), db };
   }
 
   const api = { create, init, HttpError, R, LOCAL_USER };
