@@ -56,9 +56,15 @@ def build_schema(env: dict) -> str:
             seed.append({"t": t, "c": cols, "r": rows})
     conn.close()
     body = json.dumps({"ddl": ddl, "seed": seed}, ensure_ascii=False, indent=1)
+    meta = json.loads(run_py(
+        "import json\nfrom app.sync import REGISTRY, NAME_UNIQUE\n"
+        "print(json.dumps({'registry': [{'name': s.name, 'cols': s.cols, 'refs': s.refs, 'catname': s.catname} for s in REGISTRY],"
+        " 'nameUnique': sorted(NAME_UNIQUE)}))\n", env).strip().splitlines()[-1])
+    sync_body = json.dumps(meta, ensure_ascii=False, indent=1)
     return ("/* GENERIERT von tools/gen-local-schema.py – nicht von Hand ändern.\n"
             "   Neu erzeugen: python tools/gen-local-schema.py */\n"
-            f"window.LOCAL_SCHEMA = {body};\n")
+            f"window.LOCAL_SCHEMA = {body};\n"
+            f"window.LOCAL_SYNC = {sync_body};\n")
 
 
 def build_assets(env: dict) -> str:

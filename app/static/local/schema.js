@@ -472,3 +472,270 @@ window.LOCAL_SCHEMA = {
   }
  ]
 };
+window.LOCAL_SYNC = {
+ "registry": [
+  {
+   "name": "vet_clinics",
+   "cols": [
+    "name",
+    "address",
+    "phone",
+    "email"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "cats",
+   "cols": [
+    "name",
+    "species",
+    "sort",
+    "birthday",
+    "breed",
+    "gender_fixed",
+    "color",
+    "chip_number",
+    "chip_date",
+    "chip_location",
+    "markings",
+    "allergies",
+    "conditions",
+    "permanent_meds",
+    "attending_doctor",
+    "lifestyle",
+    "photo",
+    "vet_clinic_id"
+   ],
+   "refs": {
+    "vet_clinic_id": "vet_clinics"
+   },
+   "catname": false
+  },
+  {
+   "name": "manufacturers",
+   "cols": [
+    "name",
+    "kind"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "foods",
+   "cols": [
+    "manufacturer_id",
+    "name"
+   ],
+   "refs": {
+    "manufacturer_id": "manufacturers"
+   },
+   "catname": false
+  },
+  {
+   "name": "meds",
+   "cols": [
+    "name",
+    "dose",
+    "unit",
+    "hidden",
+    "sort"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "vomit_types",
+   "cols": [
+    "key",
+    "label",
+    "emoji",
+    "relevant",
+    "hidden",
+    "sort"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "rating_levels",
+   "cols": [
+    "score",
+    "label",
+    "emoji"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "health_fields",
+   "cols": [
+    "name",
+    "unit",
+    "builtin",
+    "hidden",
+    "sort"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "vaccine_types",
+   "cols": [
+    "name",
+    "builtin",
+    "hidden",
+    "sort"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "settings",
+   "cols": [
+    "key",
+    "value"
+   ],
+   "refs": {},
+   "catname": false
+  },
+  {
+   "name": "feedings",
+   "cols": [
+    "batch_id",
+    "cat_name",
+    "manufacturer_id",
+    "food_id",
+    "manufacturer_name",
+    "food_name",
+    "rating",
+    "notes",
+    "timestamp",
+    "kind",
+    "created_by_name"
+   ],
+   "refs": {
+    "manufacturer_id": "manufacturers",
+    "food_id": "foods"
+   },
+   "catname": true
+  },
+  {
+   "name": "vomits",
+   "cols": [
+    "cat_name",
+    "vomit_type",
+    "timestamp",
+    "notes",
+    "image_path",
+    "created_by_name"
+   ],
+   "refs": {},
+   "catname": true
+  },
+  {
+   "name": "findings",
+   "cols": [
+    "cat_name",
+    "kind",
+    "bristol",
+    "details",
+    "location",
+    "timestamp",
+    "notes",
+    "images",
+    "created_by_name"
+   ],
+   "refs": {},
+   "catname": true
+  },
+  {
+   "name": "med_logs",
+   "cols": [
+    "batch_id",
+    "cat_id",
+    "cat_name",
+    "med_id",
+    "med_name",
+    "dose",
+    "with_food",
+    "timestamp",
+    "notes",
+    "created_by_name"
+   ],
+   "refs": {
+    "cat_id": "cats",
+    "med_id": "meds"
+   },
+   "catname": false
+  },
+  {
+   "name": "health_values",
+   "cols": [
+    "cat_id",
+    "field_id",
+    "value",
+    "ts",
+    "note",
+    "created_by_name"
+   ],
+   "refs": {
+    "cat_id": "cats",
+    "field_id": "health_fields"
+   },
+   "catname": false
+  },
+  {
+   "name": "vaccinations",
+   "cols": [
+    "cat_id",
+    "vaccine_name",
+    "date_given",
+    "valid_until",
+    "no_expiry",
+    "planned_date",
+    "created_by_name"
+   ],
+   "refs": {
+    "cat_id": "cats"
+   },
+   "catname": false
+  },
+  {
+   "name": "treatments",
+   "cols": [
+    "cat_id",
+    "title",
+    "start_timestamp",
+    "end_timestamp",
+    "interval_hours",
+    "notes",
+    "is_active",
+    "created_by_name"
+   ],
+   "refs": {
+    "cat_id": "cats"
+   },
+   "catname": false
+  },
+  {
+   "name": "treatment_logs",
+   "cols": [
+    "treatment_id",
+    "timestamp",
+    "log_type",
+    "value_comment",
+    "created_by_name"
+   ],
+   "refs": {
+    "treatment_id": "treatments"
+   },
+   "catname": false
+  }
+ ],
+ "nameUnique": [
+  "cats",
+  "foods",
+  "manufacturers"
+ ]
+};

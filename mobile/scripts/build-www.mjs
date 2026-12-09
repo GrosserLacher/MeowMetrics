@@ -29,7 +29,7 @@ html = html.replace('<!--APP_CONFIG-->', cfg).replaceAll('{{APP_NAME}}', name.re
 html = html.replace(/<link rel="manifest"[^>]*>\s*/, '');
 // Schriften von Google blockieren den ersten Bildaufbau nicht (ohne Netz gilt die Ersatzschrift)
 html = html.replace(/<link href="(https:\/\/fonts\.googleapis\.com[^"]+)" rel="stylesheet">/, '<link href="$1" rel="stylesheet" media="print" onload="this.media=\'all\'">');
-const localScripts = ['schema.js', 'report-assets.js', 'zip.js', 'report.js', 'db.js', 'localapi.js', 'boot.js'].map((f) => `<script src="/static/local/${f}"></script>`).join('\n');
+const localScripts = ['schema.js', 'report-assets.js', 'zip.js', 'report.js', 'db.js', 'localapi.js', 'synccore.js', 'boot.js'].map((f) => `<script src="/static/local/${f}"></script>`).join('\n');
 html = html.replace(/(<script src="\/static\/app\.js[^"]*"><\/script>)/, localScripts + '\n$1');
 if (!html.includes('/static/local/boot.js')) throw new Error('app.js-Skript in index.html nicht gefunden');
 fs.writeFileSync(path.join(out, 'index.html'), html);

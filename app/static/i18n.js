@@ -706,7 +706,12 @@ window.I18N = {
     'Alle lokalen Daten werden durch den Inhalt der Sicherung ersetzt. Vorher wird der aktuelle Stand gesichert (Teilen-Dialog).': 'All local data will be replaced by the contents of the backup. The current state is backed up first (share dialog).',
     'Aktuellen Stand nicht gesichert': 'Current state not backed up',
     'Die Sicherung des aktuellen Stands wurde abgebrochen oder ist fehlgeschlagen. Trotzdem wiederherstellen?': 'Backing up the current state was cancelled or failed. Restore anyway?',
-    'Trotzdem wiederherstellen': 'Restore anyway'
+    'Trotzdem wiederherstellen': 'Restore anyway',
+    'Sicherung zusammenführen': 'Merge backup',
+    'Sicherung zusammenführen?': 'Merge backup?',
+    'Sicherung wiederherstellen (alles ersetzen)': 'Restore backup (replace everything)',
+    'Zusammenführen fehlgeschlagen': 'Merge failed',
+    'Die Einträge der Sicherung werden mit den lokalen Daten zusammengeführt. Neuere lokale Änderungen bleiben erhalten. Gelöscht wird nur, was in der Sicherung als gelöscht markiert und lokal nicht neuer bearbeitet ist.': 'The entries of the backup are merged with the local data. Newer local changes are kept. Only entries marked as deleted in the backup (and not edited more recently locally) are removed.'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */
