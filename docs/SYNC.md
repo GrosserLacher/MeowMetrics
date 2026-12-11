@@ -35,6 +35,11 @@ Pro Feld gewinnt der spätere Stempel (HLC). Löschen gewinnt gegen frühere Bea
 mit vollständigem Stand wieder. Namensduplikate (Tiere, Hersteller, Sorten) bleiben als `Name (2)` sichtbar. Fehlt ein Verweis,
 wird die Änderung zurückgestellt (`sync_pending`) und beim nächsten Abgleich erneut versucht.
 
+## Aufräumen
+Tombstones älter als 90 Tage werden samt Protokolleinträgen entfernt (Server: beim Start und höchstens einmal am Tag beim Abgleich;
+lokale App: nach einem erfolgreichen Abgleich, nur bereits gesendete). Ein Gerät, das länger als 90 Tage nicht abgeglichen hat,
+kann dadurch eine inzwischen bereinigte Löschung wieder einspielen.
+
 ## Tests
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt

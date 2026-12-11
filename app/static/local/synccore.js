@@ -233,7 +233,20 @@
             return stats;
         }
 
+        async function purgeIn(t, days, maxSeq) {   // nur Tombstones, deren Protokolleinträge schon gesendet wurden (seq <= maxSeq)
+            const cutoff = Date.now() - days * 864e5;
+            const rows = await t.all('SELECT tbl, uid FROM sync_tomb WHERE CAST(substr(hlc, 1, 13) AS INTEGER) < ? AND NOT EXISTS ' +
+            '(SELECT 1 FROM sync_log l WHERE l.tbl = sync_tomb.tbl AND l.uid = sync_tomb.uid AND l.seq > ?)', [cutoff, maxSeq]);
+            for (const r of rows) {
+                await t.run('DELETE FROM sync_log WHERE tbl = ? AND uid = ?', [r.tbl, r.uid]);
+                await t.run('DELETE FROM sync_tomb WHERE tbl = ? AND uid = ?', [r.tbl, r.uid]);
+            }
+            const p = await t.run('DELETE FROM sync_pending WHERE created < ?', [Date.now() / 1000 - days * 86400]);
+            return { tombstones: rows.length, pending: p.changes };
+        }
+
         return {
+            purge: (days, maxSeq) => db.tx((t) => purgeIn(t, days, maxSeq)),
             collect: (node, cursor, limit) => db.tx((t) => collectIn(t, node, cursor, limit)),
  apply: (node, changes) => db.tx((t) => applyIn(t, node, changes)),
  node: async () => (await db.get('SELECT node FROM sync_clock')).node,

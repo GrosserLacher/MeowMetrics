@@ -1,0 +1,32 @@
+const { createDB } = require('../../app/static/local/db.js');
+const LocalAPI = require('../../app/static/local/localapi.js');
+const SyncCore = require('../../app/static/local/synccore.js');
+const nodeDriver = require('./node-driver.js');
+global.window = global;
+require('../../app/static/local/schema.js');
+let fails = 0; const ok = (c, m) => { console.log((c ? '  OK  ' : ' FEHL ') + m); if (!c) fails++; };
+(async () => {
+    const db = createDB(nodeDriver());
+    await LocalAPI.create(db, window.LOCAL_SCHEMA, null).init();
+    const core = SyncCore.create(db, window.LOCAL_SYNC);
+    for (const n of ['Alt', 'Neu', 'Ungesendet']) await db.run("INSERT INTO cats (name, species, sort) VALUES (?, 'cat', 1)", [n]);
+    const uid = async (n) => (await db.get('SELECT uid FROM cats WHERE name = ?', [n])).uid;
+    const u = { Alt: await uid('Alt'), Neu: await uid('Neu'), Ung: await uid('Ungesendet') };
+    await db.run('DELETE FROM cats WHERE name = ?', ['Alt']);
+    await db.run('DELETE FROM cats WHERE name = ?', ['Neu']);
+    const sentSeq = (await db.get('SELECT MAX(seq) AS m FROM sync_log')).m;   // bis hier "gesendet"
+    await db.run('DELETE FROM cats WHERE name = ?', ['Ungesendet']);
+    for (const k of ['Alt', 'Ung']) await db.run("UPDATE sync_tomb SET hlc = '0000000000001-0000-x' WHERE uid = ?", [u[k]]);
+    await db.run("INSERT INTO sync_pending (tbl, uid, payload, created) VALUES ('cats', 'x', '{}', ?)", [Date.now() / 1000 - 100 * 86400]);
+    const r = await core.purge(90, sentSeq);
+    const has = async (t, x) => !!(await db.get(`SELECT 1 AS x FROM ${t} WHERE uid = ?`, [x]));
+    ok(r.tombstones === 1 && r.pending === 1, 'nur der alte, gesendete Tombstone und die alte Zurückstellung gehen: ' + JSON.stringify(r));
+    ok(!(await has('sync_tomb', u.Alt)) && !(await has('sync_log', u.Alt)), 'alter Tombstone samt Protokoll entfernt');
+    ok((await has('sync_tomb', u.Neu)) && (await has('sync_log', u.Neu)), 'junger Tombstone bleibt');
+    ok((await has('sync_tomb', u.Ung)) && (await has('sync_log', u.Ung)), 'alter, aber noch nicht gesendeter Tombstone bleibt');
+    const again = await core.purge(90, sentSeq);
+    ok(again.tombstones === 0 && again.pending === 0, 'zweiter Lauf ändert nichts');
+    const o = await core.collect('anderer-knoten', 0, 500);
+    ok(o.changes.some((c) => c.uid === u.Neu && c.d) && !o.changes.some((c) => c.uid === u.Alt), 'Abgleich liefert weiter die jungen Löschungen');
+    console.log(fails ? `\n${fails} FEHLER` : '\nalles ok'); process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error('Abbruch', e); process.exit(2); });

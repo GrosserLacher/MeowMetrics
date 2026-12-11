@@ -90,6 +90,10 @@
                  }
                  const ph = opts.photos === false ? { up: 0, down: 0, failed: 0, more: false } : await photos(link);
                  await meta.set('sync_last', Date.now());
+                 const lastPurge = +(await meta.get('purge_last') || 0);
+                 if (Date.now() - lastPurge > 864e5) {   // höchstens einmal am Tag, nur nach erfolgreichem Abgleich
+                     try { await core.purge(90, sent); await meta.set('purge_last', Date.now()); } catch (_) {}
+                 }
                  return { pushed, pulled, photosUp: ph.up, photosDown: ph.down, photosFailed: ph.failed, photosMore: ph.more };
              } finally { running = false; }
          }
@@ -123,7 +127,7 @@
          async function disconnect() {
              const link = o.getLink();
              if (link) { try { await req(link, 'POST', '/api/logout'); } catch (_) {} }
-             for (const k of ['sync_sent', 'sync_cursor', 'sync_server', 'sync_last']) await meta.del(k);
+             for (const k of ['sync_sent', 'sync_cursor', 'sync_server', 'sync_last', 'purge_last']) await meta.del(k);
              o.setLink(null);
          }
          async function info() { return { last: +(await meta.get('sync_last') || 0), link: o.getLink() }; }
