@@ -38,6 +38,10 @@ start_server
 node sync-test.js
 stop_server
 
+start_server
+node link-test.js
+stop_server
+
 start_server        # frische Datenbank: der Paritätstest legt selbst Daten an
 node local-parity.js
 stop_server
