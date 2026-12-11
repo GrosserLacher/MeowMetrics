@@ -27,3 +27,10 @@ Vor dem Wiederherstellen wird der aktuelle Stand automatisch über den Teilen-Di
 
 ## Noch offen
 Abgleich mit einem Server (MS5), Android-Benachrichtigungen (MS6).
+
+## Server-Verbindung
+*Mehr → Daten & Backup → Server-Verbindung* verbindet die lokale Datenbank mit einem MeowMetrics-Server (HTTPS, `CORS_ORIGINS=https://localhost`).
+Bei der ersten Verbindung wählst du: *Zusammenführen* (beide Richtungen), *Lokale Daten hochladen* (Serverbestand wird nicht geladen)
+oder *Serverdaten herunterladen* (lokale Daten werden ersetzt, vorher Sicherung). Abgleich über `/api/sync` mit demselben Kern wie die Sicherung
+(`local/synccore.js`), Fotos über `/api/media/*` (standardmäßig nur im WLAN, je Lauf höchstens 100 hoch und 100 herunter).
+Er läuft beim Start, beim Zurückkehren in die App, alle 5 Minuten und per Knopf – nur bei geöffneter App.

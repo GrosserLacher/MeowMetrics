@@ -88,6 +88,7 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(bars===false,'applyTheme ruft MMNative.setBars(isDark) auf');
   // Navigation-Karte in der App ausgeblendet
   const real=errors.filter(e=>!/fonts\.(googleapis|gstatic)/.test(e));
+  real.forEach(e=>console.log('JSERR:',String(e).slice(0,300)));
   ok(real.length==0,'keine JavaScript-Fehler ('+real.length+')');
   real.forEach(e=>console.log('   !',e));
   console.log(fails?`\n${fails} FEHLER`:'\nalles ok');

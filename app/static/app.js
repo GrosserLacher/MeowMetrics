@@ -180,7 +180,7 @@ async function initLocal(){
   try{
     const st=await API('GET','/api/auth/status');ME=st.user;
     startFrom(await API('GET','/api/prefs'));
-    await load();LASTSYNC=0;render()
+    await load();LASTSYNC=0;render();if(typeof startLink=='function')startLink()
   }catch(e){console.error(e);showLocalError(e)}}
 async function initApp(){
   if(BACKEND.bundled){
