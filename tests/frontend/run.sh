@@ -33,6 +33,7 @@ node db-test.js
 node zip-test.js
 node merge-test.js
 node purge-test.js
+node reminders-parity.js
 node local-boot.js
 
 start_server

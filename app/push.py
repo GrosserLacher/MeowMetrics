@@ -26,7 +26,6 @@ import base64
 import calendar
 import json
 import os
-import random
 import sqlite3
 import time
 from datetime import date, datetime, timedelta
@@ -163,6 +162,15 @@ TREAT_TEXT = {
 }
 
 
+def pick(seed: str, options):
+    """Stabile Textauswahl (FNV-1a über die UTF-8-Bytes des Seeds). Die lokale JS-Variante (local/reminders.js) rechnet identisch,
+    damit Server und App dieselbe Nachricht wählen."""
+    h = 2166136261
+    for b in seed.encode("utf-8"):
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return options[h % len(options)]
+
+
 def _db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -277,7 +285,7 @@ def birthday_message(lang: str, kind: str, name: str, species: str, years: int, 
     lang = lang if lang in BDAY_TEXT else "de"
     pool = BDAY_TEXT[lang][kind]
     options = pool["any"] + pool.get(species if species in ("cat", "dog") else "", [])
-    title, body = random.Random(f"{cat_id}:{kind}:{on.year}").choice(options)
+    title, body = pick(f"{cat_id}:{kind}:{on.year}", options)
     d = on.strftime("%d.%m.") if lang == "de" else on.strftime("%b %d")
     f = dict(name=name, age=_age_words(lang, years), years=years, date=d)
     return {"title": title.format(**f), "body": body.format(**f), "url": "/", "tag": f"birthday-{kind}-{cat_id}",
@@ -286,7 +294,7 @@ def birthday_message(lang: str, kind: str, name: str, species: str, years: int, 
 
 def vaccination_message(lang: str, stage: int, vaccine: str, name: str, valid_until: date, days: int, cat_id: int = 0) -> dict:
     lang = lang if lang in VAC_TEXT else "de"
-    title, body = random.Random(f"vac:{cat_id}:{vaccine}:{stage}:{valid_until}").choice(VAC_TEXT[lang][stage])
+    title, body = pick(f"vac:{cat_id}:{vaccine}:{stage}:{valid_until}", VAC_TEXT[lang][stage])
     d = valid_until.strftime("%d.%m.%Y") if lang == "de" else valid_until.isoformat()
     f = dict(vaccine=vaccine, name=name, date=d, days=max(days, 0))
     return {"title": title.format(**f), "body": body.format(**f), "url": "/", "tag": f"vaccination-{cat_id}-{stage}",
@@ -404,7 +412,7 @@ VAC_PLAN_TEXT = {
 
 def vaccination_plan_message(lang: str, stage: int, vaccine: str, name: str, planned: date, days: int, cat_id: int = 0) -> dict:
     lang = lang if lang in VAC_PLAN_TEXT else "de"
-    title, body = random.Random(f"vacplan:{cat_id}:{vaccine}:{stage}:{planned}").choice(VAC_PLAN_TEXT[lang][stage])
+    title, body = pick(f"vacplan:{cat_id}:{vaccine}:{stage}:{planned}", VAC_PLAN_TEXT[lang][stage])
     d = planned.strftime("%d.%m.%Y") if lang == "de" else planned.isoformat()
     f = dict(vaccine=vaccine, name=name, date=d, days=max(days, 0))
     return {"title": title.format(**f), "body": body.format(**f), "url": "/", "tag": f"vaccination-plan-{cat_id}-{stage}",
