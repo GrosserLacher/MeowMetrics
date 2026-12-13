@@ -242,6 +242,7 @@
      Ergebnis: [{at:'YYYY-MM-DDTHH:MM', immediate, ...Nachricht}] aufsteigend nach Zeit. "immediate" = Fenster läuft gerade, sofort zeigen.
      Die datumsbasierten Arten werden mit einer virtuellen Uhr (jeweils 09:00) durch dieselben due*-Funktionen gerechnet und merken sich
      dabei, welche Stufen schon "gesendet" wären (wie push_vac_sent). Futter: nur feedDays Tage voraus (die üblichen Zeiten ändern sich).
+     treatDays: Vorausschau für Behandlungs-Intervalle (Standard: horizonDays); kurz halten, sonst verdrängen häufige Intervalle andere Alarme.
      Gilt nur für den übergebenen Datenstand; nach Änderungen neu berechnen. */
   function plan(data, nowLocal, opts) {
     opts = opts || {};
@@ -300,7 +301,7 @@
 
     // Behandlungen: erste Fälligkeit, danach alle interval_hours bis ein neuer Eintrag die Referenz ändert
     if (feat(fx, 'treatment')) {
-      const ts = st.treatSent || {}, end = nw + horizon * 86400;
+      const ts = st.treatSent || {}, end = nw + (opts.treatDays != null ? opts.treatDays : horizon) * 86400;
       for (const t of activeTreatments(data)) {
         const ref = treatRef(t), iv = t.interval_hours * 3600, s = ts[t.id];
         let first = wall(ref) + iv;
