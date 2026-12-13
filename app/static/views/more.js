@@ -14,7 +14,7 @@ const moreItems=()=>[
   ['look','Darstellung','Design, Sprache, Header-Tier, Eingabe','palette',true],
   ['backup','Daten & Backup','Sicherung, Export und Synchronisation','db',true],
   ['account','Konto & Benutzer','Anmeldung und weitere Benutzer','user',true]].filter(x=>x[4]);
-A.mopen=d=>{S.more=d.v;if(d.v=='account')loadUsers();if(d.v=='backup')refreshPending().then(render)};A.mback=()=>{S.more=''};
+A.mopen=d=>{S.more=d.v;if(d.v=='account')loadUsers();if(d.v=='backup')refreshPending().then(render);if(d.v=='push'&&window.Notify&&Notify.available())Notify.refresh().then(render)};A.mback=()=>{S.more=''};
 const MT={sync:'Synchronisation',catalog:'Katalog',vets:'Tierarztpraxen',push:'Erinnerungen',features:'Funktionen',look:'Darstellung',backup:'Daten & Backup',account:'Konto & Benutzer'};
 function vMore(){
   if(!S.more||!moreItems().some(x=>x[0]==S.more))S.more='';
@@ -178,11 +178,34 @@ A.pushOff=async()=>{try{const reg=await navigator.serviceWorker.getRegistration(
 const pushTest=k=>async()=>{try{const r=await API('POST','/api/push/test'+(k?'?kind='+k:''));toast(r.sent?'Testnachricht gesendet':'Keine Nachricht gesendet')}catch(e){}return false};
 Object.assign(A,{pushTest:pushTest(''),pushTestB:pushTest('birthday'),pushTestV:pushTest('vaccination'),pushTestT:pushTest('treatment')});
 function pushCard(){let b;
-  if(BACKEND.bundled)b='<p class="muted">Erinnerungen als Android-Benachrichtigungen folgen in einem späteren Update.</p>';
+  if(BACKEND.bundled)return notifyCard();
   else if(!PUSH.ok)b='<p class="muted">Benachrichtigungen funktionieren nur über HTTPS und in der installierten App (iPhone: „Zum Home-Bildschirm“, ab iOS 16.4).</p>';
   else if(!PUSH.avail)b='<p class="muted">Der Server hat noch keine Push-Unterstützung. Installiere im Container das Paket „pywebpush“.</p>';
   else b=`<p class="muted">Erinnerung ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstags-Nachrichten (zwei Wochen vorher und am Geburtstag um 09:00 Uhr) und Impf-Erinnerungen. ${PUSH.slots.length?`Erkannte Zeiten: <b>${PUSH.slots.map(s=>s.time+' → '+s.reminder).join(', ')}</b>.`:'Noch keine Fütterungszeiten erkannt (mindestens 3 Tage Daten nötig).'}</p><div class="row">${PUSH.sub?'<button class="btn sm ghost" data-a="pushTest">Test: Futter</button><button class="btn sm ghost" data-a="pushTestB">Test: Geburtstag</button><button class="btn sm ghost" data-a="pushTestV">Test: Impfung</button><button class="btn sm ghost" data-a="pushTestT">Test: Behandlung</button><button class="btn sm ghost" data-a="pushOff">Deaktivieren</button>':'<button class="btn sm primary" data-a="pushOn">Erinnerungen aktivieren</button>'}</div>`;
   return card('',b)}
+
+/* ---------- Erinnerungen als Android-Benachrichtigungen (App, local/notify.js) ---------- */
+function notifyCard(){
+  const N=window.Notify;
+  if(!N||!N.available())return card('',`<p class="muted">Android-Benachrichtigungen sind in dieser Version nicht verfügbar.</p>`);
+  const u=N.ui,on=N.isOn(),granted=u.perm=='granted',nx=u.next?fmt(new Date(u.next).getTime()):'–';
+  let o=card('Erinnerungen auf diesem Gerät',`<p class="muted">Die App berechnet die Erinnerungen selbst aus deinen Daten und zeigt sie als Android-Benachrichtigungen – ohne Google-Dienste und ohne Push-Server. Futter: ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstage (14 Tage vorher und am Tag um 09:00 Uhr), Impfungen und Behandlungen.</p>
+  ${swc('data-e="ntfon"','Erinnerungen auf diesem Gerät',on,'Gilt nur für dieses Gerät')}
+  ${on?`<div class="kvr"><span class="muted">Berechtigung</span><b>${granted?'Erteilt':'Nicht erteilt'}</b></div>
+  <div class="kvr"><span class="muted">Genaue Uhrzeit</span><b>${u.exact=='granted'?'Erlaubt':u.exact=='n/a'?'Nicht nötig':'Nicht erlaubt'}</b></div>
+  ${u.exact=='denied'?`<p class="muted fine">Ohne diese Erlaubnis kann Android Erinnerungen um einige Minuten verschieben.</p><button class="btn ghost block" data-a="ntfexact">Einstellung öffnen</button>`:''}
+  <div class="kvr"><span class="muted">Geplant</span><b>${u.planned}</b></div>
+  <div class="kvr"><span class="muted">Nächste</span><b>${esc(nx)}</b></div>
+  <div class="kvr"><span class="muted">Stand</span><b>${u.synced?'Abgeglichen':'Wartet auf Abgleich'}</b></div>
+  ${u.synced?'':'<p class="muted fine">Neue Erinnerungen werden erst geplant, wenn die Daten mit dem Server abgeglichen sind, damit nichts erinnert wird, was dort schon erledigt ist. Bereits geplante, noch gültige Erinnerungen bleiben bestehen.</p>'}
+  <button class="btn ghost block" style="margin-top:10px" data-a="ntfplan">${ico('repeat',18)} Jetzt neu berechnen</button>`:''}`);
+  o+=card('Testbenachrichtigung',`<p class="muted">Zeigt in wenigen Sekunden eine Beispiel-Nachricht, damit du prüfen kannst, ob sie ankommt.</p><div class="row">${[['feed','Futter'],['bday','Geburtstag'],['vac','Impfung'],['treat','Behandlung']].map(([k,l])=>`<button class="btn sm ghost" data-a="ntfTest" data-k="${k}">${l}</button>`).join('')}</div>`);
+  o+=card('Hinweise',`<p class="muted fine">Neu berechnet wird nach dem Abgleich, beim App-Start und nach jeder Änderung. Eine Erinnerung für Futter kann nicht wissen, ob später etwas eingetragen wurde, wenn du die App nicht öffnest.</p><p class="muted fine">Manche Hersteller (z. B. Xiaomi, Huawei, Samsung, OnePlus) beenden Apps im Hintergrund oder verzögern Alarme im Energiesparmodus. Nimm die App in den Android-Einstellungen von der Akku-Optimierung aus und erlaube Benachrichtigungen. Nach einem Neustart des Geräts stellt Android die geplanten Erinnerungen wieder her.</p>`);
+  return o}
+E.ntfon=async t=>{const want=t.checked,ok=await Notify.setOn(want);if(want&&!ok)toast('Benachrichtigungen sind nicht erlaubt – erlaube sie in den Android-Einstellungen der App');render()};
+A.ntfplan=()=>{toast('Erinnerungen werden neu berechnet');Notify.replan().then(()=>Notify.refresh()).then(render);return false};
+A.ntfexact=()=>{Notify.openExactSettings().then(render);return false};
+A.ntfTest=d=>{Notify.test(d.k).then(ok=>{toast(ok?'Testbenachrichtigung kommt in wenigen Sekunden':'Benachrichtigungen sind nicht erlaubt');return Notify.refresh()}).then(render);return false};
 
 /* ---------- Synchronisation ---------- */
 const httpsNote=()=>SECURE?'':`<p class="muted fine">${ico('lock',12)} Du nutzt eine unverschlüsselte Verbindung (http). Der Offline-Start der App, Erinnerungen, App-Installation, Teilen und das Kopieren in die Zwischenablage funktionieren nur über https. Ein Eintrag, den du bei geöffneter App ohne Verbindung machst, wird trotzdem gespeichert und später gesendet.</p>`;

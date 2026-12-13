@@ -295,6 +295,7 @@ def migrate_sync():
         raise
     finally:
         conn.close()
+    purge_old()
 
 
 def _backfill(conn, spec: Spec, node: str):
@@ -600,6 +601,34 @@ def apply_changes(conn, node: str, changes: List[dict]) -> dict:
 #  HTTP
 # ---------------------------------------------------------------------------------------------
 
+TOMB_DAYS = 90
+_last_purge = 0.0
+
+
+def purge(conn, days: int = TOMB_DAYS) -> dict:
+    """Entfernt alte Tombstones samt Protokolleinträgen und alte zurückgestellte Änderungen."""
+    cutoff_ms = int((time.time() - days * 86400) * 1000)
+    rows = conn.execute("SELECT tbl, uid FROM sync_tomb WHERE CAST(substr(hlc, 1, 13) AS INTEGER) < ?", (cutoff_ms,)).fetchall()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for r in rows:
+            conn.execute("DELETE FROM sync_log WHERE tbl = ? AND uid = ?", (r["tbl"], r["uid"]))
+            conn.execute("DELETE FROM sync_tomb WHERE tbl = ? AND uid = ?", (r["tbl"], r["uid"]))
+        cur = conn.execute("DELETE FROM sync_pending WHERE created < ?", (time.time() - days * 86400,))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return {"tombstones": len(rows), "pending": cur.rowcount}
+
+
+def purge_old() -> dict:
+    conn = _connect()
+    try:
+        return purge(conn)
+    finally:
+        conn.close()
+
 class SyncIn(BaseModel):
     node: str
     cursor: int = 0
@@ -619,6 +648,10 @@ def sync_endpoint(data: SyncIn):
             raise HTTPException(status_code=400, detail="Knoten-ID gehört dem Server")
         stats = apply_changes(conn, data.node, data.changes)   # auch ohne neue Änderungen: stellt Zurückgestelltes erneut zu
         out = collect(conn, data.node, data.cursor, data.limit)
+        global _last_purge
+        if time.time() - _last_purge > 86400:   # höchstens einmal am Tag
+            _last_purge = time.time()
+            purge(conn)
     finally:
         conn.close()
     return {**out, **stats}

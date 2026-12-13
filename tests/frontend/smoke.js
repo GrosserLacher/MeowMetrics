@@ -86,6 +86,21 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   // Android-Brücke: setBars wird aufgerufen
   let bars=null;w.MMNative={setBars:d=>{bars=d}};w.eval('applyTheme()');
   ok(bars===false,'applyTheme ruft MMNative.setBars(isDark) auf');
+  // Behandlung: großer grüner Abschließen-Knopf auf Heute, Hinweis im Behandlungs-Eintrag
+  const mia=ev('CATS.find(c=>c.name=="Mia").id');
+  await api('POST','/api/health/treatments',{cat_id:mia,title:'Rauchtest',interval_hours:4});
+  await ev('load()');w.eval('S.tab="today";S.more="";S.pet=null;S.sh=null;render()');await wait(50);
+  const db=$('#app [data-a="trdone"]');
+  ok(!!db&&db.classList.contains('big')&&db.classList.contains('block')&&/var\(--good\)/.test(db.getAttribute('style')),'Heute: großer grüner Knopf "Behandlung abschließen"');
+  w.eval('S.tab="pets";S.pet='+mia+';S.pt="treat";render()');await wait(50);
+  ok(!!$('#app [data-a="trdone"].big'),'Tier-Akte: derselbe große Knopf');
+  w.eval('A.m_tlog({});render()');await wait(50);
+  ok($('#sheet').textContent.includes('Behandlung beenden?')&&$('#sheet').textContent.includes('Behandlung abschließen'),'Behandlungs-Eintrag: Hinweis zum Beenden');
+  w.eval('S.sh=null;S.tab="today";S.pet=null;render()');await wait(30);
+  $('#app [data-a="trdone"]').click();await wait(50);
+  ok(ev('S.dlg&&S.dlg.title')=='Behandlung abschließen?','Knopf fragt vor dem Abschließen nach');
+  w.eval('A.dyes()');await wait(700);
+  ok(ev('activeTR().length')===0&&!$('#app [data-a="trdone"]'),'nach Bestätigung: Behandlung archiviert, Knopf weg');
   // Navigation-Karte in der App ausgeblendet
   const real=errors.filter(e=>!/fonts\.(googleapis|gstatic)/.test(e));
   real.forEach(e=>console.log('JSERR:',String(e).slice(0,300)));

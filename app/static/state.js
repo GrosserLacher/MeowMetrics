@@ -62,9 +62,9 @@ function applyHide(){
   FD=FD0.filter(f=>f.cat=='Unbekannt'||act.has(f.cat));
 }
 async function load(cacheOnly){
-  let d;
-  if(cacheOnly){d=HAVE_IDB?await IDB.get('bootstrap'):null;if(!d)throw new Error('kein Zwischenspeicher')}
-  else try{d=await API('GET','/api/bootstrap');if(HAVE_IDB&&!BACKEND.local)IDB.set('bootstrap',d).catch(()=>{})}catch(e){if(!e.offline||!HAVE_IDB)throw e;d=await IDB.get('bootstrap');if(!d)throw e}
+  let d,fromCache=false;   // fromCache: Stand stammt aus dem Zwischenspeicher, nicht vom Server (für die Erinnerungen)
+  if(cacheOnly){d=HAVE_IDB?await IDB.get('bootstrap'):null;fromCache=true;if(!d)throw new Error('kein Zwischenspeicher')}
+  else try{d=await API('GET','/api/bootstrap');if(HAVE_IDB&&!BACKEND.local)IDB.set('bootstrap',d).catch(()=>{})}catch(e){if(!e.offline||!HAVE_IDB)throw e;d=await IDB.get('bootstrap');fromCache=true;if(!d)throw e}
   PRF={};(d.profiles||[]).forEach(p=>{PRF[p.id]=p});
   CATS=d.animals.map((a,i)=>({id:a.id,name:a.name,sp:a.species||'cat',i,photo:MU((PRF[a.id]||{}).photo||''),life:(PRF[a.id]||{}).lifestyle||''}));
   VTYPES=d.vaccine_types||[];
@@ -87,4 +87,5 @@ async function load(cacheOnly){
   await applyPending();
   applyHide();
   if(typeof maybeWizard=='function')maybeWizard();
+  if(typeof Notify!='undefined')Notify.dataLoaded(d,{fromCache});   // Erinnerungen neu planen (nur App; nach Abgleich, siehe local/notify.js)
 }

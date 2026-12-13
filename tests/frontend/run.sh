@@ -32,6 +32,9 @@ stop_server
 node db-test.js
 node zip-test.js
 node merge-test.js
+node purge-test.js
+node reminders-parity.js
+node notify-test.js
 node local-boot.js
 
 start_server

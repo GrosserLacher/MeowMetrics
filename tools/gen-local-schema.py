@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Erzeugt app/static/local/schema.js und report-assets.js aus dem Server-Code.
+"""Erzeugt app/static/local/schema.js, report-assets.js und reminders-assets.js aus dem Server-Code.
 
 Aufruf:  python tools/gen-local-schema.py           schreibt die Dateien
          python tools/gen-local-schema.py --check   prüft nur, ob sie aktuell sind (Exit-Code 1 wenn nicht)
 
 schema.js:        DDL (Tabellen, Indizes, Trigger) und Beispieldaten mit Nullstempel in fts.
 report-assets.js: CSS, Texte und Konstanten des Berichts aus app/report.py (damit sie nur einmal gepflegt werden).
+reminders-assets.js: Texte und Konstanten der Erinnerungen aus app/push.py.
 Nicht im Schema: Benutzer/Sitzungen, Push und Sync-Metadaten (legt localapi.js in init() selbst an).
 """
 import json
@@ -82,9 +83,23 @@ def build_assets(env: dict) -> str:
             f"window.LOCAL_REPORT = {body};\n")
 
 
+def build_reminders(env: dict) -> str:
+    code = ("import json\n"
+            "import app.push as p\n"
+            "print(json.dumps({'feed': p.TEXT, 'bday': p.BDAY_TEXT, 'vac': p.VAC_TEXT, 'plan': p.VAC_PLAN_TEXT, 'treat': p.TREAT_TEXT,\n"
+            " 'const': {'bdayHour': p.BDAY_HOUR, 'bdayWindow': p.BDAY_WINDOW, 'vacStages': list(p.VAC_STAGES), 'planStages': list(p.PLAN_STAGES),\n"
+            " 'bdayAdvance': p.BDAY_ADVANCE, 'delayMin': p.DELAY_MIN, 'windowMin': p.WINDOW_MIN}}, ensure_ascii=False))\n")
+    data = json.loads(run_py(code, env).strip().splitlines()[-1])
+    body = json.dumps(data, ensure_ascii=False, indent=1)
+    return ("/* GENERIERT von tools/gen-local-schema.py aus app/push.py – nicht von Hand ändern.\n"
+            "   Neu erzeugen: python tools/gen-local-schema.py */\n"
+            f"window.LOCAL_REMINDERS = {body};\n")
+
+
 def main():
     env = server_env()
-    files = {"schema.js": build_schema(env), "report-assets.js": build_assets(env)}
+    files = {"schema.js": build_schema(env), "report-assets.js": build_assets(env),
+             "reminders-assets.js": build_reminders(env)}
     if "--check" in sys.argv:
         bad = [n for n, text in files.items()
                if (open(os.path.join(OUT_DIR, n), encoding="utf-8").read() if os.path.exists(os.path.join(OUT_DIR, n)) else "") != text]

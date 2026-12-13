@@ -32,5 +32,8 @@ A.tclose=()=>{$('#toast').classList.remove('show');return false};
 const durTxt=ms=>{const m=Math.max(0,Math.floor(ms/6e4)),d=Math.floor(m/1440),h=Math.floor(m%1440/60),mi=m%60,u=LANG=='en'?['d','h','min']:['Tg.','Std.','Min.'];return d?`${d} ${u[0]} ${h} ${u[1]}`:h?`${h} ${u[1]} ${mi} ${u[2]}`:`${mi} ${u[2]}`};
 const tickTxt=(k,ts)=>{if(k=='since')return durTxt(Date.now()-ts);const en=LANG=='en',tm=hm(ts);return ts<=Date.now()?(en?'overdue for ':'überfällig seit ')+durTxt(Date.now()-ts):(en?'in ':'in ')+durTxt(ts-Date.now())+' ('+tm+')'};
 const trNext=t=>{if(!t.interval_hours)return null;const last=t.logs.length?t.logs[t.logs.length-1].timestamp:'',ref=last>t.start_timestamp?last:t.start_timestamp;return tms(ref)+t.interval_hours*36e5};
+/* Großer grüner Knopf "Behandlung abschließen" (Heute und Tier-Akte) */
+const BTN_GOOD='background:var(--good);color:var(--card);box-shadow:0 6px 16px color-mix(in srgb,var(--good) 28%,transparent)';
+const doneBtn=t=>`<button type="button" class="btn big block" style="margin-top:14px;${BTN_GOOD}" data-a="trdone" data-id="${t.id}">${ico('check',22)} Behandlung abschließen</button>`;
 const byT=x=>MULTI&&x&&x.by?` · ${esc(x.by)}`:'';
 const LOGT=[['Medikament','pill','Name & Dosis'],['Wundkontrolle','eye','z. B. trocken, leicht gerötet'],['Futteraufnahme','bowl','z. B. halbe Portion gefressen'],['Allgemeinbefinden','paw','z. B. munter, etwas müde'],['Sonstiges','edit','Beschreibung']];
