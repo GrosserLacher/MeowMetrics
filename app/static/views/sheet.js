@@ -147,7 +147,8 @@ SH.tlog=s=>{const a=activeTR(),lt=LOGT.find(x=>x[0]==s.type);
   if(!a.length)return['Behandlung',empty('pulse','Keine laufende Behandlung','Starte eine Behandlung in der Tier-Akte.',''),''];
   return['Behandlungs-Eintrag',sect('Behandlung',sel('sh.tid',a.map(t=>[t.id,t.title+' ('+t.cat_name+')'])))+
    sect('Art',`<div class="chips">${LOGT.map(([k,i])=>chip('tltype',k,s.type==k,ico(i,14)+' '+k)).join('')}</div>`)+
-   sect('Beschreibung & Zeit',`${inp('sh.comment',{ph:lt?lt[2]:''})}<div style="height:8px"></div><input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}">`),
+   sect('Beschreibung & Zeit',`${inp('sh.comment',{ph:lt?lt[2]:''})}<div style="height:8px"></div><input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}">`)+
+   `<div class="infobox"><b>Behandlung beenden?</b><br>Tippe auf der Startseite („Heute“) in der Karte der Behandlung auf den grünen Knopf „Behandlung abschließen“ – oder in der Tier-Akte unter Behandlungen. Die Behandlung wird dann archiviert und die Erinnerungen enden.</div>`,
    `<button class="btn primary block" data-a="tlsave">${ico('check',18)} Eintrag speichern</button>`]};
 A.tltype=d=>{S.sh.type=d.v};
 A.tlsave=T(async()=>{const s=S.sh;const ts=s.ts||nowIso();await mut('POST','/api/health/treatments/'+s.tid+'/logs',{log_type:s.type,value_comment:s.comment,timestamp:ts},null,{t:'tlog',tid:ID(s.tid),type:s.type,comment:s.comment,ts});S.sh=null;return()=>toast(okMsg('Eintrag gespeichert'))});

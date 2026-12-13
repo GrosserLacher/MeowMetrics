@@ -1,0 +1,43 @@
+# ENTWURF für fdroiddata (metadata/io.github.grosserlacher.meowmetrics.yml). NICHT getestet: erst mit `fdroid lint` und `fdroid build` prüfen (docs/FDROID.md).
+# Beschreibung, Titel, Changelog und Symbol kommen aus fastlane/metadata/android/ im Repo.
+Categories:
+  - Sports & Health
+License: MIT
+AuthorName: GrosserLacher
+WebSite: https://github.com/GrosserLacher/MeowMetrics
+SourceCode: https://github.com/GrosserLacher/MeowMetrics
+IssueTracker: https://github.com/GrosserLacher/MeowMetrics/issues
+
+AutoName: MeowMetrics
+
+RepoType: git
+Repo: https://github.com/GrosserLacher/MeowMetrics.git
+
+# Reproduzierbarer Build: F-Droid vergleicht seinen Build mit der signierten APK aus dem GitHub-Release und veröffentlicht dann DEREN Signatur.
+# Zertifikat-Hash: apksigner verify --print-certs meowmetrics-0.7.0.apk   (SHA-256 ohne Doppelpunkte, kleingeschrieben)
+Binaries: https://github.com/GrosserLacher/MeowMetrics/releases/download/v%v/meowmetrics-%v.apk
+AllowedAPKSigningKeys: HIER_SHA256_DES_RELEASE_ZERTIFIKATS
+
+Builds:
+  - versionName: 0.7.0
+    versionCode: 7000
+    commit: v0.7.0
+    subdir: mobile/android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y nodejs npm       # BRAUCHT Node >= 20 (Capacitor CLI 7); ggf. aus Backports/anderer Quelle, siehe docs/FDROID.md
+    prebuild:
+      - cd ../.. && npm ci --omit=optional && npm run sync
+    scandelete:
+      - mobile/node_modules/@img
+      - mobile/node_modules/@rollup
+      - mobile/node_modules/sql.js
+    gradle:
+      - yes
+    # Ausgabe: build/outputs/apk/release/app-release-unsigned.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: mobile/package.json|"versionCode":\s*(\d+)|mobile/package.json|"version":\s*"([^"]+)"
+CurrentVersion: 0.7.0
+CurrentVersionCode: 7000

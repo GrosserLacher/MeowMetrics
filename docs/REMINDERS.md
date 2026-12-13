@@ -22,3 +22,15 @@ Texte und Konstanten stehen nur in `push.py` und werden von `tools/gen-local-sch
 ## Tests
 `node tests/frontend/reminders-parity.js` (braucht das venv; ruft `tests/reminders_expected.py` auf): vergleicht ~600 Zeitpunkte (de/en, Feature-Schalter, Schalttag, Fenstergrenzen)
 mit `push.run_once` und `plan()` mit einem 40-Tage-Lauf von `run_once` (Sendestand bleibt erhalten).
+
+## Benachrichtigungen in der App (Etappe 2)
+`app/static/local/notify.js` plant die berechneten Erinnerungen über `@capacitor/local-notifications` (nur in der App, keine Google-Dienste).
+
+- **Wann wird neu berechnet?** Nach jedem `load()` (App-Start, nach Änderungen, nach Abgleich), nach einem erfolgreichen Server-Abgleich im verbundenen lokalen Modus (`Notify.markSynced()`) und auf Knopfdruck.
+- **Wann werden NEUE Alarme geplant?** Nur bei abgeglichenem Stand: Servermodus = Daten kamen vom Server (nicht aus dem Zwischenspeicher); lokal ohne Verbindung = immer; lokal mit Verbindung = erst nach einem Abgleich in dieser Sitzung.
+  Vor dem Abgleich bleiben bereits geplante, noch gültige Alarme stehen; ungültige (z. B. Futter inzwischen eingetragen) werden entfernt.
+- **Nicht doppelt:** `localStorage["mm_notify"]` merkt sich geplante (`sched`) und bereits gezeigte (`done`) Erinnerungen. Eine Erinnerung im 09:00–12:00-Fenster kommt so nicht bei jedem App-Start erneut.
+- **Eingabe-Vorausschau:** Geburtstage/Impfungen 30 Tage, Futter 3 Tage, Behandlungs-Intervalle 2 Tage, höchstens 150 Alarme.
+- **Berechtigungen:** `POST_NOTIFICATIONS` (Android 13+) wird beim Einschalten abgefragt. `SCHEDULE_EXACT_ALARM` ist im Manifest; ohne Erlaubnis löst Android ungenau aus (Knopf „Einstellung öffnen“ in Mehr → Erinnerungen). Nach einem Neustart stellt das Plugin die Alarme wieder her (`RECEIVE_BOOT_COMPLETED`).
+- **Symbol/Kanal:** `res/drawable/ic_stat_meowmetrics.xml` (Pfote), Kanal `reminders`.
+- **Test:** `node tests/frontend/notify-test.js` (simuliertes Plugin). Das echte Verhalten auf dem Gerät (Alarm zur Uhrzeit, Energiesparmodus, Neustart) ist damit nicht abgedeckt.

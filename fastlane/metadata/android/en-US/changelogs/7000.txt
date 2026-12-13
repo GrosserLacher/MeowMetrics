@@ -1,0 +1,4 @@
+• Reminders as Android notifications: feeding, birthdays, vaccinations and treatments, calculated on the device without Google services
+• Settings under More → Reminders with test notification
+• Complete treatment: large green button on the home screen and in the animal record, hint in the treatment entry
+• Old deletion markers are cleaned up during synchronisation
