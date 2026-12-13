@@ -39,6 +39,21 @@ jobs:
       - name: Abhängigkeiten installieren
         run: npm ci
 
+      - name: Tag und mobile/package.json müssen dieselbe Version haben (F-Droid baut aus package.json)
+        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          PKG="$(node -p "require('./package.json').version")"
+          CODE="$(node -p "require('./package.json').versionCode")"
+          IFS='.' read -r MAJ MIN PAT <<< "$PKG"
+          if [ "$CODE" != "$(( MAJ * 1000000 + MIN * 1000 + PAT ))" ]; then
+            echo "::error::versionCode $CODE in mobile/package.json passt nicht zu Version $PKG (erwartet major*1000000+minor*1000+patch)."
+            exit 1
+          fi
+          if [ "v$PKG" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu mobile/package.json ($PKG). Erst 'npm version X.Y.Z --no-git-tag-version' in mobile/ ausführen und committen."
+            exit 1
+          fi
+
       - name: Version aus dem Tag berechnen
         id: ver
         run: |

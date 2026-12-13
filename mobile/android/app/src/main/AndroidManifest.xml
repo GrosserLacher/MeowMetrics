@@ -52,4 +52,8 @@
     <!-- Foto direkt mit der Kamera aufnehmen (Eingabefeld mit capture). Die Kamera ist optional. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Erinnerungen: Benachrichtigungen anzeigen (Android 13+) und zur genauen Uhrzeit auslösen (Android 12+, vom Benutzer in den Einstellungen erlaubbar).
+         Ohne die zweite Erlaubnis löst Android Alarme ungenau aus; die App funktioniert trotzdem. Das Plugin ergänzt BOOT_COMPLETED und WAKE_LOCK selbst. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 </manifest>

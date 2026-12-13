@@ -1,0 +1,4 @@
+• Erinnerungen als Android-Benachrichtigungen: Futter, Geburtstage, Impfungen und Behandlungen, berechnet auf dem Gerät ohne Google-Dienste
+• Einstellungen unter Mehr → Erinnerungen mit Testbenachrichtigung
+• Behandlung abschließen: großer grüner Knopf auf der Startseite und in der Tier-Akte, Hinweis im Behandlungs-Eintrag
+• Alte Löschvermerke im Abgleich werden aufgeräumt

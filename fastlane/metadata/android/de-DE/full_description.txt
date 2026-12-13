@@ -1,0 +1,28 @@
+MeowMetrics ist ein Tagebuch für Katzen und Hunde: Was wurde gefressen, wie hat es geschmeckt, was kam hinterher wieder hoch – und was davon hängt zusammen?
+
+<b>Eintragen</b>
+• Füttern mit Bewertung je Tier, Snacks, Getränke
+• Präparate (Tabletten, Pasten, Pulver) mit Menge und Einheit
+• Spucken mit Foto und automatischer Zuordnung zu den Mahlzeiten der letzten 12 Stunden
+• Kot (Bristol-Skala) und Auffälligkeiten an Haut, Wunden und Ohren mit Fotos
+• Gewicht, Temperatur und eigene Messwerte mit Verlaufskurve
+
+<b>Gesundheit</b>
+• Tier-Akte mit Stammdaten, Chip, Notfall-Info und Tierarzt
+• Impfpass mit Ablaufdatum und geplanten Impfungen
+• Behandlungen und Nachsorge mit Intervallen und Protokoll
+
+<b>Erinnerungen</b>
+• Futter, Geburtstage, Impfungen und Behandlungen als Android-Benachrichtigungen
+• Die App berechnet sie selbst auf dem Gerät – ohne Google-Dienste, ohne Push-Server
+
+<b>Auswertung und Bericht</b>
+• Lieblingsfutter, Akzeptanz-Matrix und Unverträglichkeits-Radar
+• Bericht als PDF für die Tierarztpraxis
+
+<b>Deine Daten, dein Server</b>
+• Lokaler Modus: alles bleibt auf dem Gerät
+• Oder mit dem selbst gehosteten MeowMetrics-Server verbinden (Docker): mehrere Geräte und Benutzer, Abgleich auch offline
+• Keine Konten bei Dritten, keine Werbung, keine Tracker
+
+Hinweis: MeowMetrics dient der Dokumentation und ersetzt keine tierärztliche Beratung.

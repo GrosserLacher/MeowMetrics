@@ -9,6 +9,7 @@ function trBanner(t,extra){
   ${t.notes?`<div class="note">${esc(t.notes)}</div>`:''}
   <div class="lbl" style="margin-top:12px">Log-Eintrag hinzufügen</div>
   <div class="chips">${LOGT.map(([k,i])=>`<button type="button" class="chip sm" data-a="m_tlog" data-tid="${t.id}" data-type="${k}">${ico(i,14)} ${k}</button>`).join('')}</div>
+  ${doneBtn(t)}
   ${extra||''}</section>`}
 function dueItems(){const out=[],td=nowIso().slice(0,10),today=new Date(td+'T00:00');
   if(ft('treatment'))activeTR().forEach(t=>{const nx=trNext(t);if(nx&&nx<=Date.now())out.push({i:'pulse',c:'bad',t:`Behandlung „${t.title}“ (${t.cat_name}): Kontrolle überfällig`})});

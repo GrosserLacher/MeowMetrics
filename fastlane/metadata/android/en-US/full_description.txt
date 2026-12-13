@@ -1,0 +1,28 @@
+MeowMetrics is a diary for cats and dogs: what was eaten, how did it taste, what came back up – and what is connected?
+
+<b>Log</b>
+• Feeding with a rating per animal, snacks, drinks
+• Medication (tablets, pastes, powders) with amount and unit
+• Vomiting with photo and automatic link to the meals of the previous 12 hours
+• Stool (Bristol scale) and findings on skin, wounds and ears, with photos
+• Weight, temperature and custom measurements with a trend chart
+
+<b>Health</b>
+• Animal record with master data, chip, emergency info and vet
+• Vaccination record with expiry dates and planned vaccinations
+• Treatments and aftercare with intervals and a log
+
+<b>Reminders</b>
+• Feeding, birthdays, vaccinations and treatments as Android notifications
+• The app calculates them itself on the device – no Google services, no push server
+
+<b>Analysis and report</b>
+• Favourite food, acceptance matrix and intolerance radar
+• Report as PDF for the vet
+
+<b>Your data, your server</b>
+• Local mode: everything stays on the device
+• Or connect to your self-hosted MeowMetrics server (Docker): several devices and users, synchronisation even offline
+• No third-party accounts, no ads, no trackers
+
+Note: MeowMetrics is for documentation only and does not replace veterinary advice.
