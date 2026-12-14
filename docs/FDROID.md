@@ -47,7 +47,7 @@ cp ~/MeowMetrics/docs/fdroid/io.github.grosserlacher.meowmetrics.yml metadata/
 fdroid lint io.github.grosserlacher.meowmetrics
 fdroid build -v -l io.github.grosserlacher.meowmetrics
 ```
-Danach als Merge Request bei fdroiddata einreichen (oder zuerst ein „Request for Packaging“). Für `AllowedAPKSigningKeys` den SHA-256 des Release-Zertifikats eintragen: `apksigner verify --print-certs meowmetrics-0.7.0.apk`.
+Danach als Merge Request bei fdroiddata einreichen (oder zuerst ein „Request for Packaging“). Für `AllowedAPKSigningKeys` den SHA-256 des Release-Zertifikats eintragen: `apksigner verify --print-certs meowmetrics-0.7.1.apk`.
 
 ## Offen / Risiken
 1. **Node ≥ 20 auf dem F-Droid-Buildserver** (Capacitor CLI 7): Das Paket `nodejs` der Buildserver-Distribution kann zu alt sein. Lösung beim Review klären (andere Quelle oder Version im Rezept).

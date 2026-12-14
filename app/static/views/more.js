@@ -140,7 +140,8 @@ A.dbrestore=()=>{ask('Sicherung wiederherstellen?','Alle lokalen Daten werden du
   let saved=true;try{await saveBlob(new Blob([await BACKEND.local.backup()],{type:'application/zip'}),'meowmetrics_vor_wiederherstellung_'+stamp()+'.zip')}catch(e){saved=false}
   if(saved)await go();else ask('Aktuellen Stand nicht gesichert','Die Sicherung des aktuellen Stands wurde abgebrochen oder ist fehlgeschlagen. Trotzdem wiederherstellen?',go,'Trotzdem wiederherstellen')};i.click()},'Weiter',false);return false};
 let USERS=[];
-async function loadUsers(){if(!ME||!ME.is_admin)return;try{USERS=await API('GET','/api/users')}catch(e){}render()}
+async function loadUsers(){if(BACKEND.local||!ME||!ME.is_admin)return;   // lokaler Modus: keine Benutzerverwaltung, es gibt kein /api/users
+  try{USERS=await API('GET','/api/users')}catch(e){}render()}
 const userEdit=(u,me)=>`<div class="ue">${field('Benutzername',inp('ue.name'))}${field('Neues Passwort',`<input type="password" data-b="ue.pw" value="${esc(S.ue.pw||'')}" placeholder="leer lassen = unverändert (mind. 8 Zeichen)" autocomplete="new-password">`)}${sw('ue.admin','Administrator')}<p class="muted fine">Ein neues Passwort meldet alle Geräte dieses Benutzers ab.</p><div class="row nowrap" style="margin-top:8px"><button class="btn primary" data-a="usave">Speichern</button>${me?'':`<button class="btn ghost dngtxt" data-a="udel" data-id="${u.id}">${ico('trash',16)} Löschen</button>`}</div></div>`;
 function vAccount(){
   if(BACKEND.local)return card('Lokaler Modus',`<p>Deine Daten liegen auf diesem Gerät. Es gibt kein Konto. Eine Server-Verbindung richtest du unter Daten & Backup ein.</p><button class="btn ghost block" data-a="modechange">${ico('repeat',18)} Zur Moduswahl</button><p class="muted fine">Die lokalen Daten bleiben dabei auf dem Gerät erhalten.</p>`);
