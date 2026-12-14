@@ -53,6 +53,9 @@ const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg'
     ok(w.eval('B0.length')===1&&w.eval('PENDING')===0,'Fütterung direkt gespeichert, keine Warteschlange');
     w.eval('S.tab="more";S.more="account";render()');
     ok(text(w).includes('Lokaler Modus'),'Konto zeigt den lokalen Modus');
+    // wie ein Tipp auf Mehr → Konto (A.mopen ruft loadUsers auf): im lokalen Modus darf keine Fehlermeldung erscheinen
+    w.eval('A.tclose();S.more="";render()');w.eval('A.mopen({v:"account"});render()');await wait(400);
+    ok(!w.document.querySelector('#toast').classList.contains('show')&&text(w).includes('Lokaler Modus'),'Konto öffnen (Mehr → Konto): keine Fehlermeldung "Nicht gefunden /api/users"');
     ok(fetched.length===0,'kein Netzwerkzugriff ('+fetched.length+')');
     const cfg=w.localStorage.getItem('mm_cfg');
     ok(JSON.parse(cfg).mode=='local','Modus gespeichert');

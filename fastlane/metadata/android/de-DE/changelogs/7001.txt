@@ -1,0 +1,1 @@
+• Fehler behoben: Mehr → Konto zeigte im lokalen Modus die Meldung „Nicht gefunden“
