@@ -14,14 +14,14 @@ RepoType: git
 Repo: https://github.com/GrosserLacher/MeowMetrics.git
 
 # Reproduzierbarer Build: F-Droid vergleicht seinen Build mit der signierten APK aus dem GitHub-Release und veröffentlicht dann DEREN Signatur.
-# Zertifikat-Hash: apksigner verify --print-certs meowmetrics-0.7.0.apk   (SHA-256 ohne Doppelpunkte, kleingeschrieben)
+# Zertifikat-Hash: apksigner verify --print-certs meowmetrics-0.7.1.apk   (SHA-256 ohne Doppelpunkte, kleingeschrieben)
 Binaries: https://github.com/GrosserLacher/MeowMetrics/releases/download/v%v/meowmetrics-%v.apk
 AllowedAPKSigningKeys: HIER_SHA256_DES_RELEASE_ZERTIFIKATS
 
 Builds:
-  - versionName: 0.7.0
-    versionCode: 7000
-    commit: v0.7.0
+  - versionName: 0.7.1
+    versionCode: 7001
+    commit: v0.7.1
     subdir: mobile/android/app
     sudo:
       - apt-get update
@@ -39,5 +39,5 @@ Builds:
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
 UpdateCheckData: mobile/package.json|"versionCode":\s*(\d+)|mobile/package.json|"version":\s*"([^"]+)"
-CurrentVersion: 0.7.0
-CurrentVersionCode: 7000
+CurrentVersion: 0.7.1
+CurrentVersionCode: 7001
