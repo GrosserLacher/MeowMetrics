@@ -1,0 +1,1 @@
+• Fixed: More → Account showed a “Not found” message in local mode
