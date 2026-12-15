@@ -1,0 +1,1 @@
+Maintenance release and preparation for F-Droid inclusion.
