@@ -7,6 +7,7 @@ const here = import.meta.dirname;
 const src = path.resolve(here, '../../app/static');
 const out = process.env.WWW_OUT ? path.resolve(process.env.WWW_OUT) : path.resolve(here, '../www');
 const name = process.env.APP_NAME || 'MeowMetrics';
+const version = JSON.parse(fs.readFileSync(path.resolve(here, '../package.json'), 'utf8')).version;   // Anzeige unter Mehr
 
 if (!fs.existsSync(path.join(src, 'index.html'))) {
   console.error('app/static/index.html nicht gefunden: ' + src);
@@ -23,7 +24,7 @@ fs.cpSync(src, path.join(out, 'static'), {
 });
 
 let html = fs.readFileSync(path.join(src, 'index.html'), 'utf8');
-const cfg = `<script>window.APP_NAME=${JSON.stringify(name).replace(/</g, '\\u003c')};window.APP_BUNDLED=true;</script>`;
+const cfg = `<script>window.APP_NAME=${JSON.stringify(name).replace(/</g, '\\u003c')};window.APP_BUNDLED=true;window.APP_VERSION=${JSON.stringify(version)};</script>`;
 if (!html.includes('<!--APP_CONFIG-->')) throw new Error('Platzhalter <!--APP_CONFIG--> fehlt in index.html');
 html = html.replace('<!--APP_CONFIG-->', cfg).replaceAll('{{APP_NAME}}', name.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])));
 html = html.replace(/<link rel="manifest"[^>]*>\s*/, '');

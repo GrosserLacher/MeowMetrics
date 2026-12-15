@@ -76,6 +76,7 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   w.eval('A.tab({v:"today"});render()');await wait(30);
   // Synchronisation unter Daten & Backup
   w.eval('S.tab="more";S.more="";render()');await wait(30);
+  ok(!!$('#app a[href="https://github.com/GrosserLacher/MeowMetrics"] svg')&&!$('#app').textContent.includes('Version '),'Mehr (Browser): GitHub-Symbol, keine App-Version');
   ok(![...$('#app').querySelectorAll('.li.link b')].some(b=>b.textContent=='Synchronisation'),'Mehr: kein eigener Punkt Synchronisation mehr');
   w.eval('S.more="backup";render()');await wait(30);
   ok([...$('#app').querySelectorAll('h2')].some(h=>h.textContent.trim()=='Synchronisation'),'Daten & Backup enthält Synchronisation');
