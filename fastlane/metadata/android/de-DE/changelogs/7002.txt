@@ -1,0 +1,2 @@
+• Die App zeigt ihre Versionsnummer unten auf der Seite „Mehr“
+• Dezentes GitHub-Symbol unten auf „Mehr“: öffnet die Projektseite

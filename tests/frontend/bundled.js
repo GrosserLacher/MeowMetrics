@@ -26,7 +26,11 @@ const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg'
         const slow=delay&&url.startsWith(SERVER)&&(url.includes('/api/bootstrap')||(o.method=='POST'&&url.includes('/api/feedings')));
         const {signal,...rest}=o;if(signal){const ac=new AbortController();signal.addEventListener('abort',()=>ac.abort());rest.signal=ac.signal}
         return slow?new Promise(r=>setTimeout(r,delay)).then(()=>fetch(url,rest)):fetch(url,rest)}}});
-    return dom.window};
+    // Nach w.close() keine Antworten mehr an die Seite liefern (sonst läuft render() im toten Fenster und beendet node: Zeitfehler im Test)
+    const win=dom.window,f0=win.fetch,c0=win.close.bind(win),never=()=>new Promise(()=>{});
+    win.fetch=(...a)=>f0(...a).then(r=>win.__closed?never():r,e=>win.__closed?never():Promise.reject(e));
+    win.close=()=>{win.__closed=true;c0()};
+    return win};
   const text=w=>w.document.body.textContent.replace(/\s+/g,' ');
   // 1) Erststart
   let w=await open();

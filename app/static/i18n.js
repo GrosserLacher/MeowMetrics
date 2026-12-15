@@ -717,6 +717,7 @@ window.I18N = {
     'Behandlung abschließen': 'Complete treatment',
     'Behandlung beenden?': 'End the treatment?',
     'Tippe auf der Startseite („Heute“) in der Karte der Behandlung auf den grünen Knopf „Behandlung abschließen“ – oder in der Tier-Akte unter Behandlungen. Die Behandlung wird dann archiviert und die Erinnerungen enden.': 'On the home screen (“Today”), tap the green “Complete treatment” button in the treatment card – or in the animal record under Treatments. The treatment is then archived and its reminders stop.',
+    'MeowMetrics auf GitHub öffnen': 'Open MeowMetrics on GitHub',
     'Verbunden mit': 'Connected to',
     'Datenbank testen': 'Test database',
     'Lokaler Modus': 'Local mode',
