@@ -47,15 +47,27 @@ cp ~/MeowMetrics/docs/fdroid/io.github.grosserlacher.meowmetrics.yml metadata/
 fdroid lint io.github.grosserlacher.meowmetrics
 fdroid build -v -l io.github.grosserlacher.meowmetrics
 ```
-Danach als Merge Request bei fdroiddata einreichen (oder zuerst ein „Request for Packaging“). Für `AllowedAPKSigningKeys` den SHA-256 des Release-Zertifikats eintragen: `apksigner verify --print-certs meowmetrics-0.7.1.apk`.
+Danach als Merge Request bei fdroiddata einreichen (oder zuerst ein „Request for Packaging“). Für `AllowedAPKSigningKeys` den SHA-256 des Release-Zertifikats eintragen: `apksigner verify --print-certs meowmetrics-0.7.2.apk`.
+
+## Bereits geprüft (nicht nur Annahmen)
+Mit `fdroidserver` 2.4.6 und der echten Release-APK v0.7.1 von GitHub (Stand 15.12.2026):
+- **`fdroid lint`** auf dem Rezept: keine Befunde (mit einer Kategorien-Datei; die echte `config/categories.yml` liegt in fdroiddata, dort Kategorie „Sports & Health“ prüfen).
+- **`fdroid checkupdates`** gegen die Tags auf GitHub: `UpdateCheckData found version 0.7.1 (7001)` und `0.7.0 (7000)`: Die Regexe in `mobile/package.json` funktionieren.
+- **Zertifikat** der Release-APK: Owner `CN=GrosserLacher`, gültig bis 2054, SHA-256 `faeff99112036f58c1c86b975a48b9bcabd21d0dfb313063d4cc6c227a0dc0d2` (zweimal berechnet: `keytool -printcert -jarfile` und `openssl`; steht im Rezept bei `AllowedAPKSigningKeys`).
+- **Inhalt der Release-APK** (24 MB): keine Klassen von Google Play Services, Firebase, Crashlytics oder Play-Store-Bibliotheken. Native Bibliothek nur `libsqlcipher.so` (arm64-v8a, armeabi-v7a, x86, x86_64). Mit dabei: Google Tink (`com.google.crypto.tink`, Apache-2.0, offene Bibliothek, kommt über `androidx.security:security-crypto` vom SQLite-Plugin) und `net.zetetic` (SQLCipher).
 
 ## Offen / Risiken
-1. **Node ≥ 20 auf dem F-Droid-Buildserver** (Capacitor CLI 7): Das Paket `nodejs` der Buildserver-Distribution kann zu alt sein. Lösung beim Review klären (andere Quelle oder Version im Rezept).
-2. **JDK 21**: Das Android-Projekt kompiliert mit Java 21 (Capacitor 7). Der Buildserver muss JDK 21 bereitstellen.
-3. **sqlcipher-android** bringt native `.so`-Dateien in einem fertigen AAR von Maven Central. F-Droid akzeptiert viele solcher Bibliotheken, Reviewer können aber verlangen, sie aus dem Quelltext zu bauen. Alternative: SQLCipher-Verschlüsselung nicht nutzen (App nutzt keine) – eine Plugin-Alternative ohne sqlcipher gäbe es nur mit Aufwand.
-4. `androidx.security:security-crypto:1.1.0-alpha06` (Alpha, nutzt Tink) wird vom SQLite-Plugin mitgezogen.
-5. **Gradle-Wrapper**: Hash des Jars gegen https://gradle.org/release-checksums/ prüfen. Optional `distributionSha256Sum` in `gradle-wrapper.properties` setzen (Hash der `-all.zip` von dort).
-6. **Screenshots** fehlen (`fastlane/metadata/android/<locale>/images/phoneScreenshots/1.png`, …). Ohne sie nimmt F-Droid trotzdem auf.
-7. **Zertifikat-Hash** im Rezept (`AllowedAPKSigningKeys`) ist ein Platzhalter.
-8. `UpdateCheckData` liest `versionCode` und `version` per Regex aus `mobile/package.json` – bei den ersten Updates prüfen, ob `fdroid checkupdates` das findet.
-9. `build.gradle` (Version aus `package.json`) und das Rezept wurden **nicht** mit Gradle/fdroidserver ausgeführt (kein Android-SDK im Prüfumfeld).
+1. **`fdroid build` nicht gelaufen** (braucht Android-SDK und Buildserver). Das ist der eigentliche Test; er zeigt auch, ob Node ≥ 20 und JDK 21 verfügbar sind.
+2. **Node ≥ 20 auf dem F-Droid-Buildserver** (Capacitor CLI 7): Das Paket `nodejs` der Buildserver-Distribution kann zu alt sein. Beim Review klären.
+3. **JDK 21**: Das Android-Projekt kompiliert mit Java 21 (Capacitor 7).
+4. **sqlcipher-android** bringt native `.so`-Dateien in einem fertigen AAR von Maven Central. Reviewer können verlangen, sie aus dem Quelltext zu bauen. Die App nutzt keine Verschlüsselung der Datenbank; eine Plugin-Alternative ohne SQLCipher gäbe es nur mit Aufwand.
+5. `androidx.security:security-crypto:1.1.0-alpha06` (Alpha, nutzt Tink) wird vom SQLite-Plugin mitgezogen.
+6. **Gradle-Wrapper**: Hash des Jars (`2db75c40…8046`) gegen https://gradle.org/release-checksums/ prüfen. Optional `distributionSha256Sum` in `gradle-wrapper.properties` setzen.
+7. **Screenshots** fehlen (`fastlane/metadata/android/<locale>/images/phoneScreenshots/1.png`, …). Ohne sie nimmt F-Droid trotzdem auf.
+8. Das Rezept nennt die jeweils neueste getaggte Version (jetzt 0.7.2). Vor dem Einreichen prüfen, dass dieses Tag existiert.
+9. `build.gradle` (Version aus `package.json`) ist mit Gradle gebaut und bestätigt (`aapt2 dump badging` zeigt `versionCode='7000'`); mit dem F-Droid-Buildserver selbst noch nicht.
+
+## Einreichen
+1. Fork von https://gitlab.com/fdroid/fdroiddata, Datei `metadata/io.github.grosserlacher.meowmetrics.yml` aus `docs/fdroid/` hineinkopieren.
+2. Lokal: `fdroid lint` und `fdroid build -v -l io.github.grosserlacher.meowmetrics` (siehe oben).
+3. Merge Request öffnen. Die Reviewer melden sich dort mit Fragen zu den Punkten 2 bis 5.

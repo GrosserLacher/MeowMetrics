@@ -1,0 +1,2 @@
+• The app shows its version number at the bottom of “More”
+• Discreet GitHub logo at the bottom of “More”: opens the project page
