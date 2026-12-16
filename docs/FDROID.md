@@ -47,7 +47,7 @@ cp ~/MeowMetrics/docs/fdroid/io.github.grosserlacher.meowmetrics.yml metadata/
 fdroid lint io.github.grosserlacher.meowmetrics
 fdroid build -v -l io.github.grosserlacher.meowmetrics
 ```
-Danach als Merge Request bei fdroiddata einreichen (oder zuerst ein „Request for Packaging“). Für `AllowedAPKSigningKeys` den SHA-256 des Release-Zertifikats eintragen: `apksigner verify --print-certs meowmetrics-0.7.2.apk`.
+Danach als Merge Request bei fdroiddata einreichen (oder zuerst ein „Request for Packaging“). Für `AllowedAPKSigningKeys` den SHA-256 des Release-Zertifikats eintragen: `apksigner verify --print-certs meowmetrics-0.7.3.apk`.
 
 ## Bereits geprüft (nicht nur Annahmen)
 Mit `fdroidserver` 2.4.6 und der echten Release-APK v0.7.1 von GitHub (Stand 15.12.2026):
@@ -63,9 +63,17 @@ Mit `fdroidserver` 2.4.6 und der echten Release-APK v0.7.1 von GitHub (Stand 15.
 4. **sqlcipher-android** bringt native `.so`-Dateien in einem fertigen AAR von Maven Central. Reviewer können verlangen, sie aus dem Quelltext zu bauen. Die App nutzt keine Verschlüsselung der Datenbank; eine Plugin-Alternative ohne SQLCipher gäbe es nur mit Aufwand.
 5. `androidx.security:security-crypto:1.1.0-alpha06` (Alpha, nutzt Tink) wird vom SQLite-Plugin mitgezogen.
 6. **Gradle-Wrapper**: Hash des Jars (`2db75c40…8046`) gegen https://gradle.org/release-checksums/ prüfen. Optional `distributionSha256Sum` in `gradle-wrapper.properties` setzen.
-7. **Screenshots** fehlen (`fastlane/metadata/android/<locale>/images/phoneScreenshots/1.png`, …). Ohne sie nimmt F-Droid trotzdem auf.
-8. Das Rezept nennt die jeweils neueste getaggte Version (jetzt 0.7.2). Vor dem Einreichen prüfen, dass dieses Tag existiert.
+7. **Screenshots** liegen in `fastlane/metadata/android/<locale>/images/phoneScreenshots/` (7 pro Sprache).
+8. Das Rezept nennt die jeweils neueste getaggte Version (jetzt 0.7.3). Vor dem Einreichen prüfen, dass dieses Tag existiert. Spätere Versionen trägt `AutoUpdateMode: Version` ein.
 9. `build.gradle` (Version aus `package.json`) ist mit Gradle gebaut und bestätigt (`aapt2 dump badging` zeigt `versionCode='7000'`); mit dem F-Droid-Buildserver selbst noch nicht.
+
+## Das Rezept (Format von `fdroid rewritemeta`)
+`docs/fdroid/io.github.grosserlacher.meowmetrics.yml` ist bereits im Standardformat von `fdroid rewritemeta` (das CI von fdroiddata verlangt das). Dabei entfallen Kommentare, deshalb hier die Erklärung:
+- `Binaries` + `AllowedAPKSigningKeys`: Reproduzierbarer Build. F-Droid baut aus dem Quelltext, vergleicht mit der signierten APK aus dem GitHub-Release (`meowmetrics-<version>.apk`) und veröffentlicht bei Gleichheit **deren** Signatur. Der Hash ist der SHA-256 des Release-Zertifikats (`apksigner verify --print-certs` oder `keytool -printcert -jarfile`).
+- `sudo`: nur auf dem Buildserver ausgeführt. **Node ≥ 20 nötig** (Capacitor CLI 7); liefert `nodejs` der Buildserver-Distribution weniger, schlägt `npm run sync` fehl (dann im Merge Request klären).
+- `prebuild`: `npm ci --omit=optional` (keine nativen `.node`-Dateien von `sharp`/`rollup`), `npm run sync` baut `www` und kopiert es samt Plugin-Liste ins Android-Projekt.
+- `scandelete`: Entwicklungswerkzeuge mit Binärdateien, die nicht ins APK gelangen (`@img` = sharp, `@rollup`, `sql.js`-WASM), damit der Scanner nichts bemängelt.
+- Nach dem Vorbereitungsschritt bleibt als Binärdatei nur das Gradle-Wrapper-Jar (von F-Droid erlaubt); `git status` bleibt leer, die erzeugten Gradle-Dateien im Repo sind also aktuell (geprüft in einem frischen Checkout von v0.7.3).
 
 ## Einreichen
 1. Fork von https://gitlab.com/fdroid/fdroiddata, Datei `metadata/io.github.grosserlacher.meowmetrics.yml` aus `docs/fdroid/` hineinkopieren.
