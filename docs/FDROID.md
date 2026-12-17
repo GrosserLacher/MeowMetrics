@@ -15,7 +15,7 @@ Stand: Vorbereitet, **noch nichts eingereicht und nichts gegen F-Droid gebaut**.
 Gesucht und **nicht gefunden**: Google Play Services (`gms`), Firebase, Crashlytics, Play-Store-Bibliotheken, Werbe-/Analyse-SDKs. `tests/test_fdroid_meta.py` prüft das bei jedem Lauf in den eigenen Gradle-Dateien und – wenn `npm ci` gelaufen ist – in den Plugins.
 
 **npm** (118 Pakete ohne optionale): Lizenzen MIT/ISC/BlueOak/Apache-2.0/0BSD/Unlicense; `jszip` ist MIT **oder** GPL-3.0+ (gewählt: MIT). Keiner dieser Pakete landet im APK: Das APK enthält von npm nur die Android-Quellen der Plugins; die Oberfläche kommt aus `app/static`.
-Binärdateien in `node_modules` (Scanner von F-Droid sieht sie): `@img/*` (sharp, nur für `npm run icons`), `@rollup/*` (Werkzeug), `sql.js/*.wasm` (Web-Variante des SQLite-Plugins, in der App ungenutzt). Das Rezept löscht diese Ordner vor dem Scan (`scandelete`); mit `npm ci --omit=optional` entstehen gar keine `.node`-Dateien.
+Binärdateien in `node_modules` (Scanner von F-Droid sieht sie): `@img/*` (sharp, nur für `npm run icons`), `@rollup/*` (Werkzeug), `sql.js/*.wasm` (Web-Variante des SQLite-Plugins, in der App ungenutzt). Mit `npm ci --omit=optional` entstehen gar keine `.node`-Dateien; die WASM-Dateien von `sql.js` löscht das Rezept vor dem Scan (`scandelete`).
 
 **Berechtigungen** (`AndroidManifest.xml`, per Test auf diese Liste festgelegt): `INTERNET`, `CAMERA` (optional), `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`; das Plugin ergänzt `RECEIVE_BOOT_COMPLETED` und `WAKE_LOCK`. Kein Cleartext, `allowBackup=false`.
 
@@ -72,7 +72,7 @@ Mit `fdroidserver` 2.4.6 und der echten Release-APK v0.7.1 von GitHub (Stand 15.
 - `Binaries` + `AllowedAPKSigningKeys`: Reproduzierbarer Build. F-Droid baut aus dem Quelltext, vergleicht mit der signierten APK aus dem GitHub-Release (`meowmetrics-<version>.apk`) und veröffentlicht bei Gleichheit **deren** Signatur. Der Hash ist der SHA-256 des Release-Zertifikats (`apksigner verify --print-certs` oder `keytool -printcert -jarfile`).
 - `sudo`: nur auf dem Buildserver ausgeführt. **Node ≥ 20 nötig** (Capacitor CLI 7); liefert `nodejs` der Buildserver-Distribution weniger, schlägt `npm run sync` fehl (dann im Merge Request klären).
 - `prebuild`: `npm ci --omit=optional` (keine nativen `.node`-Dateien von `sharp`/`rollup`), `npm run sync` baut `www` und kopiert es samt Plugin-Liste ins Android-Projekt.
-- `scandelete`: Entwicklungswerkzeuge mit Binärdateien, die nicht ins APK gelangen (`@img` = sharp, `@rollup`, `sql.js`-WASM), damit der Scanner nichts bemängelt.
+- `scandelete`: nur `sql.js` (WASM-Dateien der Web-Variante des SQLite-Plugins; gelangen nicht ins APK). `@img` (sharp) und `@rollup` brauchen **keinen** Eintrag: Mit `npm ci --omit=optional` fehlen deren Binärpakete; ein Eintrag für einen nicht vorhandenen Pfad lässt den Build abbrechen („Some glob paths did not match any files/dirs“, so beim ersten lokalen `fdroid build` passiert).
 - Nach dem Vorbereitungsschritt bleibt als Binärdatei nur das Gradle-Wrapper-Jar (von F-Droid erlaubt); `git status` bleibt leer, die erzeugten Gradle-Dateien im Repo sind also aktuell (geprüft in einem frischen Checkout von v0.7.3).
 
 ## Einreichen
