@@ -802,15 +802,16 @@ async function server(method, url, json, form) {
     if (o.inventory) { clean(o.inventory.alert); (o.inventory.alerts || []).forEach(clean); }
   };
   await step('Inventar-Settings Standard', 'GET', '/api/inventory/settings');
-  await step('Inventar Futter aktivieren', 'PUT', '/api/inventory/settings', { inventory_enabled_food: true, inventory_enabled_snacks: false });
+  await step('Inventar Futter aktivieren + globaler Standard', 'PUT', '/api/inventory/settings', { inventory_enabled_food: true, inventory_enabled_snacks: false, default_amount_per_pet: 0.5 });
   const invCat = (await localCall('GET', '/api/catalog?kind=food')).body;
   const invMan = invCat[0], invFood = invMan.foods[0];
-  await step('Inventar konfigurieren', 'PATCH', `/api/inventory/${invFood.id}`, { min_stock: 4, default_amount_per_pet: 0.75, target_stock: 5 });
+  await step('Inventar Hersteller-Standard setzen', 'PATCH', `/api/inventory/manufacturers/${invMan.id}`, { default_amount_per_pet: 0.75 });
+  await step('Inventar konfigurieren', 'PATCH', `/api/inventory/${invFood.id}`, { min_stock: 4, default_amount_per_pet: null, target_stock: 5 });
   await step('Inventar Einkauf verbuchen', 'POST', '/api/inventory/purchases', { items: [{ food_id: invFood.id, quantity: 2.5 }], note: 'Parität' });
   await step('Inventar Liste', 'GET', '/api/inventory');
-  await step('Inventar Fütterung bucht ab', 'POST', '/api/feedings', {
-    cat_ratings: { Mia: 3, Leo: 3 }, manufacturer_id: invMan.id, food_id: invFood.id,
-    kind: 'food', portion_per_pet: 1.5, notes: 'inv-paritaet-1', timestamp: '2026-12-10T08:00',
+  await step('Inventar Fütterung individuelle Tiermengen', 'POST', '/api/feedings', {
+    cat_ratings: { Mia: 3, Leo: 3 }, cat_portions: { Mia: 1.5, Leo: null }, manufacturer_id: invMan.id, food_id: invFood.id,
+    kind: 'food', notes: 'inv-paritaet-1', timestamp: '2026-12-10T08:00',
   }, stripAlertQuote);
   await step('Inventar gekappte Fütterung', 'POST', '/api/feedings', {
     cat_ratings: { Mia: 3, Leo: 3 }, manufacturer_id: invMan.id, food_id: invFood.id,

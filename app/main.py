@@ -635,6 +635,7 @@ class FeedingBatchPayload(BaseModel):
     timestamp: Optional[str] = None
     kind: Optional[str] = "food"        # food | snack | drink
     portion_per_pet: Optional[float] = None
+    cat_portions: Optional[Dict[str, Optional[float]]] = None
 
 
 # ======================= SETTINGS & ERST-SETUP =======================
@@ -868,7 +869,7 @@ def delete_food(food_id: int):
 
 # ======================= FÜTTERUNGEN (Futter, Snacks, Getränke) =======================
 
-def _write_feedings(c, batch_id: str, data: FeedingBatchPayload, creator=None, inv_info=None, row_deductions=None):
+def _write_feedings(c, batch_id: str, data: FeedingBatchPayload, creator=None, inv_info=None):
     man = c.execute("SELECT name FROM manufacturers WHERE id = ?", (data.manufacturer_id,)).fetchone()
     food = c.execute("SELECT name FROM foods WHERE id = ?", (data.food_id,)).fetchone()
     if not man or not food:
@@ -881,11 +882,12 @@ def _write_feedings(c, batch_id: str, data: FeedingBatchPayload, creator=None, i
     ids = []
     uid, uname = creator if creator else audit.who()
     tracked = 1 if (inv_info and inv_info.get("tracked")) else 0
-    portion_h = inv_info.get("portion_per_pet_h") if (inv_info and tracked) else None
-    req_per_row_h = portion_h if (tracked and portion_h is not None) else 0
-    deds = row_deductions if row_deductions is not None else (inv_info.get("row_deductions_h", []) if inv_info else [])
-    for idx, (cat_name, rating) in enumerate(data.cat_ratings.items()):
-        ded_h = deds[idx] if idx < len(deds) else 0
+    row_portions = (inv_info.get("row_portions_h") or {}) if tracked else {}
+    row_deds = (inv_info.get("row_deductions_h") or {}) if tracked else {}
+    for cat_name, rating in data.cat_ratings.items():
+        portion_h = row_portions.get(cat_name) if tracked else None
+        req_per_row_h = portion_h if (tracked and portion_h is not None) else 0
+        ded_h = row_deds.get(cat_name, 0) if tracked else 0
         c.execute("""
             INSERT INTO feedings (batch_id, cat_name, manufacturer_id, food_id, manufacturer_name,
                                   food_name, rating, notes, timestamp, kind, created_by, created_by_name,
@@ -931,8 +933,9 @@ def create_feeding(data: FeedingBatchPayload):
             c,
             food_id=data.food_id,
             kind=kind,
-            pet_count=len(data.cat_ratings),
+            cat_names=list(data.cat_ratings.keys()),
             portion_per_pet=data.portion_per_pet,
+            cat_portions=data.cat_portions,
             batch_id=batch_id,
         )
         ids = _write_feedings(c, batch_id, data, inv_info=inv_info)
@@ -984,20 +987,20 @@ def update_feeding_batch(batch_id: str, data: FeedingBatchPayload):
             old_rows=old,
             new_food_id=data.food_id,
             new_kind=kind,
-            new_pet_count=len(data.cat_ratings),
+            cat_names=list(data.cat_ratings.keys()),
             portion_per_pet=data.portion_per_pet,
+            cat_portions=data.cat_portions,
             creator=creator,
         )
         tracked = 1 if inv_info.get("tracked") else 0
-        portion_h = inv_info.get("portion_per_pet_h") if tracked else None
-        req_per_row_h = portion_h if (tracked and portion_h is not None) else 0
-        deds = inv_info.get("row_deductions_h", [0] * len(data.cat_ratings))
+        row_portions = (inv_info.get("row_portions_h") or {}) if tracked else {}
+        row_deds = (inv_info.get("row_deductions_h") or {}) if tracked else {}
 
-        # Verteilung der Abzugswerte konsistent über bestehende und neue Zeilen
-        ded_iter = iter(deds)
         for cat_name, rating in data.cat_ratings.items():
             if cat_name in existing:
-                ded_h = next(ded_iter, 0)
+                portion_h = row_portions.get(cat_name) if tracked else None
+                req_per_row_h = portion_h if (tracked and portion_h is not None) else 0
+                ded_h = row_deds.get(cat_name, 0) if tracked else 0
                 c.execute("""UPDATE feedings SET manufacturer_id = ?, food_id = ?, manufacturer_name = ?, food_name = ?,
                              rating = ?, notes = ?, timestamp = ?, kind = ?,
                              portion_per_pet_h = ?, inventory_requested_h = ?, inventory_deducted_h = ?, inventory_tracked = ?
@@ -1009,10 +1012,10 @@ def update_feeding_batch(batch_id: str, data: FeedingBatchPayload):
                 c.execute("DELETE FROM feedings WHERE id = ?", (rid,))
         added = {n: r for n, r in data.cat_ratings.items() if n not in existing}
         if added:
-            added_deds = [next(ded_iter, 0) for _ in added]
             sub = FeedingBatchPayload(cat_ratings=added, manufacturer_id=data.manufacturer_id, food_id=data.food_id,
-                                      notes=data.notes, timestamp=ts, kind=kind, portion_per_pet=data.portion_per_pet)
-            _write_feedings(c, batch_id, sub, creator, inv_info=inv_info, row_deductions=added_deds)
+                                      notes=data.notes, timestamp=ts, kind=kind, portion_per_pet=data.portion_per_pet,
+                                      cat_portions=data.cat_portions)
+            _write_feedings(c, batch_id, sub, creator, inv_info=inv_info)
         conn.commit()
     except Exception:
         conn.rollback()

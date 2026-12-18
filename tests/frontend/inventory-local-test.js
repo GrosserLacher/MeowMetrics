@@ -104,6 +104,26 @@ const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } else
   const sl = await api.request('GET', '/api/inventory/shopping-list', {});
   ok(afterBuy.current_stock === 6 && scheduled.length === 0 && !sl.some((x) => x.food_id === f1.id), 'Einkauf (0,7 + 5,3 = 6,0) entfernt Artikel von Einkaufsliste ohne Alarm');
 
+  // 3-Stufen-Vererbung: Global (0,5) -> Hersteller (0,75) -> Sorte (null erbt 0,75; 0,25 überschreibt)
+  await api.request('PUT', '/api/inventory/settings', { json: { default_amount_per_pet: 0.5 } });
+  await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { default_amount_per_pet: null } });
+  let cur = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
+  ok(cur.default_amount_per_pet === 0.5 && cur.default_amount_source === 'global', 'Sorte ohne Hersteller-/Sortenwert erbt Global (0,5)');
+  await api.request('PATCH', `/api/inventory/manufacturers/${man.id}`, { json: { default_amount_per_pet: 0.75 } });
+  cur = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
+  ok(cur.default_amount_per_pet === 0.75 && cur.default_amount_source === 'manufacturer', 'Sorte ohne eigenen Wert erbt Hersteller (0,75)');
+  await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { default_amount_per_pet: 0.25 } });
+  cur = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
+  ok(cur.default_amount_per_pet === 0.25 && cur.default_amount_source === 'food', 'Expliziter Sortenwert (0,25) überschreibt Hersteller');
+  await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { default_amount_per_pet: null } });
+
+  // Individuelle Mengen je Tier: Luna 1,25 + Milo leer (= 0,75) = exakt 2,0 Stk. (6 -> 4)
+  const rInd = await api.request('POST', '/api/feedings', {
+    json: { cat_ratings: { Luna: 3, Milo: 3 }, cat_portions: { Luna: 1.25, Milo: null }, manufacturer_id: man.id, food_id: f1.id, kind: 'food', timestamp: '2026-12-12T08:00' },
+  });
+  ok(rInd.inventory.actual_deducted === 2 && rInd.inventory.new_stock === 4 && rInd.inventory.cat_portions.Luna === 1.25 && rInd.inventory.cat_portions.Milo === 0.75,
+    'Individuelle Tiermengen (Luna 1,25 + Milo Standard 0,75 = 2,0 Stk.)');
+
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error('Abbruch', e); process.exit(2); });

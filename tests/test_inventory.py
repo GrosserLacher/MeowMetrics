@@ -78,9 +78,9 @@ def test_low_stock_trigger_matrix(old_h, new_h, min_h, enabled, expected):
 # ======================= INTEGRATION: SETTINGS-TOGGLES =======================
 
 def test_settings_toggles_isolate_categories_and_preserve_data(client):
-    # Standard: beide AUS
+    # Standard: beide AUS, globaler Standard 1.0 Stk.
     st = client.get("/api/inventory/settings").json()
-    assert st == {"inventory_enabled_food": False, "inventory_enabled_snacks": False}
+    assert st == {"inventory_enabled_food": False, "inventory_enabled_snacks": False, "default_amount_per_pet": 1.0}
 
     food_mid, food_id = _make_item(client, "InvManFood", "Lachs-Test", "food")
     snack_mid, snack_id = _make_item(client, "InvManSnack", "Knusper-Test", "snack")
@@ -92,7 +92,7 @@ def test_settings_toggles_isolate_categories_and_preserve_data(client):
 
     # Snacks deaktivieren -> Daten bleiben erhalten, tauchen aber nirgends auf
     st = client.put("/api/inventory/settings", json={"inventory_enabled_snacks": False}).json()
-    assert st == {"inventory_enabled_food": True, "inventory_enabled_snacks": False}
+    assert st["inventory_enabled_food"] is True and st["inventory_enabled_snacks"] is False
 
     inv_res = client.get("/api/inventory").json()
     assert all(it["kind"] == "food" for it in inv_res["items"])
@@ -450,3 +450,85 @@ def test_sequential_decimal_deductions_and_catalog_delete_safety(client):
     assert len(client.get(f"/api/inventory/{fid}/movements").json()) >= 6
     # Löschen einer älteren Fütterung dieses gelöschten Artikels crasht nicht
     assert client.delete(f"/api/feedings/batch/{batches[0]}").status_code == 200
+
+
+# ======================= 3-STUFEN-VERERBUNG & INDIVIDUELLE TIERMENGEN =======================
+
+def test_three_level_default_inheritance(client):
+    assert client.put("/api/inventory/settings", json={"inventory_enabled_food": True, "default_amount_per_pet": 0.5}).status_code == 200
+    mid, fid = _make_item(client, "InheritMan", "Standard-Sorte", "food")
+
+    # 1) Weder Hersteller noch Sorte gesetzt -> erbt globalen Standard (0,5)
+    it = _stock(client, fid)
+    assert it["default_amount_per_pet"] == 0.5
+    assert it["explicit_default_amount_per_pet"] is None
+    assert it["default_amount_source"] == "global"
+
+    # 2) Hersteller-Standard setzen (0,75) -> Sorte erbt Hersteller (0,75)
+    rm = client.patch(f"/api/inventory/manufacturers/{mid}", json={"default_amount_per_pet": 0.75})
+    assert rm.status_code == 200
+    assert rm.json()["manufacturer"]["default_amount_per_pet"] == 0.75
+    assert rm.json()["manufacturer"]["default_amount_source"] == "manufacturer"
+    it = _stock(client, fid)
+    assert it["default_amount_per_pet"] == 0.75
+    assert it["explicit_default_amount_per_pet"] is None
+    assert it["default_amount_source"] == "manufacturer"
+
+    # 3) Explizite Sorten-Standardmenge setzen (0,25) -> überschreibt Hersteller
+    assert client.patch(f"/api/inventory/{fid}", json={"default_amount_per_pet": 0.25}).status_code == 200
+    it = _stock(client, fid)
+    assert it["default_amount_per_pet"] == 0.25
+    assert it["explicit_default_amount_per_pet"] == 0.25
+    assert it["default_amount_source"] == "food"
+
+    # 4) Sorten-Standard leeren (null) -> fällt zurück auf Hersteller (0,75)
+    assert client.patch(f"/api/inventory/{fid}", json={"default_amount_per_pet": None}).status_code == 200
+    it = _stock(client, fid)
+    assert it["default_amount_per_pet"] == 0.75
+    assert it["default_amount_source"] == "manufacturer"
+
+    # 5) Hersteller-Standard leeren (null) -> fällt zurück auf Global (0,5)
+    assert client.patch(f"/api/inventory/manufacturers/{mid}", json={"default_amount_per_pet": None}).status_code == 200
+    it = _stock(client, fid)
+    assert it["default_amount_per_pet"] == 0.5
+    assert it["default_amount_source"] == "global"
+
+    # Globalen Standard wieder auf 1,0 zurücksetzen
+    assert client.put("/api/inventory/settings", json={"default_amount_per_pet": 1.0}).status_code == 200
+
+
+def test_per_pet_individual_portions_deduct_edit_and_delete(client):
+    assert client.put("/api/inventory/settings", json={"inventory_enabled_food": True, "default_amount_per_pet": 0.5}).status_code == 200
+    mid, fid = _make_item(client, "PetPortMan", "Gemischt-Sorte", "food")
+    assert client.patch(f"/api/inventory/{fid}", json={"target_stock": 5.0}).status_code == 200
+
+    # Luna explizit 1,0 | Milo leer (None -> Standard 0,5) | Simba explizit 0,25 => Gesamt 1,75 Stk. (5,0 -> 3,25)
+    r = client.post("/api/feedings", json={
+        "cat_ratings": {"Luna": 3, "Milo": 2, "Simba": 3},
+        "cat_portions": {"Luna": 1.0, "Milo": None, "Simba": 0.25},
+        "manufacturer_id": mid, "food_id": fid, "kind": "food",
+        "timestamp": "2026-12-07T08:00",
+    })
+    assert r.status_code == 200
+    inv_r = r.json()["inventory"]
+    assert inv_r["requested_qty"] == 1.75
+    assert inv_r["actual_deducted"] == 1.75
+    assert inv_r["cat_portions"] == {"Luna": 1.0, "Milo": 0.5, "Simba": 0.25}
+    assert _stock(client, fid)["current_stock"] == 3.25
+
+    # Bearbeiten: Luna auf 0,5, Milo auf 1,5, Simba entfernen => Gesamt 2,0 Stk. (3,25 + 1,75 - 2,0 = 3,0)
+    bid = r.json()["batch_id"]
+    ru = client.put(f"/api/feedings/batch/{bid}", json={
+        "cat_ratings": {"Luna": 3, "Milo": 3},
+        "cat_portions": {"Luna": 0.5, "Milo": 1.5},
+        "manufacturer_id": mid, "food_id": fid, "kind": "food",
+        "timestamp": "2026-12-07T08:05",
+    })
+    assert ru.status_code == 200
+    assert ru.json()["inventory"]["actual_deducted"] == 2.0
+    assert _stock(client, fid)["current_stock"] == 3.0
+
+    # Löschen: exakt 2,0 Stk. zurückbuchen (3,0 -> 5,0)
+    assert client.delete(f"/api/feedings/batch/{bid}").status_code == 200
+    assert _stock(client, fid)["current_stock"] == 5.0
+    assert client.put("/api/inventory/settings", json={"default_amount_per_pet": 1.0}).status_code == 200
