@@ -35,6 +35,7 @@ node merge-test.js
 node purge-test.js
 node reminders-parity.js
 node notify-test.js
+node inventory-local-test.js
 node local-boot.js
 
 start_server

@@ -1,0 +1,109 @@
+// Lokale Bestandsverwaltungs-Tests (localapi.js + reminders.js + notify.js) ohne Server.
+const { createDB } = require('../../app/static/local/db.js');
+const LocalAPI = require('../../app/static/local/localapi.js');
+const nodeDriver = require('./node-driver.js');
+
+global.window = global;
+global.localStorage = (() => {
+  const m = new Map();
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+})();
+global.BACKEND = { bundled: true, local: true, cfg: {} };
+global.LANG = 'de';
+const scheduled = [];
+global.Capacitor = {
+  Plugins: {
+    LocalNotifications: {
+      createChannel: async () => {},
+      checkPermissions: async () => ({ display: 'granted' }),
+      requestPermissions: async () => ({ display: 'granted' }),
+      getPending: async () => ({ notifications: scheduled }),
+      schedule: async ({ notifications }) => { scheduled.push(...notifications); },
+      cancel: async () => {},
+      addListener: () => {},
+    },
+  },
+};
+
+require('../../app/static/local/schema.js');
+require('../../app/static/local/report-assets.js');
+require('../../app/static/local/reminders-assets.js');
+require('../../app/static/local/reminders.js');
+const Notify = require('../../app/static/local/notify.js');
+
+let fails = 0, n = 0;
+const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } else console.log('  OK  ' + m); };
+
+(async () => {
+  const db = createDB(nodeDriver());
+  const api = LocalAPI.create(db, window.LOCAL_SCHEMA, null);
+  await api.init();
+  await Notify.setOn(true);
+
+  for (const name of ['Luna', 'Milo', 'Simba', 'Nala']) {
+    await api.request('POST', '/api/animals', { json: { name, species: 'cat' } });
+  }
+  const man = await api.request('POST', '/api/catalog/manufacturers', { json: { name: 'LokalFutter', kind: 'food' } });
+  const f1 = await api.request('POST', '/api/foods', { json: { manufacturer_id: man.id, name: 'Wild' } });
+  const manSn = await api.request('POST', '/api/catalog/manufacturers', { json: { name: 'LokalSnack', kind: 'snack' } });
+  const sn1 = await api.request('POST', '/api/foods', { json: { manufacturer_id: manSn.id, name: 'Sticks' } });
+
+  // Futter EIN, Snacks AUS
+  await api.request('PUT', '/api/inventory/settings', { json: { inventory_enabled_food: true, inventory_enabled_snacks: false } });
+  await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { min_stock: 4, default_amount_per_pet: 0.75, target_stock: 5 } });
+  await api.request('PATCH', `/api/inventory/${sn1.id}`, { json: { min_stock: 2, target_stock: 2 } });
+
+  const invList = await api.request('GET', '/api/inventory', {});
+  ok(invList.items.every((x) => x.kind === 'food'), 'Snacks bei deaktiviertem Toggle ausgeschlossen');
+
+  // Gruppenfütterung 4 Tiere x 0,75 = 3 Stk. (5 -> 2): genau 1 Alert & Android-Benachrichtigung!
+  scheduled.length = 0;
+  const rGrp = await api.request('POST', '/api/feedings', {
+    json: { cat_ratings: { Luna: 3, Milo: 3, Simba: 3, Nala: 3 }, manufacturer_id: man.id, food_id: f1.id, kind: 'food', timestamp: '2026-12-10T08:00' },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  ok(rGrp.inventory.actual_deducted === 3 && rGrp.inventory.new_stock === 2, '4 Tiere × 0,75 = 3,0 Stk. Abzug (5 -> 2)');
+  ok(rGrp.inventory.alerts.length === 1 && scheduled.length === 1, 'Gruppenfütterung feuert genau 1 lokale Benachrichtigung');
+  ok(scheduled[0].body.includes('LokalFutter – Wild') && scheduled[0].body.includes('2'), 'Benachrichtigung enthält Artikelname und Bestand');
+
+  // Gekappte Fütterung (Bestand 2, Bedarf 4 -> 0, actual_deducted = 2), danach 0 -> 0 ohne Alarm
+  scheduled.length = 0;
+  const rCap = await api.request('POST', '/api/feedings', {
+    json: { cat_ratings: { Luna: 3, Milo: 3, Simba: 3, Nala: 3 }, manufacturer_id: man.id, food_id: f1.id, kind: 'food', portion_per_pet: 1, timestamp: '2026-12-10T12:00' },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  ok(rCap.inventory.actual_deducted === 2 && rCap.inventory.new_stock === 0 && rCap.inventory.capped, 'Kappung auf 0 Stk. (actual_deducted = 2)');
+  ok(scheduled.length === 1 && scheduled[0].body.includes('offiziell leer'), 'Alarm bei 2 -> 0 inkl. Leer-Hinweis');
+
+  scheduled.length = 0;
+  const rZero = await api.request('POST', '/api/feedings', {
+    json: { cat_ratings: { Luna: 3 }, manufacturer_id: man.id, food_id: f1.id, kind: 'food', portion_per_pet: 1, timestamp: '2026-12-10T13:00' },
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  ok(rZero.inventory.actual_deducted === 0 && rZero.inventory.alert === null && scheduled.length === 0, '0 -> 0 löst keinen Spam-Alarm aus');
+
+  // Löschen der gekappten Fütterung stellt exakt 2 (nicht 4!) wieder her
+  await api.request('DELETE', `/api/feedings/batch/${rCap.batch_id}`, {});
+  const afterDel = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
+  ok(afterDel.current_stock === 2, 'Löschen gekappter Fütterung bucht exakt 2 Stk. zurück');
+
+  // Dezimal-Rundungssicherheit: 1,0 - 3 × 0,1 = exakt 0,7
+  await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { target_stock: 1 } });
+  for (let i = 0; i < 3; i++) {
+    await api.request('POST', '/api/feedings', {
+      json: { cat_ratings: { Luna: 3 }, manufacturer_id: man.id, food_id: f1.id, kind: 'food', portion_per_pet: 0.1, timestamp: `2026-12-11T0${i + 1}:00` },
+    });
+  }
+  const afterDec = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
+  ok(afterDec.current_stock === 0.7, 'Dreimal 0,1 abziehen ergibt exakt 0,7 ohne Rundungsartefakt');
+
+  // Einkauf verbuchen erhöht Bestand ohne Benachrichtigung & leert Einkaufsliste
+  scheduled.length = 0;
+  await api.request('POST', '/api/inventory/purchases', { json: { items: [{ food_id: f1.id, quantity: 5.3 }] } });
+  const afterBuy = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
+  const sl = await api.request('GET', '/api/inventory/shopping-list', {});
+  ok(afterBuy.current_stock === 6 && scheduled.length === 0 && !sl.some((x) => x.food_id === f1.id), 'Einkauf (0,7 + 5,3 = 6,0) entfernt Artikel von Einkaufsliste ohne Alarm');
+
+  console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error('Abbruch', e); process.exit(2); });
