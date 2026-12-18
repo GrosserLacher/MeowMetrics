@@ -136,6 +136,72 @@
       return rows.map((r) => ({ ...r, builtin: !!r.builtin }));
     },
 
+    async inventorySettings(q) {
+      const rows = await q.all("SELECT key, value FROM settings WHERE key IN ('inventory_enabled_food', 'inventory_enabled_snacks')");
+      const m = {};
+      rows.forEach((r) => { m[r.key] = r.value; });
+      return {
+        inventory_enabled_food: parseBoolSetting(m.inventory_enabled_food || '0'),
+        inventory_enabled_snacks: parseBoolSetting(m.inventory_enabled_snacks || '0'),
+      };
+    },
+
+    async inventoryList(q, { kind = null, status = null, includeInactive = false } = {}) {
+      const st = await R.inventorySettings(q);
+      const active = activeInvKinds(st);
+      if (!includeInactive && !active.length) return { settings: st, items: [] };
+      let allowed = includeInactive ? ['food', 'snack'] : active;
+      if (kind === 'food' || kind === 'snack') allowed = allowed.filter((k) => k === kind);
+      if (!allowed.length) return { settings: st, items: [] };
+      const ph = allowed.map(() => '?').join(',');
+      const rows = await q.all(
+        `SELECT f.id, f.manufacturer_id, f.name, m.name AS manufacturer_name, COALESCE(m.kind, 'food') AS kind, ` +
+        `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, COALESCE(f.default_amount_h, 100) AS default_amount_h, f.inventory_updated_at ` +
+        `FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id WHERE COALESCE(m.kind, 'food') IN (${ph}) ` +
+        `ORDER BY m.name COLLATE NOCASE, f.name COLLATE NOCASE`,
+        allowed
+      );
+      let items = rows.map((r) => serializeInvItem(r, st));
+      if (status === 'low') items = items.filter((x) => x.status === 'low' || x.status === 'empty');
+      else if (status === 'empty') items = items.filter((x) => x.status === 'empty');
+      else if (status === 'ok') items = items.filter((x) => x.status === 'ok');
+      return { settings: st, items };
+    },
+
+    async shoppingList(q) {
+      const st = await R.inventorySettings(q);
+      const active = activeInvKinds(st);
+      if (!active.length) return { settings: st, items: [] };
+      const ph = active.map(() => '?').join(',');
+      const rows = await q.all(
+        `SELECT f.id, f.manufacturer_id, f.name, m.name AS manufacturer_name, COALESCE(m.kind, 'food') AS kind, ` +
+        `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, COALESCE(f.default_amount_h, 100) AS default_amount_h, f.inventory_updated_at ` +
+        `FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id ` +
+        `WHERE COALESCE(m.kind, 'food') IN (${ph}) AND f.min_stock_h IS NOT NULL AND COALESCE(f.stock_h, 0) <= f.min_stock_h ` +
+        `ORDER BY CASE WHEN COALESCE(f.stock_h, 0) <= 0 THEN 0 ELSE 1 END, COALESCE(f.stock_h, 0) ASC, ` +
+        `(f.min_stock_h - COALESCE(f.stock_h, 0)) DESC, m.name COLLATE NOCASE, f.name COLLATE NOCASE`,
+        active
+      );
+      return { settings: st, items: rows.map((r) => serializeInvItem(r, st)) };
+    },
+
+    async inventoryBootstrap(q) {
+      const { settings, items } = await R.inventoryList(q, { includeInactive: false });
+      const { items: sl } = await R.shoppingList(q);
+      const emptyCount = sl.filter((x) => x.current_stock <= 0).length;
+      return {
+        settings,
+        items,
+        shopping_list: sl,
+        summary: {
+          active: sl.length > 0,
+          total_count: sl.length,
+          empty_count: emptyCount,
+          low_count: sl.length - emptyCount,
+        },
+      };
+    },
+
     async bootstrap(q) {
       return {
         animals: await R.animals(q),
@@ -155,6 +221,7 @@
         treatments: await R.treatments(q),
         vets: await R.vets(q),
         vaccine_types: await R.vaccineTypes(q),
+        inventory: await R.inventoryBootstrap(q),
       };
     },
   };
@@ -197,6 +264,160 @@
     return b;
   }
 
+  /* ---------- Bestandsverwaltung (Hundertstel-Ganzzahl-Arithmetik) ---------- */
+  const INV_KINDS = ['food', 'snack'];
+  const DEFAULT_AMT_H = 100;
+  const parseBoolSetting = (v) => (typeof v === 'boolean' ? v : ['1', 'true', 'yes', 'on'].includes(String(v || '').trim().toLowerCase()));
+  const activeInvKinds = (st) => {
+    const out = [];
+    if (st.inventory_enabled_food) out.push('food');
+    if (st.inventory_enabled_snacks) out.push('snack');
+    return out;
+  };
+  const fromH = (h) => (h === null || h === undefined ? null : Math.round(Number(h)) / 100);
+  function parseDecH(raw, { allowZero = false, signed = false, fieldName = 'Menge' } = {}) {
+    if (raw === null || raw === undefined || typeof raw === 'boolean') throw new HttpError(400, fieldName + ' ungültig');
+    const s = String(raw).trim().replace(',', '.');
+    if (!s || !/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s)) throw new HttpError(400, fieldName + ' ungültig');
+    const neg = s[0] === '-';
+    const u = s.replace(/^[+-]/, '');
+    const [wRaw, fRaw = ''] = u.split('.');
+    const w = parseInt(wRaw || '0', 10);
+    const f3 = (fRaw + '000').slice(0, 3);
+    const f2 = parseInt(f3.slice(0, 2), 10);
+    const roundUp = parseInt(f3[2], 10) >= 5 ? 1 : 0;
+    let h = w * 100 + f2 + roundUp;
+    if (neg) h = -h;
+    if (!Number.isSafeInteger(h)) throw new HttpError(400, fieldName + ' ungültig');
+    if (!signed) {
+      if (allowZero) { if (h < 0) throw new HttpError(400, fieldName + ' darf nicht negativ sein'); }
+      else if (h <= 0) throw new HttpError(400, fieldName + ' muss größer als 0 sein');
+    }
+    return h;
+  }
+  function fmtQtyH(h, lang = 'de') {
+    const neg = h < 0, v = Math.abs(Math.round(h)), w = Math.floor(v / 100), f = v % 100, sep = lang === 'de' ? ',' : '.';
+    const s = f === 0 ? String(w) : (f % 10 === 0 ? `${w}${sep}${f / 10}` : `${w}${sep}${String(f).padStart(2, '0')}`);
+    return neg ? '-' + s : s;
+  }
+  function distributeH(totalH, count) {
+    if (count <= 0) return [];
+    const base = Math.floor(totalH / count), rem = totalH - base * count;
+    return Array.from({ length: count }, (_, i) => base + (i < rem ? 1 : 0));
+  }
+  function shouldNotifyLowStock(oldH, newH, minH, enabled) {
+    if (!enabled || minH === null || minH === undefined) return false;
+    return (oldH > minH && newH === minH) || (newH < minH && newH < oldH);
+  }
+  function invStatus(stockH, minH) {
+    if (stockH <= 0) return 'empty';
+    if (minH !== null && minH !== undefined && stockH <= minH) return 'low';
+    return 'ok';
+  }
+  function serializeInvItem(row, st) {
+    const kind = row.kind || 'food';
+    const stockH = Math.max(0, Number(row.stock_h) || 0);
+    const minH = row.min_stock_h === null || row.min_stock_h === undefined ? null : Math.max(0, Number(row.min_stock_h));
+    const defH = (Number(row.default_amount_h) || DEFAULT_AMT_H) > 0 ? Number(row.default_amount_h) : DEFAULT_AMT_H;
+    const active = (kind === 'food' && st.inventory_enabled_food) || (kind === 'snack' && st.inventory_enabled_snacks);
+    const belowMin = minH !== null && stockH <= minH;
+    const deficitH = belowMin ? Math.max(0, minH - stockH) : 0;
+    const itemName = row.manufacturer_name ? `${row.manufacturer_name} – ${row.name}` : row.name;
+    return {
+      id: row.id,
+      food_id: row.id,
+      manufacturer_id: row.manufacturer_id,
+      manufacturer_name: row.manufacturer_name,
+      name: row.name,
+      item_name: itemName,
+      kind,
+      current_stock: fromH(stockH),
+      min_stock: fromH(minH),
+      default_amount_per_pet: fromH(defH),
+      status: invStatus(stockH, minH),
+      is_below_min: belowMin,
+      deficit: fromH(deficitH),
+      active,
+      inventory_updated_at: row.inventory_updated_at || null,
+    };
+  }
+  const nowLocalSec = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  };
+  async function fetchInvFood(q, foodId) {
+    return q.get(
+      `SELECT f.id, f.manufacturer_id, f.name, COALESCE(m.name, '') AS manufacturer_name, COALESCE(m.kind, 'food') AS kind, ` +
+      `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, COALESCE(f.default_amount_h, 100) AS default_amount_h, f.inventory_updated_at ` +
+      `FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id WHERE f.id = ?`,
+      [foodId]
+    );
+  }
+  async function isInvCatEnabled(q, kind) {
+    if (!INV_KINDS.includes(kind)) return false;
+    const st = await R.inventorySettings(q);
+    return kind === 'food' ? st.inventory_enabled_food : st.inventory_enabled_snacks;
+  }
+  async function logInvMovement(t, m) {
+    await t.run(
+      'INSERT INTO inventory_movements (food_id, manufacturer_name, food_name, kind, movement_type, delta_requested_h, delta_actual_h, ' +
+      'stock_before_h, stock_after_h, feeding_batch_id, note, created_at, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      [m.food_id, m.manufacturer_name || '', m.food_name || '', m.kind || 'food', m.movement_type,
+       m.delta_requested_h | 0, m.delta_actual_h | 0, m.stock_before_h | 0, m.stock_after_h | 0,
+       m.feeding_batch_id || null, String(m.note || '').slice(0, 300), nowLocalSec(), LOCAL_USER.id, LOCAL_USER.username]
+    );
+  }
+  async function buildInvAlerts(db, events) {
+    if (!events || !events.length) return [];
+    const out = [];
+    const Rem = root.MMReminders;
+    const poolLen = (root.LOCAL_REMINDERS && root.LOCAL_REMINDERS.inventory && root.LOCAL_REMINDERS.inventory.de.length) || 8;
+    for (const ev of events) {
+      let lastIdx = null;
+      try {
+        const row = await db.get("SELECT value FROM settings WHERE key = 'inventory_last_quote_idx'");
+        if (row && row.value !== undefined) lastIdx = parseInt(row.value, 10);
+      } catch (_) {}
+      const choices = [];
+      for (let i = 0; i < poolLen; i++) if (poolLen <= 1 || i !== lastIdx) choices.push(i);
+      const qIdx = choices[Math.floor(Math.random() * choices.length)] || 0;
+      try { await db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_last_quote_idx', ?)", [String(qIdx)]); } catch (_) {}
+      const msg = Rem && Rem.inventoryMessage
+        ? Rem.inventoryMessage('de', ev.item_name, ev.new_stock_h, ev.min_stock_h, ev.food_id, qIdx)
+        : { title: 'Vorrat knapp! 🐾', body: `${ev.item_name}: noch ${fmtQtyH(ev.new_stock_h)} Stk. (Minimum: ${fmtQtyH(ev.min_stock_h)}).`, tag: `inventory-low-${ev.food_id}` };
+      const alert = {
+        triggered: true,
+        sent: 0,
+        errors: [],
+        quote_idx: qIdx,
+        food_id: ev.food_id,
+        kind: ev.kind,
+        item_name: ev.item_name,
+        current_stock: fromH(ev.new_stock_h),
+        min_stock: fromH(ev.min_stock_h),
+        title: msg.title,
+        body: msg.body,
+        tag: msg.tag,
+      };
+      out.push(alert);
+      if (typeof root.Notify !== 'undefined' && root.Notify && typeof root.Notify.sendInventoryAlert === 'function') {
+        root.Notify.sendInventoryAlert(alert).catch(() => {});
+      }
+    }
+    return out;
+  }
+  const formatFeedInv = (info, alerts) => ({
+    tracked: !!info.tracked,
+    portion_per_pet: fromH(info.portion_per_pet_h),
+    requested_qty: fromH(info.requested_h || 0),
+    actual_deducted: fromH(info.actual_deducted_h || 0),
+    old_stock: fromH(info.old_stock_h),
+    new_stock: fromH(info.new_stock_h),
+    capped: !!info.capped,
+    alert: alerts[0] || null,
+    alerts,
+  });
+
   /* ---------- Fütterungen und Spucken ---------- */
   const pad2 = (n) => String(n).padStart(2, '0');
   const nowLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
@@ -209,22 +430,36 @@
     const ratings = {};
     for (const [k, v] of Object.entries(cr)) { if (!isInt(v)) throw bad422(); ratings[k] = parseInt(v, 10); }
     const kind = optStr(j, 'kind');
+    let portion = null;
+    if (j.portion_per_pet !== undefined && j.portion_per_pet !== null) {
+      if (typeof j.portion_per_pet !== 'number' && typeof j.portion_per_pet !== 'string') throw bad422();
+      portion = j.portion_per_pet;
+    }
     return { ratings, mid: reqInt(j, 'manufacturer_id'), fid: reqInt(j, 'food_id'),
       notes: j.notes === undefined ? '' : optStr(j, 'notes'), ts: optStr(j, 'timestamp'),
-      kind: KINDS.includes(kind) ? kind : 'food' };
+      kind: KINDS.includes(kind) ? kind : 'food', portion_per_pet: portion };
   }
 
-  async function writeFeedings(t, batch, p, ratings, creator) {
+  async function writeFeedings(t, batch, p, ratings, creator, invInfo, rowDeductions) {
     const man = await t.get('SELECT name FROM manufacturers WHERE id = ?', [p.mid]);
     const food = await t.get('SELECT name FROM foods WHERE id = ?', [p.fid]);
     if (!man || !food) throw new HttpError(400, 'Hersteller oder Sorte ungültig');
     const top = await maxScore(t);
     if (Object.values(ratings).some((r) => r < 1 || r > top)) throw new HttpError(400, `Bewertung muss zwischen 1 und ${top} liegen`);
     const ts = p.ts || nowLocal(), ids = [];
-    for (const [cat, rating] of Object.entries(ratings)) {
+    const tracked = invInfo && invInfo.tracked ? 1 : 0;
+    const portionH = tracked ? invInfo.portion_per_pet_h : null;
+    const reqPerRowH = tracked && portionH != null ? portionH : 0;
+    const deds = rowDeductions || (invInfo && invInfo.row_deductions_h) || [];
+    const entries = Object.entries(ratings);
+    for (let i = 0; i < entries.length; i++) {
+      const [cat, rating] = entries[i];
+      const dedH = i < deds.length ? deds[i] : 0;
       const r = await t.run('INSERT INTO feedings (batch_id, cat_name, manufacturer_id, food_id, manufacturer_name, food_name, rating, ' +
-        'notes, timestamp, kind, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        [batch, cat, p.mid, p.fid, man.name, food.name, rating, p.notes, ts, p.kind, creator.id, creator.username]);
+        'notes, timestamp, kind, created_by, created_by_name, portion_per_pet_h, inventory_requested_h, inventory_deducted_h, inventory_tracked) ' +
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [batch, cat, p.mid, p.fid, man.name, food.name, rating, p.notes, ts, p.kind, creator.id, creator.username,
+         portionH, reqPerRowH, dedH, tracked]);
       ids.push(r.lastId);
     }
     return ids;
@@ -758,29 +993,150 @@
     /* ----- Fütterungen ----- */
     add('POST', /^\/api\/feedings$/, async ({ json }) => {
       const p = feedBody(json);
-      if (!Object.keys(p.ratings).length) throw new HttpError(400, 'Mindestens ein Tier auswählen');
+      const petCount = Object.keys(p.ratings).length;
+      if (!petCount) throw new HttpError(400, 'Mindestens ein Tier auswählen');
       const batch = crypto.randomUUID();
-      const ids = await db.tx((t) => writeFeedings(t, batch, p, p.ratings, LOCAL_USER));
-      return { status: 'ok', batch_id: batch, created: ids };
-    });
-
-    add('PUT', /^\/api\/feedings\/batch\/([^/]+)$/, async ({ json, match }) => {
-      const batch = decodeURIComponent(match[1]), p = feedBody(json);
-      if (!Object.keys(p.ratings).length) throw new HttpError(400, 'Mindestens ein Tier auswählen');
-      return db.tx(async (t) => {
+      let events = [], invInfo = null;
+      const ids = await db.tx(async (t) => {
         const man = await t.get('SELECT name FROM manufacturers WHERE id = ?', [p.mid]);
         const food = await t.get('SELECT name FROM foods WHERE id = ?', [p.fid]);
         if (!man || !food) throw new HttpError(400, 'Hersteller oder Sorte ungültig');
         const top = await maxScore(t);
         if (Object.values(p.ratings).some((r) => r < 1 || r > top)) throw new HttpError(400, `Bewertung muss zwischen 1 und ${top} liegen`);
-        const old = await t.all('SELECT id, cat_name, created_by, created_by_name FROM feedings WHERE batch_id = ? ORDER BY id', [batch]);
+
+        invInfo = { tracked: false, portion_per_pet_h: null, requested_h: 0, actual_deducted_h: 0, row_deductions_h: Array(petCount).fill(0), old_stock_h: null, new_stock_h: null, capped: false };
+        if (INV_KINDS.includes(p.kind) && await isInvCatEnabled(t, p.kind)) {
+          const fRow = await fetchInvFood(t, p.fid);
+          if (fRow) {
+            const portionH = p.portion_per_pet !== null ? parseDecH(p.portion_per_pet, { allowZero: false, fieldName: 'Menge pro Tier' }) : (Number(fRow.default_amount_h) || DEFAULT_AMT_H);
+            const requestedH = portionH * petCount;
+            const oldStockH = Math.max(0, Number(fRow.stock_h) || 0);
+            const newStockH = Math.max(0, oldStockH - requestedH);
+            const actualDedH = oldStockH - newStockH;
+            await t.run('UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?', [newStockH, nowLocalSec(), p.fid]);
+            await logInvMovement(t, {
+              food_id: p.fid, manufacturer_name: fRow.manufacturer_name, food_name: fRow.name, kind: fRow.kind,
+              movement_type: 'feeding', delta_requested_h: -requestedH, delta_actual_h: -actualDedH,
+              stock_before_h: oldStockH, stock_after_h: newStockH, feeding_batch_id: batch,
+              note: `${petCount} × ${fmtQtyH(portionH)} Stk.`,
+            });
+            if (shouldNotifyLowStock(oldStockH, newStockH, fRow.min_stock_h, true)) {
+              events.push({
+                food_id: p.fid, item_name: fRow.manufacturer_name ? `${fRow.manufacturer_name} – ${fRow.name}` : fRow.name,
+                kind: fRow.kind, old_stock_h: oldStockH, new_stock_h: newStockH, min_stock_h: Number(fRow.min_stock_h),
+              });
+            }
+            invInfo = {
+              tracked: true, portion_per_pet_h: portionH, requested_h: requestedH, actual_deducted_h: actualDedH,
+              row_deductions_h: distributeH(actualDedH, petCount), old_stock_h: oldStockH, new_stock_h: newStockH,
+              capped: actualDedH < requestedH,
+            };
+          }
+        }
+        return writeFeedings(t, batch, p, p.ratings, LOCAL_USER, invInfo);
+      });
+      const alerts = await buildInvAlerts(db, events);
+      const res = { status: 'ok', batch_id: batch, created: ids };
+      if (invInfo && invInfo.tracked) res.inventory = formatFeedInv(invInfo, alerts);
+      return res;
+    });
+
+    add('PUT', /^\/api\/feedings\/batch\/([^/]+)$/, async ({ json, match }) => {
+      const batch = decodeURIComponent(match[1]), p = feedBody(json);
+      const petCount = Object.keys(p.ratings).length;
+      if (!petCount) throw new HttpError(400, 'Mindestens ein Tier auswählen');
+      let events = [], invInfo = null;
+      await db.tx(async (t) => {
+        const man = await t.get('SELECT name FROM manufacturers WHERE id = ?', [p.mid]);
+        const food = await t.get('SELECT name FROM foods WHERE id = ?', [p.fid]);
+        if (!man || !food) throw new HttpError(400, 'Hersteller oder Sorte ungültig');
+        const top = await maxScore(t);
+        if (Object.values(p.ratings).some((r) => r < 1 || r > top)) throw new HttpError(400, `Bewertung muss zwischen 1 und ${top} liegen`);
+        const old = await t.all('SELECT id, cat_name, food_id, kind, portion_per_pet_h, inventory_deducted_h, inventory_tracked, created_by, created_by_name FROM feedings WHERE batch_id = ? ORDER BY id', [batch]);
         const existing = {};
         old.forEach((r) => { existing[r.cat_name] = r.id; });
         const ts = p.ts || nowLocal();
+
+        const oldTracked = old.some((r) => Number(r.inventory_tracked || 0) !== 0);
+        const oldActualH = old.reduce((a, r) => a + Math.max(0, Number(r.inventory_deducted_h || 0)), 0);
+        const oldFoodId = old.length ? old[0].food_id : null;
+        const oldPortionRow = old.find((r) => r.portion_per_pet_h !== null && r.portion_per_pet_h !== undefined);
+        const oldPortionH = oldPortionRow ? Number(oldPortionRow.portion_per_pet_h) : null;
+
+        const preTx = new Map();
+        for (const fid of new Set([oldFoodId, p.fid].filter((x) => x != null))) {
+          const r = await fetchInvFood(t, fid);
+          if (r) preTx.set(fid, { stock_h: Math.max(0, Number(r.stock_h) || 0) });
+        }
+
+        if (oldTracked && oldActualH > 0 && oldFoodId != null && preTx.has(oldFoodId)) {
+          const oldF = await fetchInvFood(t, oldFoodId);
+          if (oldF) {
+            const beforeH = Math.max(0, Number(oldF.stock_h) || 0), afterH = beforeH + oldActualH;
+            await t.run('UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?', [afterH, nowLocalSec(), oldFoodId]);
+            await logInvMovement(t, {
+              food_id: oldFoodId, manufacturer_name: oldF.manufacturer_name, food_name: oldF.name, kind: oldF.kind,
+              movement_type: 'feeding_revert', delta_requested_h: oldActualH, delta_actual_h: oldActualH,
+              stock_before_h: beforeH, stock_after_h: afterH, feeding_batch_id: batch, note: 'Bearbeitung (Rückbuchung)',
+            });
+          }
+        }
+
+        const catEnabled = INV_KINDS.includes(p.kind) && await isInvCatEnabled(t, p.kind);
+        const shouldTrackNew = catEnabled && (oldTracked || p.portion_per_pet !== null);
+        invInfo = { tracked: false, portion_per_pet_h: null, requested_h: 0, actual_deducted_h: 0, row_deductions_h: Array(petCount).fill(0), old_stock_h: null, new_stock_h: null, capped: false };
+
+        if (shouldTrackNew) {
+          const newF = await fetchInvFood(t, p.fid);
+          if (newF) {
+            let portionH;
+            if (p.portion_per_pet !== null) portionH = parseDecH(p.portion_per_pet, { allowZero: false, fieldName: 'Menge pro Tier' });
+            else if (oldPortionH && oldPortionH > 0 && oldFoodId === p.fid) portionH = oldPortionH;
+            else portionH = Number(newF.default_amount_h) || DEFAULT_AMT_H;
+            const requestedH = portionH * petCount;
+            const beforeH = Math.max(0, Number(newF.stock_h) || 0);
+            const afterH = Math.max(0, beforeH - requestedH);
+            const actualDedH = beforeH - afterH;
+            await t.run('UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?', [afterH, nowLocalSec(), p.fid]);
+            await logInvMovement(t, {
+              food_id: p.fid, manufacturer_name: newF.manufacturer_name, food_name: newF.name, kind: newF.kind,
+              movement_type: 'feeding', delta_requested_h: -requestedH, delta_actual_h: -actualDedH,
+              stock_before_h: beforeH, stock_after_h: afterH, feeding_batch_id: batch,
+              note: `Bearbeitung: ${petCount} × ${fmtQtyH(portionH)} Stk.`,
+            });
+            invInfo = {
+              tracked: true, portion_per_pet_h: portionH, requested_h: requestedH, actual_deducted_h: actualDedH,
+              row_deductions_h: distributeH(actualDedH, petCount), old_stock_h: beforeH, new_stock_h: afterH,
+              capped: actualDedH < requestedH,
+            };
+          }
+        }
+
+        for (const [fid, before] of preTx.entries()) {
+          const cur = await fetchInvFood(t, fid);
+          if (!cur) continue;
+          const postH = Math.max(0, Number(cur.stock_h) || 0);
+          if (postH < before.stock_h) {
+            const en = await isInvCatEnabled(t, cur.kind);
+            if (shouldNotifyLowStock(before.stock_h, postH, cur.min_stock_h, en)) {
+              events.push({
+                food_id: fid, item_name: cur.manufacturer_name ? `${cur.manufacturer_name} – ${cur.name}` : cur.name,
+                kind: cur.kind, old_stock_h: before.stock_h, new_stock_h: postH, min_stock_h: Number(cur.min_stock_h),
+              });
+            }
+          }
+        }
+
+        const tracked = invInfo.tracked ? 1 : 0;
+        const portionH = tracked ? invInfo.portion_per_pet_h : null;
+        const reqPerRowH = tracked && portionH != null ? portionH : 0;
+        let dedIdx = 0;
         for (const [cat, rating] of Object.entries(p.ratings)) {
           if (cat in existing) {
+            const dedH = invInfo.row_deductions_h[dedIdx++] || 0;
             await t.run('UPDATE feedings SET manufacturer_id = ?, food_id = ?, manufacturer_name = ?, food_name = ?, rating = ?, ' +
-              'notes = ?, timestamp = ?, kind = ? WHERE id = ?', [p.mid, p.fid, man.name, food.name, rating, p.notes, ts, p.kind, existing[cat]]);
+              'notes = ?, timestamp = ?, kind = ?, portion_per_pet_h = ?, inventory_requested_h = ?, inventory_deducted_h = ?, inventory_tracked = ? WHERE id = ?',
+              [p.mid, p.fid, man.name, food.name, rating, p.notes, ts, p.kind, portionH, reqPerRowH, dedH, tracked, existing[cat]]);
           }
         }
         for (const [cat, rid] of Object.entries(existing)) {
@@ -789,16 +1145,226 @@
         const added = {};
         for (const [cat, r] of Object.entries(p.ratings)) if (!(cat in existing)) added[cat] = r;
         if (Object.keys(added).length) {
+          const addedDeds = Object.keys(added).map(() => invInfo.row_deductions_h[dedIdx++] || 0);
           const creator = old.length ? { id: old[0].created_by, username: old[0].created_by_name } : LOCAL_USER;
-          await writeFeedings(t, batch, { ...p, ts }, added, creator);
+          await writeFeedings(t, batch, { ...p, ts }, added, creator, invInfo, addedDeds);
         }
-        return { status: 'ok' };
       });
+      const alerts = await buildInvAlerts(db, events);
+      const res = { status: 'ok' };
+      if (invInfo && invInfo.tracked) res.inventory = formatFeedInv(invInfo, alerts);
+      return res;
     });
 
     add('DELETE', /^\/api\/feedings\/batch\/([^/]+)$/, async ({ match }) => {
-      await db.run('DELETE FROM feedings WHERE batch_id = ?', [decodeURIComponent(match[1])]);
+      const batch = decodeURIComponent(match[1]);
+      await db.tx(async (t) => {
+        const old = await t.all('SELECT id, food_id, inventory_deducted_h, inventory_tracked FROM feedings WHERE batch_id = ? ORDER BY id', [batch]);
+        const oldTracked = old.some((r) => Number(r.inventory_tracked || 0) !== 0);
+        const oldActualH = old.reduce((a, r) => a + Math.max(0, Number(r.inventory_deducted_h || 0)), 0);
+        const oldFoodId = old.length ? old[0].food_id : null;
+        if (oldTracked && oldActualH > 0 && oldFoodId != null) {
+          const fRow = await fetchInvFood(t, oldFoodId);
+          if (fRow) {
+            const beforeH = Math.max(0, Number(fRow.stock_h) || 0), afterH = beforeH + oldActualH;
+            await t.run('UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?', [afterH, nowLocalSec(), oldFoodId]);
+            await logInvMovement(t, {
+              food_id: oldFoodId, manufacturer_name: fRow.manufacturer_name, food_name: fRow.name, kind: fRow.kind,
+              movement_type: 'feeding_revert', delta_requested_h: oldActualH, delta_actual_h: oldActualH,
+              stock_before_h: beforeH, stock_after_h: afterH, feeding_batch_id: batch, note: 'Fütterung gelöscht',
+            });
+          }
+        }
+        await t.run('DELETE FROM feedings WHERE batch_id = ?', [batch]);
+      });
       return { status: 'deleted' };
+    });
+
+    /* ----- Bestandsverwaltung (Inventar, Einkaufsliste, Einkauf verbuchen) ----- */
+    add('GET', /^\/api\/settings$/, async () => {
+      const rows = await db.all('SELECT key, value FROM settings');
+      const out = {};
+      rows.forEach((r) => { out[r.key] = r.value; });
+      return out;
+    });
+
+    add('PUT', /^\/api\/settings$/, async ({ json }) => {
+      const j = body(json);
+      const allowed = ['language', 'rating_3', 'rating_2', 'rating_1', 'setup_completed', 'inventory_enabled_food', 'inventory_enabled_snacks'];
+      await db.tx(async (t) => {
+        for (const k of allowed) {
+          if (j[k] !== undefined && j[k] !== null) {
+            const val = (k === 'inventory_enabled_food' || k === 'inventory_enabled_snacks')
+              ? (parseBoolSetting(j[k]) ? '1' : '0')
+              : String(j[k]).trim();
+            await t.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [k, val]);
+          }
+        }
+      });
+      const rows = await db.all('SELECT key, value FROM settings');
+      const out = {};
+      rows.forEach((r) => { out[r.key] = r.value; });
+      return out;
+    });
+
+    add('GET', /^\/api\/inventory\/settings$/, () => R.inventorySettings(db));
+
+    add('PUT', /^\/api\/inventory\/settings$/, async ({ json }) => {
+      const j = body(json);
+      await db.tx(async (t) => {
+        if ('inventory_enabled_food' in j && j.inventory_enabled_food !== null) {
+          await t.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_enabled_food', ?)", [parseBoolSetting(j.inventory_enabled_food) ? '1' : '0']);
+        }
+        if ('inventory_enabled_snacks' in j && j.inventory_enabled_snacks !== null) {
+          await t.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_enabled_snacks', ?)", [parseBoolSetting(j.inventory_enabled_snacks) ? '1' : '0']);
+        }
+      });
+      return R.inventorySettings(db);
+    });
+
+    add('GET', /^\/api\/inventory$/, async ({ query }) => {
+      const { settings, items } = await R.inventoryList(db, {
+        kind: query.kind || null, status: query.status || null, includeInactive: query.include_inactive === 'true',
+      });
+      const { items: sl } = await R.shoppingList(db);
+      const emptyCount = sl.filter((x) => x.current_stock <= 0).length;
+      return {
+        settings,
+        items,
+        summary: { total: items.length, shopping_count: sl.length, empty_count: emptyCount, low_count: sl.length - emptyCount },
+      };
+    });
+
+    add('GET', /^\/api\/inventory\/shopping-list$/, async () => (await R.shoppingList(db)).items);
+
+    add('GET', /^\/api\/inventory\/alerts\/summary$/, async () => {
+      const { settings, items: sl } = await R.shoppingList(db);
+      const emptyCount = sl.filter((x) => x.current_stock <= 0).length;
+      return { active: sl.length > 0, total_count: sl.length, empty_count: emptyCount, low_count: sl.length - emptyCount, items: sl, settings };
+    });
+
+    add('PATCH', /^\/api\/inventory\/(\d+)$/, async ({ json, match }) => {
+      const fid = +match[1], j = body(json);
+      if ('target_stock' in j && 'delta' in j && j.target_stock !== null && j.delta !== null) {
+        throw new HttpError(400, 'Bitte entweder Zielbestand oder Korrektur-Delta angeben, nicht beides');
+      }
+      let events = [], capped = false, item = null;
+      await db.tx(async (t) => {
+        const food = await fetchInvFood(t, fid);
+        if (!food) throw new HttpError(404, 'Artikel nicht gefunden');
+        if (!INV_KINDS.includes(food.kind)) throw new HttpError(400, 'Bestandsverwaltung gilt nur für Futter und Snacks');
+        const upd = {};
+        let newMinH = food.min_stock_h === undefined ? null : food.min_stock_h;
+        if ('min_stock' in j) {
+          newMinH = j.min_stock === null ? null : parseDecH(j.min_stock, { allowZero: true, fieldName: 'Mindestbestand' });
+          upd.min_stock_h = newMinH;
+        }
+        if ('default_amount_per_pet' in j) {
+          if (j.default_amount_per_pet === null) throw new HttpError(400, 'Standardmenge muss größer als 0 sein');
+          upd.default_amount_h = parseDecH(j.default_amount_per_pet, { allowZero: false, fieldName: 'Standardmenge' });
+        }
+        const oldStockH = Math.max(0, Number(food.stock_h) || 0);
+        let newStockH = oldStockH, adjusted = false, deltaReqH = 0;
+        if ('target_stock' in j && j.target_stock !== null) {
+          newStockH = parseDecH(j.target_stock, { allowZero: true, fieldName: 'Zielbestand' });
+          deltaReqH = newStockH - oldStockH;
+          adjusted = true;
+        } else if ('delta' in j && j.delta !== null) {
+          deltaReqH = parseDecH(j.delta, { signed: true, fieldName: 'Korrektur' });
+          const rawAfter = oldStockH + deltaReqH;
+          newStockH = Math.max(0, rawAfter);
+          capped = rawAfter < 0;
+          adjusted = true;
+        }
+        if (adjusted) {
+          upd.stock_h = newStockH;
+          upd.inventory_updated_at = nowLocalSec();
+        } else if (Object.keys(upd).length) {
+          upd.inventory_updated_at = nowLocalSec();
+        }
+        const cols = Object.keys(upd);
+        if (cols.length) {
+          await t.run(`UPDATE foods SET ${cols.map((c) => c + ' = ?').join(', ')} WHERE id = ?`, [...Object.values(upd), fid]);
+        }
+        if (adjusted) {
+          await logInvMovement(t, {
+            food_id: fid, manufacturer_name: food.manufacturer_name, food_name: food.name, kind: food.kind,
+            movement_type: 'manual_adjustment', delta_requested_h: deltaReqH, delta_actual_h: newStockH - oldStockH,
+            stock_before_h: oldStockH, stock_after_h: newStockH, note: String(j.note || '').trim() || 'Manuelle Korrektur',
+          });
+          if (newStockH < oldStockH) {
+            const en = await isInvCatEnabled(t, food.kind);
+            if (shouldNotifyLowStock(oldStockH, newStockH, newMinH, en)) {
+              events.push({
+                food_id: fid, item_name: food.manufacturer_name ? `${food.manufacturer_name} – ${food.name}` : food.name,
+                kind: food.kind, old_stock_h: oldStockH, new_stock_h: newStockH, min_stock_h: Number(newMinH),
+              });
+            }
+          }
+        }
+        const st = await R.inventorySettings(t);
+        item = serializeInvItem(await fetchInvFood(t, fid), st);
+      });
+      const alerts = await buildInvAlerts(db, events);
+      return { status: 'ok', item, capped, alert: alerts[0] || null };
+    });
+
+    add('POST', /^\/api\/inventory\/purchases$/, async ({ json }) => {
+      const j = body(json);
+      if (!Array.isArray(j.items) || !j.items.length) throw new HttpError(400, 'Mindestens einen Artikel für den Einkauf angeben');
+      const merged = new Map(), order = [];
+      for (const line of j.items) {
+        const l = body(line);
+        const rawId = l.food_id !== undefined && l.food_id !== null ? l.food_id : l.item_id;
+        if (!isInt(rawId) || parseInt(rawId, 10) <= 0) throw new HttpError(400, 'Ungültige Artikel-ID');
+        const fid = parseInt(rawId, 10);
+        const qtyH = parseDecH(l.quantity, { allowZero: false, fieldName: 'Einkaufsmenge' });
+        if (!merged.has(fid)) { merged.set(fid, 0); order.push(fid); }
+        merged.set(fid, merged.get(fid) + qtyH);
+      }
+      const note = String(j.note || '').trim() || 'Einkauf';
+      return db.tx(async (t) => {
+        const st = await R.inventorySettings(t), foods = new Map(), now = nowLocalSec();
+        for (const fid of order) {
+          const row = await fetchInvFood(t, fid);
+          if (!row) throw new HttpError(404, `Artikel ${fid} nicht gefunden`);
+          if (!INV_KINDS.includes(row.kind)) throw new HttpError(400, 'Einkauf ist nur für Futter und Snacks möglich');
+          if (!(await isInvCatEnabled(t, row.kind))) {
+            throw new HttpError(400, `Bestandsverwaltung für ${row.kind === 'food' ? 'Futter' : 'Snacks'} ist deaktiviert`);
+          }
+          foods.set(fid, row);
+        }
+        const updated = [];
+        for (const fid of order) {
+          const row = foods.get(fid), qtyH = merged.get(fid);
+          const beforeH = Math.max(0, Number(row.stock_h) || 0), afterH = beforeH + qtyH;
+          await t.run('UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?', [afterH, now, fid]);
+          await logInvMovement(t, {
+            food_id: fid, manufacturer_name: row.manufacturer_name, food_name: row.name, kind: row.kind,
+            movement_type: 'purchase', delta_requested_h: qtyH, delta_actual_h: qtyH,
+            stock_before_h: beforeH, stock_after_h: afterH, note,
+          });
+          updated.push(serializeInvItem(await fetchInvFood(t, fid), st));
+        }
+        return { status: 'ok', count: updated.length, updated };
+      });
+    });
+
+    add('GET', /^\/api\/inventory\/(\d+)\/movements$/, async ({ query, match }) => {
+      const fid = +match[1], lim = Math.max(1, Math.min(num(query.limit, 50), 500));
+      const rows = await db.all(
+        'SELECT id, food_id, manufacturer_name, food_name, kind, movement_type, delta_requested_h, delta_actual_h, ' +
+        'stock_before_h, stock_after_h, feeding_batch_id, note, created_at, created_by_name ' +
+        'FROM inventory_movements WHERE food_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+        [fid, lim]
+      );
+      return rows.map((r) => ({
+        id: r.id, food_id: r.food_id, manufacturer_name: r.manufacturer_name, food_name: r.food_name,
+        kind: r.kind, movement_type: r.movement_type, delta_requested: fromH(r.delta_requested_h),
+        delta_actual: fromH(r.delta_actual_h), stock_before: fromH(r.stock_before_h),
+        stock_after: fromH(r.stock_after_h), feeding_batch_id: r.feeding_batch_id, note: r.note || '',
+        created_at: r.created_at, created_by_name: r.created_by_name || '',
+      }));
     });
 
     /* ----- Spucken ----- */
