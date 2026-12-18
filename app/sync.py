@@ -68,7 +68,7 @@ REGISTRY: List[Spec] = [
     Spec("cats", ["name", "species", "sort", "birthday", "breed", "gender_fixed", "color", "chip_number", "chip_date",
                   "chip_location", "markings", "allergies", "conditions", "permanent_meds", "attending_doctor",
                   "lifestyle", "photo", "vet_clinic_id"], refs={"vet_clinic_id": "vet_clinics"}),
-    Spec("manufacturers", ["name", "kind"],
+    Spec("manufacturers", ["name", "kind", "default_amount_h"],
          uid_expr="CASE WHEN {n}name = 'Standard' AND {n}kind = 'drink' THEN 'man:drink:Standard' "
                   "WHEN {n}kind = 'food' AND {n}name IN ('MAC''s', 'Mjamjam', 'Catz Finefood', 'Animonda Carny') "
                   "THEN 'man:seed:' || {n}name END"),
@@ -86,7 +86,7 @@ REGISTRY: List[Spec] = [
     Spec("vaccine_types", ["name", "builtin", "hidden", "sort"],
          uid_expr="CASE WHEN {n}builtin = 1 THEN 'vac:' || {n}name END"),
     Spec("settings", ["key", "value"], uid_expr="'set:' || {n}key",
-         where="{n}key IN ('default_drink', 'inventory_enabled_food', 'inventory_enabled_snacks')"),
+         where="{n}key IN ('default_drink', 'inventory_enabled_food', 'inventory_enabled_snacks', 'inventory_default_amount_h')"),
     Spec("feedings", ["batch_id", "cat_name", "manufacturer_id", "food_id", "manufacturer_name", "food_name", "rating",
                       "notes", "timestamp", "kind", "created_by_name", "portion_per_pet_h",
                       "inventory_requested_h", "inventory_deducted_h", "inventory_tracked"],
