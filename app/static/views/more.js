@@ -8,7 +8,7 @@ const FG=[
 const FKEYS=FG.flatMap(g=>g[2].map(x=>x[0]));
 const moreItems=()=>[
   ['catalog','Katalog','Hersteller, Sorten, Präparate, Kategorien, Bewertung','book',feedOn()||ft('vomit')],
-  ['inventory','Inventar','Bestand, Einkaufsliste & Einstellungen','box',true],
+  ['inventory','Inventar','Bestand, Einkaufsliste & Standardmengen','box',true],
   ['vets','Tierarztpraxen','Adressbuch für Berichte und Tier-Akte','steth',ft('medical')||ft('report')],
   ['push','Erinnerungen','Push-Benachrichtigungen','bell',ft('push')],
   ['features','Funktionen','Funktionen ein- und ausschalten','toggle',true],

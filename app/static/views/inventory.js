@@ -3,13 +3,21 @@ const invStatusInfo=it=>it.status=='empty'?['Leer','bad']:it.status=='low'?['Min
 const invMovLabel=t=>({purchase:'Einkauf',feeding:'Fütterung',feeding_revert:'Rückbuchung',manual_adjustment:'Korrektur'}[t]||t);
 const invSrcLabel=src=>src=='food'?'Eigene':src=='manufacturer'?'Hersteller':'Global';
 
+function invGlobalDefBlock(kind,title){
+  const savedH=Math.round(invGlobalDef(kind)*100);
+  const val=(S.invGDef&&S.invGDef[kind]!=null)?S.invGDef[kind]:fmtDec(invGlobalDef(kind));
+  return`<div class="sect" style="margin-bottom:12px">
+    <div class="lbl">${esc(title)}</div>
+    <div class="chips">${INV_QUICK.map(v=>chip('invgdefq',String(v),savedH===Math.round(v*100),fmtDec(v)+' Stk.',`data-k="${kind}"`)).join('')}</div>
+    <div class="inl"><input type="text" inputmode="decimal" data-b="invGDef.${kind}" value="${esc(val)}" placeholder="z. B. 0,5 oder 1"><span class="unit">Stk.</span><button type="button" class="btn sm primary" data-a="invgdefsave" data-k="${kind}">Speichern</button></div>
+  </div>`;
+}
+
 function invGlobalDefaultCard(){
-  const curH=parseDecH(S.invGDef);
-  const savedH=Math.round(invGlobalDef()*100);
-  return card('Übergeordnete Standardmenge je Fütterung',
-    `<p class="muted" style="margin-top:0">Gilt für alle Hersteller und Sorten, bei denen keine eigene Standardmenge hinterlegt ist.</p>`+
-    `<div class="chips">${INV_QUICK.map(v=>chip('invgdefq',String(v),savedH===Math.round(v*100),fmtDec(v)+' Stk.')).join('')}</div>`+
-    `<div class="inl"><input type="text" inputmode="decimal" data-b="invGDef" value="${esc(S.invGDef)}" placeholder="z. B. 0,5 oder 1"><span class="unit">Stk.</span><button type="button" class="btn sm primary" data-a="invgdefsave">Speichern</button></div>`);
+  let inner=`<p class="muted" style="margin-top:0">Gilt für alle Hersteller und Sorten der jeweiligen Kategorie ohne eigene Standardmenge.</p>`;
+  if(invOn('food'))inner+=invGlobalDefBlock('food','Standardmenge Futter (pro Tier & Fütterung)');
+  if(invOn('snack'))inner+=invGlobalDefBlock('snack','Standardmenge Snacks (pro Tier & Fütterung)');
+  return card('Übergeordnete Standardmenge je Fütterung',inner);
 }
 
 function invSettingsCard(){
@@ -24,19 +32,16 @@ function vInventory(){
   const sl=INV.shopping_list||[],any=invAny();
   if(!any){
     return card('Bestandsverwaltung ist deaktiviert',
-      `<p class="muted">Aktiviere mindestens eine Kategorie (Futter oder Snacks), um Bestände zu verwalten, Einkäufe zu verbuchen und Erinnerungen bei niedrigem Vorrat zu erhalten.</p>`+
-      swc('data-e="invtog" data-k="inventory_enabled_food"','Bestandsverwaltung für Futter',false,'Bestand & Abbuchung für Futter aktivieren')+
-      swc('data-e="invtog" data-k="inventory_enabled_snacks"','Bestandsverwaltung für Snacks',false,'Bestand & Abbuchung für Snacks aktivieren'));
+      `<p class="muted">Aktiviere die Bestandsverwaltung für Futter und/oder Snacks unter <b>Mehr → Funktionen</b>, um Bestände zu verwalten, Einkäufe zu verbuchen und Erinnerungen bei niedrigem Vorrat zu erhalten.</p>`+
+      `<button type="button" class="btn primary block" data-a="mopen" data-v="features">${ico('toggle',18)} Zu Mehr → Funktionen</button>`);
   }
   const tabs=[
     ['stock','Bestand','box'],
-    ['shopping','Einkaufsliste'+(sl.length?' ('+sl.length+')':''),'cart'],
-    ['settings','Einstellungen','toggle']
+    ['shopping','Einkaufsliste'+(sl.length?' ('+sl.length+')':''),'cart']
   ];
   if(!tabs.some(x=>x[0]==S.invTab))S.invTab='stock';
   let o=`<div class="row nowrap" style="margin-bottom:12px"><button class="btn primary grow" data-a="m_purchase">${ico('cart',18)} Einkauf verbuchen</button></div>`;
   o+=seg(tabs,S.invTab,'invtab');
-  if(S.invTab=='settings')return o+invSettingsCard()+invGlobalDefaultCard();
   if(S.invTab=='shopping')return o+vShoppingList();
   return o+invGlobalDefaultCard()+vStockList();
 }
@@ -65,7 +70,7 @@ function groupByManufacturer(items){
 function vManDefaultEditor(g){
   const ed=S.invManEdit;
   const curH=parseDecH(ed.def);
-  const globStr=fmtDec(invGlobalDef());
+  const globStr=fmtDec(invGlobalDef(g.kind));
   return`<div class="inv-man-ed">
     <div class="lbl">Standardmenge für ${esc(g.name)} (leer = Global: ${esc(globStr)} Stk.)</div>
     <div class="chips">${INV_QUICK.map(v=>chip('invmdefq',String(v),curH===Math.round(v*100),fmtDec(v))).join('')}${chip('invmdefclr','',String(ed.def||'').trim()==='','Global ('+globStr+')')}</div>
@@ -146,7 +151,7 @@ function vInvEditor(it){
   const defH=parseDecH(ed.def);
   const inheritLabel=it.manufacturer_default_amount!=null
     ? `Hersteller (${fmtDec(it.manufacturer_default_amount)} Stk.)`
-    : `Global (${fmtDec(invGlobalDef())} Stk.)`;
+    : `Global (${fmtDec(invGlobalDef(it.kind))} Stk.)`;
   const mode=ed.mode||'target';
   const corrH=parseDecH(ed.corr);
   let preview='';
@@ -236,15 +241,17 @@ A.invcoll=d=>{S.invCo[d.id]=!S.invCo[d.id]};
 A.invopen=d=>{S.tab='more';S.more='inventory';if(d&&d.sub)S.invTab=d.sub;window.scrollTo(0,0)};
 A.invhomeexp=()=>{S.invHomeExp=!S.invHomeExp};
 A.invgdefq=T(async d=>{
-  const v=Number(d.v);
-  await API('PUT','/api/inventory/settings',{default_amount_per_pet:v});
-  return()=>toast('Globale Standardmenge gespeichert');
+  const v=Number(d.v),k=d.k=='snack'?'default_amount_snacks':'default_amount_food';
+  await API('PUT','/api/inventory/settings',{[k]:v});
+  return()=>toast(d.k=='snack'?'Globale Standardmenge (Snacks) gespeichert':'Globale Standardmenge (Futter) gespeichert');
 });
-A.invgdefsave=T(async()=>{
-  const h=parseDecH(S.invGDef);
+A.invgdefsave=T(async d=>{
+  const kind=d.k=='snack'?'snack':'food',raw=S.invGDef?S.invGDef[kind]:'';
+  const h=parseDecH(raw);
   if(h==null||h<=0){toast('Standardmenge muss größer als 0 sein');return}
-  await API('PUT','/api/inventory/settings',{default_amount_per_pet:h/100});
-  return()=>toast('Globale Standardmenge gespeichert');
+  const k=kind=='snack'?'default_amount_snacks':'default_amount_food';
+  await API('PUT','/api/inventory/settings',{[k]:h/100});
+  return()=>toast(kind=='snack'?'Globale Standardmenge (Snacks) gespeichert':'Globale Standardmenge (Futter) gespeichert');
 });
 A.invmedit=d=>{
   const id=ID(d.id);

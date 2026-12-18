@@ -860,7 +860,20 @@ window.I18N = {
     'Global': 'Global',
     'Reine Erinnerungsliste: Zeigt automatisch alle überwachten Artikel mit Bestand ≤ Mindestbestand, gruppiert nach Hersteller. Einkäufe werden separat über „Einkauf verbuchen“ eingebucht.': 'Reminder list only: automatically shows monitored items with stock ≤ minimum stock, grouped by manufacturer. Purchases are booked separately via “Book purchase”.',
     'Bitte je Tier eine gültige Zahl größer als 0 eingeben (oder leer lassen für Standard).': 'Please enter a valid number greater than 0 per pet (or leave empty for default).',
-    'Menge je Tier muss größer als 0 sein (oder leer für Standard)': 'Amount per pet must be greater than 0 (or empty for default)'
+    'Menge je Tier muss größer als 0 sein (oder leer für Standard)': 'Amount per pet must be greater than 0 (or empty for default)',
+    'Bestand, Einkaufsliste & Standardmengen': 'Stock, shopping list & default amounts',
+    'Zu Mehr → Funktionen': 'Go to More → Features',
+    'Gilt für alle Hersteller und Sorten der jeweiligen Kategorie ohne eigene Standardmenge.': 'Applies to all manufacturers and varieties of the respective category without their own default amount.',
+    'Standardmenge Futter (pro Tier & Fütterung)': 'Default amount food (per pet & feeding)',
+    'Standardmenge Snacks (pro Tier & Fütterung)': 'Default amount snacks (per pet & feeding)',
+    'Globale Standardmenge (Futter) gespeichert': 'Global default amount (food) saved',
+    'Globale Standardmenge (Snacks) gespeichert': 'Global default amount (snacks) saved',
+    'Auswahl': 'Selection',
+    'Noch nicht gefüttert': 'Not fed yet',
+    'Noch keine Sorten': 'No varieties yet',
+    'Lege im Katalog zuerst Hersteller und Sorten an.': 'Add manufacturers and varieties in the catalog first.',
+    'Spucken (12 h)': 'Vomiting (12 h)',
+    'Akzeptanz:': 'Acceptance:'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */
