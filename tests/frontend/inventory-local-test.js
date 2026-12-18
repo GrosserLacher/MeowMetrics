@@ -104,11 +104,13 @@ const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } else
   const sl = await api.request('GET', '/api/inventory/shopping-list', {});
   ok(afterBuy.current_stock === 6 && scheduled.length === 0 && !sl.some((x) => x.food_id === f1.id), 'Einkauf (0,7 + 5,3 = 6,0) entfernt Artikel von Einkaufsliste ohne Alarm');
 
-  // 3-Stufen-Vererbung: Global (0,5) -> Hersteller (0,75) -> Sorte (null erbt 0,75; 0,25 überschreibt)
-  await api.request('PUT', '/api/inventory/settings', { json: { default_amount_per_pet: 0.5 } });
+  // 3-Stufen-Vererbung inkl. getrennter globaler Standards (Futter 0,5 vs. Snacks 0,25)
+  await api.request('PUT', '/api/inventory/settings', { json: { inventory_enabled_snacks: true, default_amount_food: 0.5, default_amount_snacks: 0.25 } });
   await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { default_amount_per_pet: null } });
   let cur = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
-  ok(cur.default_amount_per_pet === 0.5 && cur.default_amount_source === 'global', 'Sorte ohne Hersteller-/Sortenwert erbt Global (0,5)');
+  let curSn = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === sn1.id);
+  ok(cur.default_amount_per_pet === 0.5 && cur.default_amount_source === 'global', 'Futter-Sorte ohne Hersteller-/Sortenwert erbt Global Futter (0,5)');
+  ok(curSn.default_amount_per_pet === 0.25 && curSn.default_amount_source === 'global', 'Snack-Sorte ohne Hersteller-/Sortenwert erbt Global Snacks (0,25)');
   await api.request('PATCH', `/api/inventory/manufacturers/${man.id}`, { json: { default_amount_per_pet: 0.75 } });
   cur = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
   ok(cur.default_amount_per_pet === 0.75 && cur.default_amount_source === 'manufacturer', 'Sorte ohne eigenen Wert erbt Hersteller (0,75)');

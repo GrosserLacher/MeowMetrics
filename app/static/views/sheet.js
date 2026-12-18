@@ -64,7 +64,7 @@ SH.menu=()=>['Was möchtest du tun?',`<div class="tiles">${menuTiles().map(t=>`<
 const feedShowQty=s=>invOn(s.kind)&&s.food&&s.food!='new'&&(!s.edit||s.oldTracked||s.trackNow);
 function feedEffectiveDefH(s){
   const it=invItem(s.food);
-  return Math.round((Number(it?it.default_amount_per_pet:invGlobalDef())||1)*100);
+  return Math.round((Number(it?it.default_amount_per_pet:invGlobalDef(s.kind))||1)*100);
 }
 function feedCatPortionsCheck(s){
   const names=Object.keys(s.sel||{}),defH=feedEffectiveDefH(s),cp=s.catPortions||{};

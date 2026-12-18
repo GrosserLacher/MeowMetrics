@@ -41,10 +41,108 @@ function rank(){const cs=S.an.cat=='all'?CATS.map(c=>c.name):[S.an.cat],m={};
 function rotation(){const st={},hit={};B.filter(b=>b.kind=='food').forEach(b=>{const e=st[b.man+' – '+b.food]=st[b.man+' – '+b.food]||{n:0,s:0,last:0};Object.values(b.cats).forEach(r=>{e.n++;e.s+=r});e.last=Math.max(e.last,b.ts)});
   V.filter(rel).forEach(v=>lk(v).forEach(b=>{hit[b.man+' – '+b.food]=1}));
   return Object.entries(st).map(([k,e])=>({k,avg:e.s/e.n,days:Math.floor((Date.now()-e.last)/864e5)})).filter(x=>x.avg>=NR()*2/3&&!hit[x.k]).sort((a,b)=>b.days-a.days||b.avg-a.avg).slice(0,3)}
+function statsFoodCatalog(kind){
+  const alpha=(a,b)=>String(a||'').localeCompare(String(b||''),LOCALE(),{sensitivity:'base'});
+  const map=new Map();
+  const ensure=(mName,fName)=>{
+    if(!mName)return;
+    let m=map.get(mName);
+    if(!m){m={name:mName,foods:new Map(),fedTotal:0};map.set(mName,m)}
+    if(fName&&!m.foods.has(fName))m.foods.set(fName,{name:fName,count:0});
+  };
+  (CAT[kind]||[]).forEach(m=>{
+    ensure(m.name);
+    (m.foods||[]).forEach(f=>ensure(m.name,f.name));
+  });
+  B.filter(b=>b.kind==kind).forEach(b=>{
+    ensure(b.man,b.food);
+    const m=map.get(b.man);
+    if(m&&b.food&&m.foods.has(b.food)){m.foods.get(b.food).count++;m.fedTotal++}
+  });
+  return[...map.values()]
+    .map(m=>({name:m.name,fedTotal:m.fedTotal,foods:[...m.foods.values()].sort((a,b)=>alpha(a.name,b.name))}))
+    .filter(m=>m.foods.length)
+    .sort((a,b)=>alpha(a.name,b.name));
+}
+function vStatsFood(){
+  const kind=S.an.kind,ms=statsFoodCatalog(kind);
+  const lblMan='Hersteller',lblFood=kind=='snack'?'Snack':kind=='drink'?'Getränk':'Sorte';
+  if(!ms.length)return card('',empty('bowl','Noch keine Sorten','Lege im Katalog zuerst Hersteller und Sorten an.',''));
+  let m=ms.find(x=>x.name==S.an.man);
+  if(!m){m=ms.find(x=>x.fedTotal>0)||ms[0];S.an.man=m.name}
+  let f=m.foods.find(x=>x.name==S.an.food);
+  if(!f){f=m.foods.find(x=>x.count>0)||m.foods[0];S.an.food=f.name}
+
+  let o=card('Auswahl',
+    field(lblMan,`<select data-b="an.man" data-ch="anman">${ms.map(x=>`<option value="${esc(x.name)}" ${x.name==m.name?'selected':''}>${esc(x.name)}${x.fedTotal?` (${x.fedTotal}×)`:''}</option>`).join('')}</select>`)+
+    field(lblFood,`<select data-b="an.food" data-ch="anfood">${m.foods.map(x=>`<option value="${esc(x.name)}" ${x.name==f.name?'selected':''}>${esc(x.name)}${x.count?` (${x.count}×)`:''}</option>`).join('')}</select>`));
+
+  const batches=B.filter(b=>b.kind==kind&&b.man==m.name&&b.food==f.name);
+  const histNames=new Set();
+  batches.forEach(b=>Object.keys(b.cats).forEach(n=>histNames.add(n)));
+  const petNames=[...new Set([...CATS.map(c=>c.name),...(HD?[]:[...histNames])])];
+
+  const vomitHitsByCat={};
+  let totalVomitHits=0;
+  if(ft('vomit')){
+    V.filter(rel).forEach(v=>{
+      const matched=lk(v).some(b=>b.kind==kind&&b.man==m.name&&b.food==f.name);
+      if(!matched)return;
+      totalVomitHits++;
+      if(v.cat=='Unbekannt'){
+        petNames.forEach(n=>{if(batches.some(b=>n in b.cats&&b.ts<=v.ts&&v.ts-b.ts<=12*H))vomitHitsByCat[n]=(vomitHitsByCat[n]||0)+1});
+      }else{
+        vomitHitsByCat[v.cat]=(vomitHitsByCat[v.cat]||0)+1;
+      }
+    });
+  }
+
+  const allRatings=[];
+  const perPet=petNames.map(name=>{
+    const vals=[];
+    batches.forEach(b=>{if(name in b.cats){vals.push(b.cats[name]);allRatings.push(b.cats[name])}});
+    const avg=vals.length?avgOf(vals):null;
+    return{name,cat:catByName(name),n:vals.length,avg,vomit:vomitHitsByCat[name]||0};
+  }).sort((a,b)=>{
+    if(a.n&&!b.n)return -1;
+    if(!a.n&&b.n)return 1;
+    if(a.n&&b.n&&b.avg!=a.avg)return b.avg-a.avg;
+    return a.name.localeCompare(b.name,LOCALE(),{sensitivity:'base'});
+  });
+
+  const overallAvg=allRatings.length?avgOf(allRatings):null;
+  const triedCount=perPet.filter(x=>x.n>0).length;
+  o+=`<div class="kpis">
+    <div class="card"><b>${overallAvg!=null?overallAvg.toFixed(1):'–'}</b><span class="muted">Ø von ${NR()}</span></div>
+    <div class="card"><b>${batches.length}</b><span class="muted">Fütterungen</span></div>
+    <div class="card"><b>${triedCount}/${perPet.length}</b><span class="muted">Tiere</span></div>
+    ${ft('vomit')?`<div class="card"><b>${totalVomitHits}</b><span class="muted">Spucken (12 h)</span></div>`:''}
+  </div>`;
+
+  const body=perPet.length?perPet.map(x=>{
+    if(!x.n){
+      return`<div class="rk"><div class="row between nowrap"><span class="row nowrap">${av(x.cat||{name:x.name})}<b>${esc(x.name)}</b></span>${pill('Noch nicht gefüttert','neutral')}</div></div>`;
+    }
+    const c=x.avg>=NR()*.83?'good':x.avg>=NR()*.6?'ok':'bad';
+    const rInfo=rl(Math.round(x.avg));
+    return`<div class="rk">
+      <div class="row between nowrap"><span class="row nowrap">${av(x.cat||{name:x.name})}<b>${esc(x.name)}</b></span>${pill((rInfo.emoji?rInfo.emoji+' ':'')+'Ø '+x.avg.toFixed(1)+' · '+esc(rInfo.label),c)}</div>
+      <div class="bar"><i style="width:${(x.avg/NR()*100).toFixed(1)}%;background:var(--${c})"></i></div>
+      <span class="muted">${x.n}× gefüttert${ft('vomit')&&x.vomit?` · <span class="neg">${x.vomit}× Spucken binnen 12 h</span>`:''}</span>
+    </div>`;
+  }).join(''):'<p class="muted">Noch keine Tiere angelegt.</p>';
+
+  o+=card(`Akzeptanz: ${esc(m.name)} – ${esc(f.name)}`,body);
+  return o;
+}
 function vStats(){
   const ks=['food','snack','drink'].filter(ft);if(ks.length&&!ks.includes(S.an.kind))S.an.kind=ks[0];
-  const Q=rank(),n=Q.reduce((a,x)=>a+x.n,0),avg=n?Q.reduce((a,x)=>a+x.s,0)/n:0,KN={food:'Futter',snack:'Snacks',drink:'Getränke'};
-  let o=`<div class="chips">${ks.map(k=>chip('ank',k,S.an.kind==k,KN[k])).join('')}</div><div class="chips scroll">${chip('anc','all',S.an.cat=='all','Alle')}${CATS.map(c=>achip(c.name,S.an.cat==c.name,'anc')).join('')}</div>`;
+  const mode=S.an.mode=='food'?'food':'pet',KN={food:'Futter',snack:'Snacks',drink:'Getränke'};
+  let o=seg([['pet','Tier','paw'],['food','Futter','bowl']],mode,'anm');
+  o+=`<div class="chips">${ks.map(k=>chip('ank',k,S.an.kind==k,KN[k])).join('')}</div>`;
+  if(mode=='food')return o+vStatsFood();
+  const Q=rank(),n=Q.reduce((a,x)=>a+x.n,0),avg=n?Q.reduce((a,x)=>a+x.s,0)/n:0;
+  o+=`<div class="chips scroll">${chip('anc','all',S.an.cat=='all','Alle')}${CATS.map(c=>achip(c.name,S.an.cat==c.name,'anc')).join('')}</div>`;
   o+=`<div class="kpis"><div class="card"><b>${n}</b><span class="muted">Mahlzeiten</span></div><div class="card"><b>${avg.toFixed(1)}</b><span class="muted">Ø von ${NR()}</span></div>${ft('vomit')?`<div class="card"><b>${V.filter(rel).length}/${V.length}</b><span class="muted">Futter-Spucken</span></div>`:''}</div>`;
   o+=card('Das lieben sie am meisten',CATS.map(c=>{const m={};B.filter(b=>b.kind==S.an.kind).forEach(b=>{if(c.name in b.cats){const x=m[b.food]=m[b.food]||{s:0,n:0};x.s+=b.cats[c.name];x.n++}});const t=Object.entries(m).sort((a,b)=>b[1].s/b[1].n-a[1].s/a[1].n)[0];return`<div class="li">${av(c)}<span><b>${esc(c.name)}</b><small class="muted">${t?esc(t[0]):'Noch keine Daten'}</small></span></div>`}).join('')||'<p class="muted">Noch keine Daten.</p>');
   o+=card('Ranking der Sorten',Q.map((x,i)=>{const c=x.avg>=NR()*.83?'good':x.avg>=NR()*.6?'ok':'bad';return`<div class="rk"><div class="row between"><b>${i+1}. ${esc(x.k)}</b>${pill('Ø '+x.avg.toFixed(1),c)}</div><div class="bar"><i style="width:${x.avg/NR()*100}%;background:var(--${c})"></i></div><span class="muted">${x.n}× gefüttert${x.h?` · <span class="neg">${x.h}× Spucken binnen 12 h</span>`:''}</span></div>`}).join('')||'<p class="muted">Keine Daten.</p>');
@@ -58,7 +156,7 @@ function vStats(){
     o+=card('Unverträglichkeits-Radar',`<p class="muted">Was lag in den 12 h vor futterrelevantem Spucken im Napf? Haarballen und Galle/Gras werden herausgefiltert.</p>${tr.length?tr.map(([k,n])=>`<div class="warnbox row between"><span>${esc(k)}</span><b>${n}× vor Spucken gefüttert</b></div>`).join(''):'<p class="muted">Bisher wurde keine Sorte vor futterrelevantem Spucken gefunden.</p>'}`)}
   if(S.an.kind=='food'){const r=rotation();if(r.length)o+=card('Rotations-Vorschlag: Was gibt’s heute?',`<p class="muted">Gut bewertet, verträglich und am längsten nicht im Napf</p><div class="chips">${r.map(x=>`<span class="chip static">${esc(x.k)} · Ø ${x.avg.toFixed(1)} · ${x.days?'vor '+x.days+' d':'heute'}</span>`).join('')}</div>`)}
   return o}
-A.ank=d=>{S.an.kind=d.v};A.anc=d=>{S.an.cat=d.v};
+A.anm=d=>{S.an.mode=d.v};A.ank=d=>{S.an.kind=d.v;S.an.man='';S.an.food=''};A.anc=d=>{S.an.cat=d.v};A.anman=v=>{S.an.man=v;S.an.food=''};A.anfood=()=>{};
 
 /* ---------- Bericht ---------- */
 const RPK=[['food','Futter'],['snack','Snacks'],['drink','Getränke'],['meds','Präparate'],['vomit','Spucken'],['stool','Kot'],['finding','Auffälligkeiten'],['health','Messwerte'],['hgraph','Gesundheitsgraphen'],['vacc','Impfstatus'],['treat','Behandlungen']];
