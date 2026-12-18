@@ -21,8 +21,9 @@ A.hfc=d=>{S.fl.cat=d.v;S.fl.n=60};A.hfk=d=>{S.fl.kind=d.v;S.fl.n=60};A.more=()=>
 const acts=(k,id)=>String(id)[0]=='p'?`<div class="acts">${pill('Wartet auf Sync','ok')}</div>`:`<div class="acts"><button class="ib" data-a="edit" data-k="${k}" data-id="${esc(id)}" aria-label="Bearbeiten">${ico('edit',16)}</button><button class="ib dng" data-a="del" data-k="${k}" data-id="${esc(id)}" aria-label="Löschen">${ico('trash',16)}</button></div>`;
 const thumbsH=f=>f.imgs&&f.imgs.length?`<div class="thumbs">${f.imgs.map(u=>`<img src="${esc(u)}" loading="lazy" alt="Foto" data-a="zoom" data-src="${esc(u)}">`).join('')}</div>`:'';
 function histItem(i){const x=i.x;
-  if(i.k=='f')return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti">${ico(x.kind=='snack'?'cookie':x.kind=='drink'?'glass':'bowl',18)}</span><div><b>${esc(x.food)}</b><div class="muted">${esc(x.man)} · ${KL[x.kind]} · ${fmt(x.ts)}${byT(x)}</div></div></div>${acts('f',x.id)}</div>
-    <div class="chips">${Object.entries(x.cats).map(([c,r])=>pill(esc(c)+' · '+esc(rl(r).label),'r'+rc(r))).join('')}</div>${x.note?`<p class="muted">${esc(x.note)}</p>`:''}</article>`;
+  if(i.k=='f'){const pInfo=x.invTracked&&x.portion!=null?` · ${Object.keys(x.cats).length} × ${fmtDec(x.portion)} Stk.`:'';
+    return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti">${ico(x.kind=='snack'?'cookie':x.kind=='drink'?'glass':'bowl',18)}</span><div><b>${esc(x.food)}</b><div class="muted">${esc(x.man)} · ${KL[x.kind]} · ${fmt(x.ts)}${pInfo}${byT(x)}</div></div></div>${acts('f',x.id)}</div>
+    <div class="chips">${Object.entries(x.cats).map(([c,r])=>pill(esc(c)+' · '+esc(rl(r).label),'r'+rc(r))).join('')}</div>${x.note?`<p class="muted">${esc(x.note)}</p>`:''}</article>`}
   if(i.k=='m')return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti">${ico('pill',18)}</span><div><b>${esc(x.med)}${x.dose?' · '+esc(x.dose):''}</b><div class="muted">Präparat · ${fmt(x.ts)}${byT(x)}</div></div></div>${acts('m',x.id)}</div>
     <div class="chips">${x.cats.map(c=>pill(esc(c))).join('')}${x.wf?pill('mit Fütterung','ok'):pill('ohne Fütterung')}</div>${x.note?`<p class="muted">${esc(x.note)}</p>`:''}</article>`;
   if(i.k=='v'){const l=rel(x)?lk(x):[],t=vtl(x.type);

@@ -65,7 +65,19 @@ window.addEventListener('popstate',()=>{
 
 /* ---------- Ereignisse ---------- */
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t||t.disabled)return;const f=A[t.dataset.a];if(!f)return;if(f(t.dataset,t)!==false)render()});
-document.addEventListener('input',e=>{const t=e.target;if(t.dataset.b&&t.type!='checkbox'&&t.tagName!='SELECT')setPath(t.dataset.b,t.value)});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.b&&t.type!='checkbox'&&t.tagName!='SELECT'){setPath(t.dataset.b,t.value);
+  if(t.dataset.b=='sh.portion'&&S.sh){const p=$('#feed-inv-prev');if(p&&typeof feedInvPreviewHtml=='function')p.innerHTML=feedInvPreviewHtml(S.sh);
+    const fb=$('#fsave-btn');if(fb){const need=invOn(S.sh.kind)&&(!S.sh.edit||S.sh.oldTracked||S.sh.trackNow);const okPort=!need||parseDecH(S.sh.portion)>0;
+      const okBase=S.sh.t=='rep'?true:(Object.keys(S.sh.sel||{}).length&&S.sh.food&&S.sh.food!='new'&&S.sh.man!='new');fb.disabled=!!S.sh.saving||!okBase||!okPort}}
+  else if(t.dataset.pid&&S.sh&&S.sh.t=='purchase'){const it=invItem(t.dataset.pid),el=$('#purch-prev-'+t.dataset.pid),qH=parseDecH(t.value);
+    if(el&&it){const curH=Math.round((Number(it.current_stock)||0)*100);el.innerHTML=qH!=null&&qH>0?`<small>Vorschau: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk((curH+qH)/100))}</b></small>`:''}
+    const ftEl=$('#purch-foot');if(ftEl&&typeof purchaseFootHtml=='function')ftEl.innerHTML=purchaseFootHtml(S.sh)}
+  else if(t.dataset.b=='invEdit.corr'&&S.invEdit){const it=invItem(S.invEdit.id),corrH=parseDecH(t.value),el=$('#inv-corr-prev'),cb=$('#inv-corr-btn');
+    if(el&&it){if(corrH!=null){const curH=Math.round((Number(it.current_stock)||0)*100),mode=S.invEdit.mode||'target',nextH=mode=='target'?Math.max(0,corrH):Math.max(0,curH+corrH);
+      el.innerHTML=`<div class="infobox" style="margin-top:8px">Vorschau Bestand: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk(nextH/100))}</b>${mode=='delta'&&curH+corrH<0?' (wird bei 0 gekappt)':''}</div>`}else el.innerHTML=''}
+    if(cb)cb.disabled=!!S.invEdit.busy||corrH==null}
+  else if(t.id=='invq'||t.id=='pq'){const id=t.id,pos=t.selectionStart;render();const nx=$('#'+id);if(nx){nx.focus();if(pos!=null)try{nx.setSelectionRange(pos,pos)}catch(_){}}}
+}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if((t.id=='ximg'||t.id=='xcam')&&S.sh){const s=S.sh,fl=[...t.files];t.value='';
     (async()=>{const single=s.t=='evomit'||s.ty=='vomit',lim=single?1:Math.max(0,4-s.files.length),pick=fl.slice(0,lim),out=[];
@@ -212,4 +224,6 @@ async function initApp(){
   try{LASTSYNC=(HAVE_IDB&&await IDB.get('lastsync'))||0}catch(e){}
   render();registerSW();
   if(!OFFLINE){if(!BACKEND.bundled)pushInit().then(()=>render());syncOutbox()}}
-setLang(detectLang(),true);initApp().catch(e=>console.error(e));
+function applyHashRoute(){if(location.hash=='#inventory-shopping'){S.tab='more';S.more='inventory';S.invTab='shopping';try{history.replaceState(null,'',location.pathname+location.search)}catch(_){}}}
+window.addEventListener('hashchange',()=>{applyHashRoute();if(ME)render()});
+setLang(detectLang(),true);applyHashRoute();initApp().catch(e=>console.error(e));

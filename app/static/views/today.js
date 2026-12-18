@@ -19,6 +19,26 @@ function dueItems(){const out=[],td=nowIso().slice(0,10),today=new Date(td+'T00:
   CATS.forEach(c=>{const b=HF.birthdays[c.id]||(PRF[c.id]||{}).birthday;if(!b)return;const bd=new Date(b+'T00:00');let n=new Date(today.getFullYear(),bd.getMonth(),bd.getDate());if(n<today)n=new Date(today.getFullYear()+1,bd.getMonth(),bd.getDate());const d=Math.round((n-today)/864e5);
     if(d<=14&&n.getFullYear()-bd.getFullYear()>=1)out.push({i:'cake',c:'good',t:d==0?`${c.name} hat heute Geburtstag`:`${c.name} hat in ${d} Tagen Geburtstag`})});
   return out}
+function invBanner(){
+  const sl=(INV&&INV.shopping_list)||[],sum=(INV&&INV.summary)||{};
+  if(!sl.length||!sum.total_count)return'';
+  const emp=sum.empty_count||0,tot=sum.total_count;
+  const shown=S.invHomeExp?sl:sl.slice(0,3);
+  return`<section class="card ${emp?'inv-banner-empty':'inv-banner-low'}">
+    <div class="row between nowrap" style="margin-bottom:8px">
+      <div class="row" style="gap:8px"><span class="ti ${emp?'bad':'ok'}">${ico('cart',18)}</span><div><b>Vorrat knapp</b><small class="muted">${tot} ${tot==1?'Artikel':'Artikel'} auf der Einkaufsliste</small></div></div>
+      <div class="row" style="gap:6px">${emp?pill(emp+' leer','bad'):''}${pill(tot+' knapp','ok')}</div>
+    </div>
+    <div class="rows">${shown.map(it=>`<div class="li inv-home-li">
+      <span class="grow"><b>${esc(it.name)}</b> <span class="muted">· ${esc(it.manufacturer_name)}</span></span>
+      <span class="${it.current_stock<=0?'neg':''}" style="font-weight:600;white-space:nowrap">${esc(fmtDec(it.current_stock))} / ${esc(fmtDec(it.min_stock))} Stk.</span>
+    </div>`).join('')}</div>
+    <div class="row between" style="margin-top:10px">
+      ${sl.length>3?`<button type="button" class="btn sm ghost" data-a="invhomeexp">${S.invHomeExp?'Weniger anzeigen':'Alle anzeigen ('+sl.length+')'}</button>`:'<span></span>'}
+      <button type="button" class="btn sm primary" data-a="invopen" data-sub="shopping">${ico('cart',15)} Zur Einkaufsliste</button>
+    </div>
+  </section>`;
+}
 function vToday(){
   const h=new Date().getHours(),k=h<5||h>=22?'n':h<11?'m':h<17?'d':'e',G={m:'Guten Morgen!',d:'Hallo, schön dich zu sehen!',e:'Guten Abend!',n:'Noch wach?'};
   const lv=[...V].sort((a,b)=>b.ts-a.ts)[0],ds=dayStart(),fedToday=B.some(b=>b.ts>=ds&&b.kind!='drink');
@@ -34,6 +54,7 @@ function vToday(){
   if(ft('drink'))q.push(`<button class="qa" data-a="stdDrink"><span class="ti">${ico('glass',20)}</span><span><b>Standardgetränk</b><small>${esc(DD)} für ${Object.keys(selAll()).length||'alle'} Tiere</small></span></button>`);
   if(q.length)o+=`<div class="qas">${q.join('')}</div>`;
   if(ft('treatment'))o+=activeTR().map(t=>trBanner(t)).join('');
+  o+=invBanner();
   if(due.length)o+=card('Fällig und wichtig',`<div class="rows">${due.map(x=>`<div class="li ${x.go?'link':''}" ${x.go?`data-a="openpet" data-id="${x.go}"`:''}><span class="ti ${x.c}">${ico(x.i,18)}</span><span>${esc(x.t)}</span></div>`).join('')}</div>`);
   const rows=CATS.map(c=>{
     const f=B.filter(b=>b.ts>=ds&&c.name in b.cats&&b.kind!='drink').length,m=MG.filter(x=>x.ts>=ds&&x.cats.includes(c.name)).length,
