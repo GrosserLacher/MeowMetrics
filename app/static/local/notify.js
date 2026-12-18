@@ -193,6 +193,30 @@
       try { await P.changeExactNotificationSetting(); } catch (e) { /* ignorieren */ }
       return this.refresh();
     },
+    /* Sofortige Bestands-Benachrichtigung (Mindestbestand erreicht / unterschritten) über den bestehenden Kanal */
+    async sendInventoryAlert(alert) {
+      if (!alert || !alert.triggered) return false;
+      const P = plug(), R = root.MMReminders, c = readCfg();
+      if (!P || !c.on || !bk().bundled) return false;
+      const perm = await P.checkPermissions().catch(() => ({ display: 'denied' }));
+      if (perm.display !== 'granted') return false;
+      await this._channel();
+      const lng = lang();
+      const curH = Math.round((Number(alert.current_stock) || 0) * 100);
+      const minH = Math.round((Number(alert.min_stock) || 0) * 100);
+      const msg = R && R.inventoryMessage
+        ? R.inventoryMessage(lng, alert.item_name || '', curH, minH, alert.food_id || 0, alert.quote_idx || 0)
+        : { title: alert.title || 'Vorrat knapp!', body: alert.body || '', tag: alert.tag || 'inventory-low' };
+      const id = 1995000000 + ((Number(alert.food_id) || 0) % 4000000);
+      await P.schedule({
+        notifications: [{
+          id, title: msg.title, body: msg.body, channelId: CH,
+          schedule: { at: new Date(this._now() + 1500), allowWhileIdle: true },
+          extra: { kind: 'inventory', food_id: alert.food_id || 0, tag: msg.tag }
+        }]
+      });
+      return true;
+    },
     /* Testbenachrichtigung (sofort) */
     async test(kind) {
       const P = plug(), R = root.MMReminders;
@@ -205,20 +229,25 @@
       const msg = kind === 'bday' ? R.birthdayMessage(lng, 'day', name, 'cat', 3, today, 0)
         : kind === 'vac' ? R.vaccinationMessage(lng, 30, 'Tollwut', name, until, 30, 0)
           : kind === 'treat' ? R.treatmentMessage(lng, name, lng === 'en' ? 'Aftercare' : 'Nachsorge', 0, 0)
-            : R.feedingMessage(lng, 8 * 60 + 30);
-      const id = 1999999990 + ['feed', 'bday', 'vac', 'treat'].indexOf(kind);
+            : kind === 'inv' && R.inventoryMessage ? R.inventoryMessage(lng, "MAC's – Rind & Hühnerherzen", 200, 400, 0, Math.floor(Math.random() * 8))
+              : R.feedingMessage(lng, 8 * 60 + 30);
+      const id = 1999999990 + Math.max(0, ['feed', 'bday', 'vac', 'treat', 'inv'].indexOf(kind));
       await P.schedule({ notifications: [{ id, title: msg.title, body: msg.body, channelId: CH, schedule: { at: new Date(this._now() + 2000), allowWhileIdle: true }, extra: { kind: 'test' } }] });
       return true;
     },
-    /* Tippen auf eine Benachrichtigung: Startseite (dort steht "Fällig und wichtig") */
+    /* Tippen auf eine Benachrichtigung: Startseite (bzw. Einkaufsliste bei Bestands-Warnung) */
     _listen() {
       const P = plug();
       if (this._listening || !P) return;
       this._listening = true;
       try {
-        P.addListener('localNotificationActionPerformed', () => {
+        P.addListener('localNotificationActionPerformed', (ev) => {
           try {
-            if (typeof S !== 'undefined') { S.tab = 'today'; S.pet = null; S.more = ''; S.sh = null; }
+            const extra = ev && ev.notification && ev.notification.extra;
+            if (typeof S !== 'undefined') {
+              if (extra && extra.kind === 'inventory') { S.tab = 'more'; S.more = 'inventory'; S.invTab = 'shopping'; S.pet = null; S.sh = null; }
+              else { S.tab = 'today'; S.pet = null; S.more = ''; S.sh = null; }
+            }
             if (typeof render === 'function') render();
           } catch (e) { /* ignorieren */ }
         });

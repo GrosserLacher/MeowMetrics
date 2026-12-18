@@ -13,7 +13,7 @@ let cookie = '', fails = 0, n = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } };
 
 // Felder, die nie übereinstimmen können (zufällige Kennungen, Zeitstempel der Sync-Metadaten)
-const DROP = new Set(['uid', 'fts', 'cat_uid', 'batch_id', 'created_by_name']);
+const DROP = new Set(['uid', 'fts', 'cat_uid', 'batch_id', 'created_by_name', 'inventory_updated_at', 'created_at', 'feeding_batch_id']);
 const norm = (v) => {
   if (typeof v === 'string') return v.replace(/^(\/uploads\/[a-z]+(?:_\d+)?)_\d{8}_\d{6}(?:_\d{6})?(_\d)?(\.\w+)$/, '$1_*$2$3');
   if (Array.isArray(v)) return v.map(norm);
@@ -793,6 +793,34 @@ async function server(method, url, json, form) {
   ok(nonEmpty >= 7, `Gesamtexport enthält Daten (${nonEmpty} von 9 Dateien gefüllt)`);
   const np = new TextDecoder().decode((await local.file('/api/export/report?' + W + '&photos=0&autoprint=0')).bytes);
   ok(!np.includes('/uploads/') && !np.includes('data:image/'), 'Bericht mit photos=0 enthält keine Fotos');
+
+  // ---- Bestandsverwaltung (Inventar, Einkauf, Einkaufsliste, Fütterung mit Abbuchung/Kappung) ----
+  const stripAlertQuote = (o) => {
+    const clean = (a) => { if (a && typeof a === 'object') { delete a.quote_idx; delete a.title; delete a.body; } };
+    if (!o) return;
+    if (o.alert) clean(o.alert);
+    if (o.inventory) { clean(o.inventory.alert); (o.inventory.alerts || []).forEach(clean); }
+  };
+  await step('Inventar-Settings Standard', 'GET', '/api/inventory/settings');
+  await step('Inventar Futter aktivieren', 'PUT', '/api/inventory/settings', { inventory_enabled_food: true, inventory_enabled_snacks: false });
+  const invCat = (await localCall('GET', '/api/catalog?kind=food')).body;
+  const invMan = invCat[0], invFood = invMan.foods[0];
+  await step('Inventar konfigurieren', 'PATCH', `/api/inventory/${invFood.id}`, { min_stock: 4, default_amount_per_pet: 0.75, target_stock: 5 });
+  await step('Inventar Einkauf verbuchen', 'POST', '/api/inventory/purchases', { items: [{ food_id: invFood.id, quantity: 2.5 }], note: 'Parität' });
+  await step('Inventar Liste', 'GET', '/api/inventory');
+  await step('Inventar Fütterung bucht ab', 'POST', '/api/feedings', {
+    cat_ratings: { Mia: 3, Leo: 3 }, manufacturer_id: invMan.id, food_id: invFood.id,
+    kind: 'food', portion_per_pet: 1.5, notes: 'inv-paritaet-1', timestamp: '2026-12-10T08:00',
+  }, stripAlertQuote);
+  await step('Inventar gekappte Fütterung', 'POST', '/api/feedings', {
+    cat_ratings: { Mia: 3, Leo: 3 }, manufacturer_id: invMan.id, food_id: invFood.id,
+    kind: 'food', portion_per_pet: 5, notes: 'inv-paritaet-cap', timestamp: '2026-12-10T12:00',
+  }, stripAlertQuote);
+  await step('Inventar Einkaufsliste', 'GET', '/api/inventory/shopping-list');
+  await step('Inventar Alerts Summary', 'GET', '/api/inventory/alerts/summary');
+  await stepB('Inventar gekappte Fütterung löschen', 'DELETE', 'inv-paritaet-cap');
+  await step('Inventar nach Löschung', 'GET', '/api/inventory');
+  await step('Inventar Bewegungsverlauf', 'GET', `/api/inventory/${invFood.id}/movements`);
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);

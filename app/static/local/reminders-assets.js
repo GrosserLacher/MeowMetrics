@@ -299,6 +299,80 @@ window.LOCAL_REMINDERS = {
    ]
   ]
  },
+ "inventory": {
+  "de": [
+   [
+    "Vorrat knapp! 🐾",
+    "Alarm im Napf-Ministerium: Von {item_name} sind nur noch {current_stock} Stk. da (Minimum: {min_stock}). Die Pelznasen beraten schon über eine Meuterei."
+   ],
+   [
+    "Vorrat knapp! 🐾",
+    "Kritische Vorratslage bei {item_name}: noch {current_stock} Stk.! Wenn das so weitergeht, musst du bald eine formelle Beschwerde in Pfotenschrift beantworten."
+   ],
+   [
+    "Notfallstufe Miau! 🐱",
+    "Notfallstufe Miau! {item_name} ist bei {current_stock} Stk. angekommen (Mindestbestand: {min_stock}). Die Katze schaut bereits sehr vielsagend auf den leeren Schrank."
+   ],
+   [
+    "Einkaufs-Mission 🛒",
+    "Einkaufs-Mission freigeschaltet: {item_name} schrumpft gefährlich ({current_stock} Stk. übrig). Hungerstreik auf dem Sofa vermeiden – besser nachlegen!"
+   ],
+   [
+    "Qualitätskontrolle 🐾",
+    "Die Qualitätskontrolle meldet Schwund: Nur noch {current_stock} Stk. {item_name}. Mit einem leeren Napf wird hier niemandem verziehen."
+   ],
+   [
+    "Taktische Rationierung 📦",
+    "Taktische Rationierung empfohlen: {item_name} steht bei {current_stock} Stk. (Grenze: {min_stock}). Deine Katze zählt übrigens mit."
+   ],
+   [
+    "Dringende Dienstmeldung 📣",
+    "Dringende Dienstmeldung: {item_name} geht zur Neige ({current_stock} Stk.). Schnurr-Support nur noch im eingeschränkten Notbetrieb."
+   ],
+   [
+    "Blick in die Zukunft ⏰",
+    "Blick in die Zukunft: Ohne Nachschub bei {item_name} (aktuell {current_stock} Stk.) gibt’s um 5 Uhr morgens extra lautes Konzert."
+   ]
+  ],
+  "en": [
+   [
+    "Low stock alert! 🐾",
+    "Alert at the Ministry of Bowls: only {current_stock} pcs of {item_name} left (minimum: {min_stock}). The furry crew is already plotting a mutiny."
+   ],
+   [
+    "Low stock alert! 🐾",
+    "Critical supply level for {item_name}: {current_stock} pcs left! Keep this up and you’ll soon face a formal complaint written in pawprints."
+   ],
+   [
+    "Emergency Level Meow! 🐱",
+    "Emergency level Meow! {item_name} hit {current_stock} pcs (minimum: {min_stock}). Your cat is already staring meaningfully at the empty cupboard."
+   ],
+   [
+    "Shopping mission 🛒",
+    "Shopping mission unlocked: {item_name} is shrinking fast ({current_stock} pcs left). Avoid a hunger strike on the sofa – time to restock!"
+   ],
+   [
+    "Quality control 🐾",
+    "Quality control reports shrinkage: only {current_stock} pcs of {item_name} remaining. Nobody gets forgiven for an empty bowl around here."
+   ],
+   [
+    "Tactical rationing 📦",
+    "Tactical rationing advised: {item_name} is down to {current_stock} pcs (threshold: {min_stock}). By the way, your cat is counting too."
+   ],
+   [
+    "Urgent service bulletin 📣",
+    "Urgent bulletin: {item_name} is running low ({current_stock} pcs). Purr support is now operating in limited emergency mode."
+   ],
+   [
+    "Glimpse into the future ⏰",
+    "Glimpse into the future: without restocking {item_name} (currently {current_stock} pcs), expect an extra-loud 5 a.m. concert."
+   ]
+  ]
+ },
+ "inventoryEmpty": {
+  "de": "{item_name} ist offiziell leer (0 Stk.)! Der Krisenstab mit Samtpfoten tagt in Permanenz.",
+  "en": "{item_name} is officially empty (0 pcs)! The velvet-paw crisis committee is now in permanent session."
+ },
  "const": {
   "bdayHour": 9,
   "bdayWindow": 180,

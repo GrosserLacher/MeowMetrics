@@ -1,7 +1,7 @@
 {
   "name": "meowmetrics-android",
-  "version": "0.7.3",
-  "versionCode": 7003,
+  "version": "0.8.0-beta",
+  "versionCode": 8000,
   "private": true,
   "description": "Android-Shell für MeowMetrics (Capacitor)",
   "license": "MIT",

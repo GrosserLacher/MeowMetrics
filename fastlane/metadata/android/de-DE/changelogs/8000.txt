@@ -1,0 +1,1 @@
+Beta: Futterbestandsverwaltung (Inventar, Einkaufsliste und Einkauf verbuchen).

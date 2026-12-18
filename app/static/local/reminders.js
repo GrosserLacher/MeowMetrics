@@ -97,6 +97,24 @@
     const L = lg(R.treat, lang), [t, b] = L[n % L.length];
     return { title: fmt(t, { name, title }), body: fmt(b, { name, title }), url: '/', tag: `treatment-${tid}`, app: APP() };
   }
+  function fmtStock(h, lang) {
+    const v = Math.max(0, Math.round(Number(h) || 0)), whole = Math.floor(v / 100), frac = v % 100;
+    const sep = lang === 'de' ? ',' : '.';
+    if (frac === 0) return String(whole);
+    if (frac % 10 === 0) return `${whole}${sep}${frac / 10}`;
+    return `${whole}${sep}${String(frac).padStart(2, '0')}`;
+  }
+  function inventoryMessage(lang, itemName, currentStockH, minStockH, foodId, quoteIdx) {
+    const useLang = (R.inventory && R.inventory[lang]) ? lang : 'de';
+    const pool = (R.inventory && R.inventory[useLang]) || [['Vorrat knapp! 🐾', '{item_name}: noch {current_stock} Stk. (Minimum: {min_stock}).']];
+    const [t, b] = pool[(quoteIdx || 0) % pool.length];
+    const f = { item_name: itemName, current_stock: fmtStock(currentStockH, useLang), min_stock: fmtStock(minStockH, useLang) };
+    let body = fmt(b, f);
+    if ((Number(currentStockH) || 0) <= 0 && R.inventoryEmpty && R.inventoryEmpty[useLang]) {
+      body = `${fmt(R.inventoryEmpty[useLang], f)} ${body}`;
+    }
+    return { title: fmt(t, f), body, url: '/#inventory-shopping', tag: `inventory-low-${foodId || 0}`, app: APP() };
+  }
 
   /* ---------- Fütterungszeiten ---------- */
   const isFood = (f) => (f.kind || 'food') === 'food';
@@ -318,7 +336,7 @@
   }
 
   const api = { pick, pyRound, wall, typicalSlots, dueSlots, dueBirthdays, dueVaccinations, duePlanned, dueTreatments, due, plan,
-    feedingMessage, birthdayMessage, vaccinationMessage, planMessage, treatmentMessage };
+    feedingMessage, birthdayMessage, vaccinationMessage, planMessage, treatmentMessage, inventoryMessage };
   root.MMReminders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

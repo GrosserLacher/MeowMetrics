@@ -87,6 +87,7 @@ def build_reminders(env: dict) -> str:
     code = ("import json\n"
             "import app.push as p\n"
             "print(json.dumps({'feed': p.TEXT, 'bday': p.BDAY_TEXT, 'vac': p.VAC_TEXT, 'plan': p.VAC_PLAN_TEXT, 'treat': p.TREAT_TEXT,\n"
+            " 'inventory': p.INVENTORY_TEXT, 'inventoryEmpty': p.INVENTORY_EMPTY_TEXT,\n"
             " 'const': {'bdayHour': p.BDAY_HOUR, 'bdayWindow': p.BDAY_WINDOW, 'vacStages': list(p.VAC_STAGES), 'planStages': list(p.PLAN_STAGES),\n"
             " 'bdayAdvance': p.BDAY_ADVANCE, 'delayMin': p.DELAY_MIN, 'windowMin': p.WINDOW_MIN}}, ensure_ascii=False))\n")
     data = json.loads(run_py(code, env).strip().splitlines()[-1])

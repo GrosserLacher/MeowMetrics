@@ -26,6 +26,7 @@ import base64
 import calendar
 import json
 import os
+import random
 import sqlite3
 import time
 from datetime import date, datetime, timedelta
@@ -160,6 +161,134 @@ TREAT_TEXT = {
     "en": [("Post-op reminder for {name}", "Treatment: {title} – time for the next check / documentation!"),
            ("Aftercare: {name} 🩺", "Treatment “{title}”: time for the next check and a log entry.")],
 }
+
+# --- Bestands-Benachrichtigungen (Mindestbestand erreicht / unterschritten) ------------------
+# Platzhalter: {item_name}, {current_stock}, {min_stock}
+INVENTORY_TEXT = {
+    "de": [
+        ("Vorrat knapp! 🐾", "Alarm im Napf-Ministerium: Von {item_name} sind nur noch {current_stock} Stk. da (Minimum: {min_stock}). Die Pelznasen beraten schon über eine Meuterei."),
+        ("Vorrat knapp! 🐾", "Kritische Vorratslage bei {item_name}: noch {current_stock} Stk.! Wenn das so weitergeht, musst du bald eine formelle Beschwerde in Pfotenschrift beantworten."),
+        ("Notfallstufe Miau! 🐱", "Notfallstufe Miau! {item_name} ist bei {current_stock} Stk. angekommen (Mindestbestand: {min_stock}). Die Katze schaut bereits sehr vielsagend auf den leeren Schrank."),
+        ("Einkaufs-Mission 🛒", "Einkaufs-Mission freigeschaltet: {item_name} schrumpft gefährlich ({current_stock} Stk. übrig). Hungerstreik auf dem Sofa vermeiden – besser nachlegen!"),
+        ("Qualitätskontrolle 🐾", "Die Qualitätskontrolle meldet Schwund: Nur noch {current_stock} Stk. {item_name}. Mit einem leeren Napf wird hier niemandem verziehen."),
+        ("Taktische Rationierung 📦", "Taktische Rationierung empfohlen: {item_name} steht bei {current_stock} Stk. (Grenze: {min_stock}). Deine Katze zählt übrigens mit."),
+        ("Dringende Dienstmeldung 📣", "Dringende Dienstmeldung: {item_name} geht zur Neige ({current_stock} Stk.). Schnurr-Support nur noch im eingeschränkten Notbetrieb."),
+        ("Blick in die Zukunft ⏰", "Blick in die Zukunft: Ohne Nachschub bei {item_name} (aktuell {current_stock} Stk.) gibt’s um 5 Uhr morgens extra lautes Konzert."),
+    ],
+    "en": [
+        ("Low stock alert! 🐾", "Alert at the Ministry of Bowls: only {current_stock} pcs of {item_name} left (minimum: {min_stock}). The furry crew is already plotting a mutiny."),
+        ("Low stock alert! 🐾", "Critical supply level for {item_name}: {current_stock} pcs left! Keep this up and you’ll soon face a formal complaint written in pawprints."),
+        ("Emergency Level Meow! 🐱", "Emergency level Meow! {item_name} hit {current_stock} pcs (minimum: {min_stock}). Your cat is already staring meaningfully at the empty cupboard."),
+        ("Shopping mission 🛒", "Shopping mission unlocked: {item_name} is shrinking fast ({current_stock} pcs left). Avoid a hunger strike on the sofa – time to restock!"),
+        ("Quality control 🐾", "Quality control reports shrinkage: only {current_stock} pcs of {item_name} remaining. Nobody gets forgiven for an empty bowl around here."),
+        ("Tactical rationing 📦", "Tactical rationing advised: {item_name} is down to {current_stock} pcs (threshold: {min_stock}). By the way, your cat is counting too."),
+        ("Urgent service bulletin 📣", "Urgent bulletin: {item_name} is running low ({current_stock} pcs). Purr support is now operating in limited emergency mode."),
+        ("Glimpse into the future ⏰", "Glimpse into the future: without restocking {item_name} (currently {current_stock} pcs), expect an extra-loud 5 a.m. concert."),
+    ],
+}
+
+INVENTORY_EMPTY_TEXT = {
+    "de": "{item_name} ist offiziell leer (0 Stk.)! Der Krisenstab mit Samtpfoten tagt in Permanenz.",
+    "en": "{item_name} is officially empty (0 pcs)! The velvet-paw crisis committee is now in permanent session.",
+}
+
+
+def _fmt_stock(h: int, lang: str = "de") -> str:
+    v = max(0, int(h))
+    whole, frac = divmod(v, 100)
+    sep = "," if lang == "de" else "."
+    if frac == 0:
+        return str(whole)
+    if frac % 10 == 0:
+        return f"{whole}{sep}{frac // 10}"
+    return f"{whole}{sep}{frac:02d}"
+
+
+def _pick_inventory_quote_idx(conn) -> int:
+    """Wählt zufällig einen Spruch-Index und vermeidet direkte Wiederholung des zuletzt gesendeten Spruchs."""
+    n = len(INVENTORY_TEXT["de"])
+    last_idx = None
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'inventory_last_quote_idx'").fetchone()
+        if row is not None:
+            last_idx = int(row["value"])
+    except (sqlite3.Error, ValueError, TypeError):
+        last_idx = None
+    choices = [i for i in range(n) if i != last_idx] if n > 1 else list(range(n))
+    idx = random.choice(choices)
+    try:
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_last_quote_idx', ?)", (str(idx),))
+        conn.commit()
+    except sqlite3.Error:
+        pass
+    return idx
+
+
+def inventory_message(lang: str, item_name: str, current_stock_h: int, min_stock_h: int,
+                      food_id: int = 0, quote_idx: int = 0) -> dict:
+    lang = lang if lang in INVENTORY_TEXT else "de"
+    pool = INVENTORY_TEXT[lang]
+    title, body_tpl = pool[quote_idx % len(pool)]
+    f = dict(
+        item_name=item_name,
+        current_stock=_fmt_stock(current_stock_h, lang),
+        min_stock=_fmt_stock(min_stock_h, lang),
+    )
+    body = body_tpl.format(**f)
+    if int(current_stock_h) <= 0:
+        body = f"{INVENTORY_EMPTY_TEXT[lang].format(**f)} {body}"
+    return {
+        "title": title.format(**f),
+        "body": body,
+        "url": "/#inventory-shopping",
+        "tag": f"inventory-low-{food_id}",
+        "app": os.environ.get("APP_NAME", ""),
+    }
+
+
+def send_inventory_alert(item_name: str, current_stock_h: int, min_stock_h: int,
+                         kind: str = "food", food_id: int = 0, send=None) -> dict:
+    """Sendet sofort eine Mindestbestands-Push-Nachricht über die bestehende Push-Infrastruktur."""
+    conn = _db()
+    try:
+        quote_idx = _pick_inventory_quote_idx(conn)
+        subs = [dict(r) for r in conn.execute("SELECT * FROM push_subs").fetchall()]
+    finally:
+        conn.close()
+
+    msg_de = inventory_message("de", item_name, current_stock_h, min_stock_h, food_id, quote_idx)
+    sent = 0
+    errors = []
+    sender = send or (_send if HAVE_PUSH else None)
+    if sender and subs:
+        _fx = {}
+        for s in subs:
+            uid = s.get("user_id")
+            if uid not in _fx:
+                _fx[uid] = get_features(uid)
+            if not (_fx[uid].get("push", True) and _fx[uid].get(kind, True)):
+                continue
+            m = inventory_message(s.get("lang") or "de", item_name, current_stock_h, min_stock_h, food_id, quote_idx)
+            ok, err = sender(s, m)
+            if ok:
+                sent += 1
+            elif err:
+                errors.append(err)
+
+    return {
+        "triggered": True,
+        "sent": sent,
+        "errors": errors,
+        "quote_idx": quote_idx,
+        "food_id": food_id,
+        "kind": kind,
+        "item_name": item_name,
+        "current_stock": round(int(current_stock_h) / 100.0, 2),
+        "min_stock": round(int(min_stock_h) / 100.0, 2),
+        "title": msg_de["title"],
+        "body": msg_de["body"],
+        "tag": msg_de["tag"],
+    }
 
 
 def pick(seed: str, options):
@@ -595,7 +724,10 @@ def test(request: Request, kind: str = "feeding"):
             pass
     sent, errors = 0, []
     for s in subs:
-        if kind == "treatment":
+        if kind == "inventory":
+            qidx = random.randrange(len(INVENTORY_TEXT["de"]))
+            msgs = [inventory_message(s["lang"], "MAC's – Rind & Hühnerherzen", 200, 400, 0, qidx)]
+        elif kind == "treatment":
             msgs = [treatment_message(s["lang"], sample["name"], "Nachsorge Kastration", 0)]
         elif kind == "vaccination":
             msgs = [vaccination_message(s["lang"], 30, "Tollwut", sample["name"], date.today() + timedelta(days=30), 30, sample["id"])]

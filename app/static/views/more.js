@@ -8,6 +8,7 @@ const FG=[
 const FKEYS=FG.flatMap(g=>g[2].map(x=>x[0]));
 const moreItems=()=>[
   ['catalog','Katalog','Hersteller, Sorten, Präparate, Kategorien, Bewertung','book',feedOn()||ft('vomit')],
+  ['inventory','Inventar','Bestand, Einkaufsliste & Einstellungen','box',true],
   ['vets','Tierarztpraxen','Adressbuch für Berichte und Tier-Akte','steth',ft('medical')||ft('report')],
   ['push','Erinnerungen','Push-Benachrichtigungen','bell',ft('push')],
   ['features','Funktionen','Funktionen ein- und ausschalten','toggle',true],
@@ -15,14 +16,14 @@ const moreItems=()=>[
   ['backup','Daten & Backup','Sicherung, Export und Synchronisation','db',true],
   ['account','Konto & Benutzer','Anmeldung und weitere Benutzer','user',true]].filter(x=>x[4]);
 A.mopen=d=>{S.more=d.v;if(d.v=='account')loadUsers();if(d.v=='backup')refreshPending().then(render);if(d.v=='push'&&window.Notify&&Notify.available())Notify.refresh().then(render)};A.mback=()=>{S.more=''};
-const MT={sync:'Synchronisation',catalog:'Katalog',vets:'Tierarztpraxen',push:'Erinnerungen',features:'Funktionen',look:'Darstellung',backup:'Daten & Backup',account:'Konto & Benutzer'};
+const MT={sync:'Synchronisation',catalog:'Katalog',inventory:'Inventar',vets:'Tierarztpraxen',push:'Erinnerungen',features:'Funktionen',look:'Darstellung',backup:'Daten & Backup',account:'Konto & Benutzer'};
 /* GitHub-Symbol (Octicons "mark-github", MIT) als dezentes Wasserzeichen unten auf der Mehr-Seite; Tipp öffnet das Projekt */
 const REPO_URL='https://github.com/GrosserLacher/MeowMetrics';
 const ghMark=()=>`<a href="${REPO_URL}" target="_blank" rel="noopener" aria-label="MeowMetrics auf GitHub öffnen" title="MeowMetrics auf GitHub öffnen" style="display:block;width:44px;height:44px;margin:30px auto 10px;color:var(--mut);opacity:.28"><svg viewBox="0 0 16 16" width="44" height="44" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>`;
 function vMore(){
   if(!S.more||!moreItems().some(x=>x[0]==S.more))S.more='';
   if(!S.more)return`<div class="rows list">${moreItems().map(([k,t,d,i])=>`<button class="li link big" data-a="mopen" data-v="${k}"><span class="ti">${ico(i,20)}</span><span class="grow"><b>${t}</b><small class="muted">${d}</small></span>${ico('chev',18)}</button>`).join('')}</div><p class="muted fine center">${esc(window.APP_NAME||'')}${window.APP_VERSION?' · Version '+esc(window.APP_VERSION):''}</p>${SECURE?'':`<p class="muted fine center">${ico('lock',12)} http-Verbindung: Offline-Start, Erinnerungen, Teilen und Zwischenablage funktionieren nur über https.</p>`}${ghMark()}`;
-  const body={catalog:vCatalog,vets:vVets,push:pushCard,features:vFeatures,look:vLook,backup:vBackup,account:vAccount}[S.more]();
+  const body={catalog:vCatalog,inventory:vInventory,vets:vVets,push:pushCard,features:vFeatures,look:vLook,backup:vBackup,account:vAccount}[S.more]();
   return`<button class="back" data-a="mback">${ico('back',18)} Mehr</button><h2 class="ph">${MT[S.more]}</h2>${body}`}
 
 /* ---------- Katalog ---------- */
@@ -86,6 +87,7 @@ A.delVet=d=>{const v=VETS.find(x=>x.id==d.id)||{};ask('Praxis entfernen?',`„${
 const ftRows=(g,src,attr)=>g[2].map(([k,l,d])=>swc(`data-e="${attr}" data-k="${k}"`,l,src[k]!==false,d)).join('');
 function vFeatures(){return`<p class="muted">Blende Funktionen aus, die du nicht brauchst. Es wird nur die Anzeige ausgeblendet – alle gespeicherten Daten bleiben erhalten und sind nach dem Wieder-Einschalten sofort da.</p><div class="infobox">Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</div>
 ${FG.map((g,i)=>card(`<span class="h2i">${ico(g[1],16)}${g[0]}</span>`,ftRows(g,FT,'ft')+(g[2].length>1?`<div class="row" style="margin-top:10px"><button class="chip sm" data-a="ftgrp" data-g="${i}" data-v="1">Alle an</button><button class="chip sm" data-a="ftgrp" data-g="${i}" data-v="0">Alle aus</button></div>`:''))).join('')}
+${typeof invSettingsCard=='function'?invSettingsCard():''}
 <p class="muted fine">Immer sichtbar: Verlauf, Tiere, Darstellung, Konto und die Datensicherung.</p>`}
 let ftT=null;
 const ftSave=()=>{clearTimeout(ftT);ftT=setTimeout(async()=>{try{await API('PUT','/api/features',{features:FT})}catch(e){try{FT=(await API('GET','/api/features')).features||{}}catch(_){}}render()},250)};
@@ -180,12 +182,12 @@ A.pushOn=async()=>{try{const reg=await navigator.serviceWorker.register('/sw.js'
   const s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(PUSH.key)});await pushSend(s);PUSH.sub=true;toast('Erinnerungen aktiviert')}catch(e){console.warn(e);toast('Aktivierung fehlgeschlagen')}render()};
 A.pushOff=async()=>{try{const reg=await navigator.serviceWorker.getRegistration('/'),s=reg&&await reg.pushManager.getSubscription();if(s){await API('POST','/api/push/unsubscribe',{endpoint:s.endpoint});await s.unsubscribe()}PUSH.sub=false;toast('Erinnerungen deaktiviert')}catch(e){console.warn(e)}render()};
 const pushTest=k=>async()=>{try{const r=await API('POST','/api/push/test'+(k?'?kind='+k:''));toast(r.sent?'Testnachricht gesendet':'Keine Nachricht gesendet')}catch(e){}return false};
-Object.assign(A,{pushTest:pushTest(''),pushTestB:pushTest('birthday'),pushTestV:pushTest('vaccination'),pushTestT:pushTest('treatment')});
+Object.assign(A,{pushTest:pushTest(''),pushTestB:pushTest('birthday'),pushTestV:pushTest('vaccination'),pushTestT:pushTest('treatment'),pushTestI:pushTest('inventory')});
 function pushCard(){let b;
   if(BACKEND.bundled)return notifyCard();
   else if(!PUSH.ok)b='<p class="muted">Benachrichtigungen funktionieren nur über HTTPS und in der installierten App (iPhone: „Zum Home-Bildschirm“, ab iOS 16.4).</p>';
   else if(!PUSH.avail)b='<p class="muted">Der Server hat noch keine Push-Unterstützung. Installiere im Container das Paket „pywebpush“.</p>';
-  else b=`<p class="muted">Erinnerung ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstags-Nachrichten (zwei Wochen vorher und am Geburtstag um 09:00 Uhr) und Impf-Erinnerungen. ${PUSH.slots.length?`Erkannte Zeiten: <b>${PUSH.slots.map(s=>s.time+' → '+s.reminder).join(', ')}</b>.`:'Noch keine Fütterungszeiten erkannt (mindestens 3 Tage Daten nötig).'}</p><div class="row">${PUSH.sub?'<button class="btn sm ghost" data-a="pushTest">Test: Futter</button><button class="btn sm ghost" data-a="pushTestB">Test: Geburtstag</button><button class="btn sm ghost" data-a="pushTestV">Test: Impfung</button><button class="btn sm ghost" data-a="pushTestT">Test: Behandlung</button><button class="btn sm ghost" data-a="pushOff">Deaktivieren</button>':'<button class="btn sm primary" data-a="pushOn">Erinnerungen aktivieren</button>'}</div>`;
+  else b=`<p class="muted">Erinnerung ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstags-Nachrichten (zwei Wochen vorher und am Geburtstag um 09:00 Uhr), Impf-Erinnerungen und Bestands-Warnungen. ${PUSH.slots.length?`Erkannte Zeiten: <b>${PUSH.slots.map(s=>s.time+' → '+s.reminder).join(', ')}</b>.`:'Noch keine Fütterungszeiten erkannt (mindestens 3 Tage Daten nötig).'}</p><div class="row">${PUSH.sub?'<button class="btn sm ghost" data-a="pushTest">Test: Futter</button><button class="btn sm ghost" data-a="pushTestB">Test: Geburtstag</button><button class="btn sm ghost" data-a="pushTestV">Test: Impfung</button><button class="btn sm ghost" data-a="pushTestT">Test: Behandlung</button><button class="btn sm ghost" data-a="pushTestI">Test: Bestand</button><button class="btn sm ghost" data-a="pushOff">Deaktivieren</button>':'<button class="btn sm primary" data-a="pushOn">Erinnerungen aktivieren</button>'}</div>`;
   return card('',b)}
 
 /* ---------- Erinnerungen als Android-Benachrichtigungen (App, local/notify.js) ---------- */
@@ -203,7 +205,7 @@ function notifyCard(){
   <div class="kvr"><span class="muted">Stand</span><b>${u.synced?'Abgeglichen':'Wartet auf Abgleich'}</b></div>
   ${u.synced?'':'<p class="muted fine">Neue Erinnerungen werden erst geplant, wenn die Daten mit dem Server abgeglichen sind, damit nichts erinnert wird, was dort schon erledigt ist. Bereits geplante, noch gültige Erinnerungen bleiben bestehen.</p>'}
   <button class="btn ghost block" style="margin-top:10px" data-a="ntfplan">${ico('repeat',18)} Jetzt neu berechnen</button>`:''}`);
-  o+=card('Testbenachrichtigung',`<p class="muted">Zeigt in wenigen Sekunden eine Beispiel-Nachricht, damit du prüfen kannst, ob sie ankommt.</p><div class="row">${[['feed','Futter'],['bday','Geburtstag'],['vac','Impfung'],['treat','Behandlung']].map(([k,l])=>`<button class="btn sm ghost" data-a="ntfTest" data-k="${k}">${l}</button>`).join('')}</div>`);
+  o+=card('Testbenachrichtigung',`<p class="muted">Zeigt in wenigen Sekunden eine Beispiel-Nachricht, damit du prüfen kannst, ob sie ankommt.</p><div class="row">${[['feed','Futter'],['bday','Geburtstag'],['vac','Impfung'],['treat','Behandlung'],['inv','Bestand']].map(([k,l])=>`<button class="btn sm ghost" data-a="ntfTest" data-k="${k}">${l}</button>`).join('')}</div>`);
   o+=card('Hinweise',`<p class="muted fine">Neu berechnet wird nach dem Abgleich, beim App-Start und nach jeder Änderung. Eine Erinnerung für Futter kann nicht wissen, ob später etwas eingetragen wurde, wenn du die App nicht öffnest.</p><p class="muted fine">Manche Hersteller (z. B. Xiaomi, Huawei, Samsung, OnePlus) beenden Apps im Hintergrund oder verzögern Alarme im Energiesparmodus. Nimm die App in den Android-Einstellungen von der Akku-Optimierung aus und erlaube Benachrichtigungen. Nach einem Neustart des Geräts stellt Android die geplanten Erinnerungen wieder her.</p>`);
   return o}
 E.ntfon=async t=>{const want=t.checked,ok=await Notify.setOn(want);if(want&&!ok)toast('Benachrichtigungen sind nicht erlaubt – erlaube sie in den Android-Einstellungen der App');render()};
