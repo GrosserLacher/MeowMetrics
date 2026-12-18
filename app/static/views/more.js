@@ -71,7 +71,8 @@ Object.assign(E,{
   vetf:T(async t=>{const c=t.closest('[data-vet]'),g=k=>c.querySelector(`[data-vf=${k}]`).value;await API('PUT','/api/vets/'+t.dataset.i,{name:g('name'),address:g('address'),phone:g('phone'),email:g('email')})}),
   pall:t=>{PREFS.autoAll=t.checked?1:0;savePrefs()},
   ft:t=>{FT[t.dataset.k]=t.checked;ftSave()},
-  wz:t=>{if(WZ)WZ[t.dataset.k]=t.checked}});
+  wz:t=>{if(WZ)WZ[t.dataset.k]=t.checked},
+  wzinv:t=>{if(WZ_INV)WZ_INV[t.dataset.k]=t.checked}});
 async function vtSave(t){const x=VT.find(v=>v.key==t.dataset.k);if(!x)return;const e=t.dataset.e;if(e=='vte')x.emoji=[...t.value.trim()][0]||'';if(e=='vtl'&&t.value.trim())x.label=t.value.trim();if(e=='vtr')x.relevant=t.checked;await API('PUT','/api/vomit-types/'+x.key,{label:x.label,emoji:x.emoji,relevant:x.relevant})}
 S.pr={dd:''};
 Object.defineProperty(S.pr,'dd',{get:()=>DD,set:v=>{DD=v},enumerable:true});
@@ -93,16 +94,30 @@ let ftT=null;
 const ftSave=()=>{clearTimeout(ftT);ftT=setTimeout(async()=>{try{await API('PUT','/api/features',{features:FT})}catch(e){try{FT=(await API('GET','/api/features')).features||{}}catch(_){}}render()},250)};
 A.ftgrp=d=>{FG[+d.g][2].forEach(([k])=>{FT[k]=d.v=='1'});ftSave()};
 /* Erst-Auswahl (einmalig pro Benutzer) */
-let WZON=0;
+let WZON=0,WZ_INV=null;
 function renderWizard(){const el=$('#wz');if(!WZ){el.className='';el.innerHTML='';return}el.className='on';
+  const wi=WZ_INV||{inventory_enabled_food:false,inventory_enabled_snacks:false};
+  const invGrp=`<div class="wzg"><div class="lbl">Bestandsverwaltung (Haushalt)</div>`+
+    swc('data-e="wzinv" data-k="inventory_enabled_food"','Bestandsverwaltung für Futter',!!wi.inventory_enabled_food,'Bestand, automatische Abbuchung und Einkaufsliste für Futter')+
+    swc('data-e="wzinv" data-k="inventory_enabled_snacks"','Bestandsverwaltung für Snacks',!!wi.inventory_enabled_snacks,'Bestand, automatische Abbuchung und Einkaufsliste für Snacks')+`</div>`;
   el.innerHTML=`<div class="card wz"><div class="lbl">Sprache / Language</div><div class="chips">${Object.keys((window.I18N||{}).languages||{de:1}).map(k=>chip('wzlang',k,LANG==k,k.toUpperCase())).join('')}</div>
   <h2 class="ph" style="margin-top:16px">Willkommen${window.APP_NAME?' bei '+esc(window.APP_NAME):''}</h2><p>Diese App kann viel – aber nicht jeder Haushalt braucht alles. Wähle jetzt, welche Funktionen du nutzen möchtest.</p>
   <p class="muted">Nicht gewählte Funktionen werden nur ausgeblendet. Gespeicherte Daten gehen nie verloren. Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</p><div class="infobox">Du kannst das jederzeit unter Mehr → Funktionen ändern.</div>
   <div class="row" style="margin:14px 0"><button class="chip sm" data-a="wzall">Alles aktivieren</button><button class="chip sm" data-a="wzbasic">Nur Basis (Füttern & Spucken)</button></div>
-  ${FG.map(g=>`<div class="wzg"><div class="lbl">${g[0]}</div>${ftRows(g,WZ,'wz')}</div>`).join('')}<button class="btn primary block" data-a="wzdone">Los geht’s</button></div>`}
-A.wzall=()=>{FKEYS.forEach(k=>{WZ[k]=true})};A.wzbasic=()=>{FKEYS.forEach(k=>{WZ[k]=['food','snack','drink','vomit'].includes(k)})};A.wzlang=d=>{setLang(d.v)};
-A.wzdone=async()=>{if(!WZ)return false;const f={...WZ};try{await API('PUT','/api/features',{features:f,setup_done:true})}catch(e){return false}FT=f;FT_DONE=true;WZ=null;render();toast('Gespeichert – später änderbar unter Mehr → Funktionen');return false};
-function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));render()}}
+  ${FG.map(g=>`<div class="wzg"><div class="lbl">${g[0]}</div>${ftRows(g,WZ,'wz')}</div>`).join('')}${invGrp}<button class="btn primary block" data-a="wzdone">Los geht’s</button></div>`}
+A.wzall=()=>{FKEYS.forEach(k=>{WZ[k]=true});if(WZ_INV){WZ_INV.inventory_enabled_food=true;WZ_INV.inventory_enabled_snacks=true}};
+A.wzbasic=()=>{FKEYS.forEach(k=>{WZ[k]=['food','snack','drink','vomit'].includes(k)});if(WZ_INV){WZ_INV.inventory_enabled_food=false;WZ_INV.inventory_enabled_snacks=false}};
+A.wzlang=d=>{setLang(d.v)};
+A.wzdone=async()=>{if(!WZ)return false;const f={...WZ},wi=WZ_INV?{...WZ_INV}:null;
+  try{
+    await API('PUT','/api/features',{features:f,setup_done:true});
+    if(wi)await API('PUT','/api/inventory/settings',{inventory_enabled_food:!!wi.inventory_enabled_food,inventory_enabled_snacks:!!wi.inventory_enabled_snacks});
+  }catch(e){return false}
+  FT=f;FT_DONE=true;WZ=null;WZ_INV=null;
+  try{await load()}catch(_){}
+  render();toast('Gespeichert – später änderbar unter Mehr → Funktionen');return false};
+function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
+  WZ_INV={inventory_enabled_food:!!(INV.settings&&INV.settings.inventory_enabled_food),inventory_enabled_snacks:!!(INV.settings&&INV.settings.inventory_enabled_snacks)};render()}}
 
 /* ---------- Darstellung ---------- */
 const NL={bg:'#fdfbff',card:'#ffffff',ink:'#1b1b1f',mut:'#5f5e66',line:'#e3e1ec',onacc:'#ffffff',good:'#1e7a3c',ok:'#1a5fb4',bad:'#b3261e'},ND={bg:'#121316',card:'#1d1e22',ink:'#e4e2e6',mut:'#c7c5d0',line:'#46464f',good:'#7ddb9a',ok:'#9fc4ff',bad:'#ffb4ab'};

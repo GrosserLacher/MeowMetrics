@@ -847,7 +847,20 @@ window.I18N = {
     'Fütterung gespeichert. Bestand war nicht ausreichend und wurde auf 0 Stk. gesetzt.': 'Feeding saved. Stock was insufficient and has been set to 0 pcs.',
     'Notiz zum Einkauf (optional), z. B. Fressnapf': 'Purchase note (optional), e.g. Pet store',
     'Bitte mindestens eine Menge größer als 0 eingeben': 'Please enter at least one quantity greater than 0',
-    'Test: Bestand': 'Test: Stock'
+    'Test: Bestand': 'Test: Stock',
+    'Übergeordnete Standardmenge je Fütterung': 'Global default amount per feeding',
+    'Gilt für alle Hersteller und Sorten, bei denen keine eigene Standardmenge hinterlegt ist.': 'Applies to all manufacturers and varieties without their own default amount.',
+    'Globale Standardmenge gespeichert': 'Global default amount saved',
+    'Hersteller-Standardmenge gespeichert': 'Manufacturer default amount saved',
+    'Hersteller nutzt wieder den globalen Standard': 'Manufacturer now inherits global default again',
+    'Auf Lager': 'In stock',
+    'Ohne Bestand': 'Out of stock',
+    'Standard': 'Default',
+    'Eigene': 'Custom',
+    'Global': 'Global',
+    'Reine Erinnerungsliste: Zeigt automatisch alle überwachten Artikel mit Bestand ≤ Mindestbestand, gruppiert nach Hersteller. Einkäufe werden separat über „Einkauf verbuchen“ eingebucht.': 'Reminder list only: automatically shows monitored items with stock ≤ minimum stock, grouped by manufacturer. Purchases are booked separately via “Book purchase”.',
+    'Bitte je Tier eine gültige Zahl größer als 0 eingeben (oder leer lassen für Standard).': 'Please enter a valid number greater than 0 per pet (or leave empty for default).',
+    'Menge je Tier muss größer als 0 sein (oder leer für Standard)': 'Amount per pet must be greater than 0 (or empty for default)'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */

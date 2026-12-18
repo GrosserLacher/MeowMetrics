@@ -63,7 +63,7 @@ def test_migration_is_idempotent_and_backfills(tmp_path):
         assert uid(c, "rating_levels", "score = 3") == "rl:3"
         assert uid(c, "health_fields", "name = 'Gewicht'") == "hf:Gewicht"
         log1 = c.execute("SELECT COUNT(*) FROM sync_log").fetchone()[0]
-        assert log1 == sum(v for k, v in counts.items() if k != 'settings') + 3   # + default_drink, inventory_enabled_food/snacks
+        assert log1 == sum(v for k, v in counts.items() if k != 'settings') + 4   # + default_drink, inventory_enabled_food/snacks, inventory_default_amount_h
         c.close()
         sync.migrate_sync()      # zweiter Lauf ändert nichts
         c = connect(path)

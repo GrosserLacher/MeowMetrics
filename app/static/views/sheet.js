@@ -17,11 +17,26 @@ const menuTiles=()=>{const t=[];
   if(ft('treatment')&&CATS.length)t.push({k:'tstart',i:'steth',t:'Behandlung starten',d:'Neue Behandlung oder Post-OP-Phase'});
   if(ft('petinfo')&&CATS.length)t.push({k:'pinfo',i:'paw',t:'Tierinfo',d:'Stammdaten, Impfstatus, Notfall-Info und Tierarzt (nur lesend)'});
   return t};
-const defPortionStr=fid=>{const it=invItem(fid);return fmtDec(it?it.default_amount_per_pet:1)};
-const feedInit=kind=>{const ks=['food','snack','drink'].filter(ft);kind=kind||ks[0]||'food';const ms=CAT[kind]||[];let m=ms[0],f=m&&m.foods[0];
+const feedFoodStock=fid=>{const it=invItem(fid);return it?Math.round((Number(it.current_stock)||0)*100):0};
+const feedAlpha=(a,b)=>String(a||'').localeCompare(String(b||''),LOCALE(),{sensitivity:'base'});
+function sortedFeedCatalog(kind){
+  const raw=CAT[kind]||[];
+  if(!invOn(kind))return raw.map(m=>({...m,hasStock:false,foods:[...(m.foods||[])].sort((a,b)=>feedAlpha(a.name,b.name))})).sort((a,b)=>feedAlpha(a.name,b.name));
+  return raw.map(m=>{
+    const foods=[...(m.foods||[])].map(f=>({...f,stockH:feedFoodStock(f.id)})).sort((a,b)=>{
+      const as=a.stockH>0?0:1,bs=b.stockH>0?0:1;
+      return as-bs||feedAlpha(a.name,b.name);
+    });
+    return{...m,hasStock:foods.some(f=>f.stockH>0),foods};
+  }).sort((a,b)=>{
+    const as=a.hasStock?0:1,bs=b.hasStock?0:1;
+    return as-bs||feedAlpha(a.name,b.name);
+  });
+}
+const feedInit=kind=>{const ks=['food','snack','drink'].filter(ft);kind=kind||ks[0]||'food';const ms=sortedFeedCatalog(kind);let m=ms[0],f=m&&m.foods[0];
   if(kind=='drink'){const x=ms.find(q=>q.foods.some(z=>z.name==DD));if(x){m=x;f=x.foods.find(z=>z.name==DD)}}
-  return{t:'feed',kind,sel:selAll(),man:m?m.id:'',food:f?f.id:'',portion:f&&invOn(kind)?defPortionStr(f.id):'',ts:nowIso(),note:'',dm:false,ms:{},saving:false}};
-const purchaseInit=onlyLow=>({t:'purchase',q:'',kind:'all',onlyLow:!!onlyLow,qty:{},note:'',saving:false});
+  return{t:'feed',kind,sel:selAll(),man:m?m.id:'',food:f?f.id:'',catPortions:{},ts:nowIso(),note:'',dm:false,ms:{},saving:false}};
+const purchaseInit=onlyLow=>({t:'purchase',q:'',kind:'all',onlyLow:!!onlyLow,qty:{},co:{},note:'',saving:false});
 const medsInit=()=>({t:'meds',sel:selAll()&&Object.fromEntries(Object.keys(selAll()).map(k=>[k,1])),med:MEDS[0]?MEDS[0].id:'',dose:MEDS[0]?MEDS[0].dose:'',wf:false,ts:nowIso(),note:''});
 const incInit=()=>{const ty=incTypes()[0];return{t:'inc',ty:ty?ty[0]:'vomit',cat:CATS[0]?CATS[0].name:'Unbekannt',vtype:'food',bristol:null,flags:{},fkind:'skin',loc:'',note:'',ts:nowIso(),files:[],pv:[]}};
 const measInit=()=>({t:'meas',cat:CATS[0]?CATS[0].name:'',f:HF.fields[0]?HF.fields[0].id:'',val:'',ts:nowIso(),note:''});
@@ -46,33 +61,76 @@ function renderSheet(){const el=$('#sheet'),s=S.sh;
 SH.menu=()=>['Was möchtest du tun?',`<div class="tiles">${menuTiles().map(t=>`<button class="tile" data-a="m_${t.k}" ${t.k=='tlog'?'':''}><span class="ti">${ico(t.i,26)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`,''];
 
 /* ---------- Füttern ---------- */
-const rateBlock=(s,t='Wie hat’s geschmeckt?')=>Object.keys(s.sel).length?sect(t,Object.keys(s.sel).map(n=>`<div class="rate"><b>${esc(n)}</b><div class="rts">${RL.map(r=>`<button type="button" class="rt r${rc(r.score)} ${s.sel[n]==r.score?'on':''}" data-a="frate" data-c="${esc(n)}" data-v="${r.score}">${r.emoji?`<span class="em">${esc(r.emoji)}</span>`:''}<span>${esc(r.label)}</span></button>`).join('')}</div></div>`).join('')):'';
+const feedShowQty=s=>invOn(s.kind)&&s.food&&s.food!='new'&&(!s.edit||s.oldTracked||s.trackNow);
+function feedEffectiveDefH(s){
+  const it=invItem(s.food);
+  return Math.round((Number(it?it.default_amount_per_pet:invGlobalDef())||1)*100);
+}
+function feedCatPortionsCheck(s){
+  const names=Object.keys(s.sel||{}),defH=feedEffectiveDefH(s),cp=s.catPortions||{};
+  let totalH=0,valid=true;
+  const per={};
+  for(const n of names){
+    const raw=cp[n]==null?'':String(cp[n]).trim();
+    if(raw===''){per[n]=defH;totalH+=defH}
+    else{const h=parseDecH(raw);if(h==null||h<=0){valid=false;per[n]=null}else{per[n]=h;totalH+=h}}
+  }
+  return{valid,totalH,defH,per,names};
+}
+const rateBlock=(s,t='Wie hat’s geschmeckt?')=>{
+  const names=Object.keys(s.sel||{});
+  if(!names.length)return'';
+  const showQty=feedShowQty(s),defStr=showQty?fmtDec(feedEffectiveDefH(s)/100):'';
+  const cp=s.catPortions||{};
+  return sect(t,names.map(n=>`<div class="rate"><div class="rate-head"><b>${esc(n)}</b>${showQty?`<label class="pet-qty" title="Menge für ${esc(n)} (leer = Standard ${esc(defStr)} Stk.)"><input type="text" inputmode="decimal" data-catqty="${esc(n)}" value="${esc(cp[n]==null?'':cp[n])}" placeholder="${esc(defStr)}"><span>Stk.</span></label>`:''}</div><div class="rts">${RL.map(r=>`<button type="button" class="rt r${rc(r.score)} ${s.sel[n]==r.score?'on':''}" data-a="frate" data-c="${esc(n)}" data-v="${r.score}">${r.emoji?`<span class="em">${esc(r.emoji)}</span>`:''}<span>${esc(r.label)}</span></button>`).join('')}</div></div>`).join('')+(showQty?`<div id="feed-inv-prev">${feedInvPreviewHtml(s)}</div>`:''));
+};
 const groupBtns=a=>{if(CATS.length<2)return'';const ca=CATS.filter(c=>c.sp!='dog'),dg=CATS.filter(c=>c.sp=='dog'),b=(k,l)=>`<button type="button" class="chip sm" data-a="${a}" data-v="${k}">${l}</button>`;
   return`<div class="row" style="margin-top:8px">${b('all','Alle ('+CATS.length+')')}${ca.length&&dg.length?(ca.length>1?b('cat','Alle Katzen'):'')+(dg.length>1?b('dog','Alle Hunde'):''):''}</div>`};
 function feedInvPreviewHtml(s){
-  if(!invOn(s.kind)||!s.food||s.food=='new')return'';
-  const it=invItem(s.food),n=Object.keys(s.sel||{}).length,pH=parseDecH(s.portion);
+  if(!feedShowQty(s))return'';
+  const it=invItem(s.food);
   if(!it)return'';
-  if(pH==null||pH<=0)return`<div class="warnbox">Bitte eine gültige Menge größer als 0 eingeben.</div>`;
-  const reqH=pH*n;
+  const chk=feedCatPortionsCheck(s);
+  if(!chk.names.length)return'';
+  if(!chk.valid)return`<div class="warnbox">Bitte je Tier eine gültige Zahl größer als 0 eingeben (oder leer lassen für Standard).</div>`;
+  const reqH=chk.totalH;
   let availH=Math.round((Number(it.current_stock)||0)*100);
   if(s.edit&&s.oldTracked&&String(s.oldFid)==String(s.food))availH+=Math.round((Number(s.oldDeducted)||0)*100);
   const newH=Math.max(0,availH-reqH),capped=reqH>availH;
-  const line=`${n} ${n==1?'Tier':'Tiere'} × ${fmtDec(pH/100)} Stk. = <b>${fmtDec(reqH/100)} Stk.</b> Abzug (Bestand: ${fmtDec(availH/100)} → <b>${fmtDec(newH/100)} Stk.</b>)`;
+  const vals=chk.names.map(n=>chk.per[n]),uniq=new Set(vals);
+  const expr=uniq.size==1
+    ? `${chk.names.length} ${chk.names.length==1?'Tier':'Tiere'} × ${fmtDec(vals[0]/100)} Stk. = <b>${fmtDec(reqH/100)} Stk.</b>`
+    : `${chk.names.map(n=>`${esc(n)} ${fmtDec(chk.per[n]/100)}`).join(' + ')} = <b>${fmtDec(reqH/100)} Stk.</b>`;
+  const srcHint=`Standard: ${fmtDec(chk.defH/100)} Stk. (${invSrcLabel(it.default_amount_source)}) · Leer = Standard`;
+  const line=`${expr} Abzug (Bestand: ${fmtDec(availH/100)} → <b>${fmtDec(newH/100)} Stk.</b>)<br><small class="muted">${esc(srcHint)}</small>`;
   return capped
     ? `<div class="warnbox">${line}<br><small>Bestand reicht nicht aus und wird auf 0 Stk. gekappt – Fütterung kann trotzdem gespeichert werden.</small></div>`
     : `<div class="infobox">${line}</div>`;
 }
-function feedInvBlock(s){
+function feedUntrackedNote(s){
   if(!invOn(s.kind)||!s.food||s.food=='new')return'';
   if(s.edit&&!s.oldTracked&&!s.trackNow){
     return sect('Bestand',`<p class="muted fine" style="margin-top:0">Diese ältere Fütterung wurde ohne Bestandsverwaltung gespeichert.</p><button type="button" class="chip sm" data-a="ftracknow">Jetzt vom Bestand abbuchen</button>`);
   }
-  const pH=parseDecH(s.portion);
-  return sect('Menge pro Tier (Stk.)',
-    `<div class="chips">${INV_QUICK.map(v=>chip('fport',String(v),pH===Math.round(v*100),fmtDec(v))).join('')}</div>`+
-    `<div class="inl"><input type="text" inputmode="decimal" data-b="sh.portion" value="${esc(s.portion)}" placeholder="z. B. 0,5 oder 1"><span class="unit">Stk.</span></div>`+
-    `<div id="feed-inv-prev">${feedInvPreviewHtml(s)}</div>`);
+  return'';
+}
+function renderManOptions(ms,curId,useInv){
+  const opt=x=>`<option value="${x.id}" ${x.id==curId?'selected':''}>${esc(x.name)}</option>`;
+  if(!useInv)return ms.map(opt).join('');
+  const withS=ms.filter(x=>x.hasStock),noS=ms.filter(x=>!x.hasStock);
+  if(withS.length&&noS.length){
+    return`<optgroup label="Auf Lager">${withS.map(opt).join('')}</optgroup><optgroup label="Ohne Bestand">${noS.map(opt).join('')}</optgroup>`;
+  }
+  return ms.map(opt).join('');
+}
+function renderFoodOptions(fs,curId,useInv){
+  const opt=x=>`<option value="${x.id}" ${x.id==curId?'selected':''}>${esc(x.name)}${useInv?` (${fmtDec((x.stockH||0)/100)} Stk.)`:''}</option>`;
+  if(!useInv)return fs.map(opt).join('');
+  const withS=fs.filter(x=>x.stockH>0),noS=fs.filter(x=>!(x.stockH>0));
+  if(withS.length&&noS.length){
+    return`<optgroup label="Auf Lager">${withS.map(opt).join('')}</optgroup><optgroup label="Ohne Bestand">${noS.map(opt).join('')}</optgroup>`;
+  }
+  return fs.map(opt).join('');
 }
 const medPicker=s=>{
   const chips=MEDS.map(m=>chip('fmed',m.id,m.id in s.ms,esc(m.name))).join('');
@@ -80,43 +138,49 @@ const medPicker=s=>{
   return`<div class="row">${chips}${chip('nmedtog','',s.nmed,ico('plus',14)+' Neu','data-x')}</div>${s.nmed?newMedForm():''}${rows}${MEDS.length||s.nmed?'':'<p class="muted">Noch kein Präparat angelegt.</p>'}`};
 const newMedForm=()=>`<div class="inl wrap">${inp('sh.nmn',{ph:'Name des Präparats'})}${inp('sh.nmd',{ph:'Menge, z. B. 1 oder 20'})}<input type="text" list="ulist" data-b="sh.nmu" value="${esc(S.sh.nmu||'')}" placeholder="Einheit, z. B. Tablette, mg">${unitList()}<button type="button" class="btn sm primary" data-a="newmed">OK</button></div>`;
 SH.feed=s=>{
-  const ks=['food','snack','drink'].filter(ft),KN={food:'Futter',snack:'Snacks',drink:'Getränke'},ms=CAT[s.kind]||[],m=ms.find(x=>x.id==s.man),fs=m?m.foods:[];
+  const ks=['food','snack','drink'].filter(ft),KN={food:'Futter',snack:'Snacks',drink:'Getränke'},useInv=invOn(s.kind),ms=sortedFeedCatalog(s.kind),m=ms.find(x=>x.id==s.man),fs=m?m.foods:[];
   const names=[...new Set([...CATS.map(c=>c.name),...Object.keys(s.sel)])];
   let b='';
   if(!s.edit&&ks.length>1)b+=seg(ks.map(k=>[k,KN[k],k=='food'?'bowl':k=='snack'?'cookie':'glass']),s.kind,'fkind');
   if(!CATS.length)return[s.edit?'Fütterung bearbeiten':'Füttern',empty('paw','Noch kein Tier','Lege zuerst ein Tier an.',`<button class="btn primary" data-a="newpet">Tier anlegen</button>`),''];
   b+=sect('Wer hat gefressen?',`<div class="chips">${names.map(n=>achip(n,n in s.sel,'fcat')).join('')}</div>${groupBtns('fgrp')}`);
   b+=sect(s.kind=='snack'?'Welcher Snack?':s.kind=='drink'?'Welches Getränk?':'Welches Futter?',
-    `<select data-b="sh.man" data-ch="fman">${ms.map(x=>`<option value="${x.id}" ${x.id==s.man?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="new" ${s.man=='new'?'selected':''}>+ Neuen Hersteller anlegen …</option></select>`+
+    `<select data-b="sh.man" data-ch="fman">${renderManOptions(ms,s.man,useInv)}<option value="new" ${s.man=='new'?'selected':''}>+ Neuen Hersteller anlegen …</option></select>`+
     (s.man=='new'||!ms.length?`<div class="inl">${inp('sh.nn',{ph:'Name des Herstellers'})}<button type="button" class="btn sm primary" data-a="fnewman">OK</button></div>`:'')+
-    (m?`<div style="height:8px"></div><select data-b="sh.food" data-ch="ffood">${fs.map(x=>`<option value="${x.id}" ${x.id==s.food?'selected':''}>${esc(x.name)}</option>`).join('')}<option value="new" ${s.food=='new'?'selected':''}>+ Neue Sorte anlegen …</option></select>`:'')+
+    (m?`<div style="height:8px"></div><select data-b="sh.food" data-ch="ffood">${renderFoodOptions(fs,s.food,useInv)}<option value="new" ${s.food=='new'?'selected':''}>+ Neue Sorte anlegen …</option></select>`:'')+
     (m&&(s.food=='new'||!fs.length)?`<div class="inl">${inp('sh.nfn',{ph:'Name der Sorte'})}<button type="button" class="btn sm primary" data-a="fnewfood">OK</button></div>`:''));
-  b+=feedInvBlock(s);
+  b+=feedUntrackedNote(s);
   b+=rateBlock(s);
   if(!s.edit&&ft('meds'))b+=sect('Präparat',sw('sh.dm','Präparat zusammen mit dieser Fütterung gegeben',true)+(s.dm?medPicker(s):'<p class="muted">Gabe ohne Fütterung erfasst du über Eintragen → Präparat.</p>'));
   b+=sect('Zeitpunkt & Notiz',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional), z. B. nur halbe Portion'})}`);
-  const needPortion=invOn(s.kind)&&(!s.edit||s.oldTracked||s.trackNow);
-  const portOk=!needPortion||(parseDecH(s.portion)>0);
+  const portOk=!feedShowQty(s)||feedCatPortionsCheck(s).valid;
   const ok=!s.saving&&Object.keys(s.sel).length&&s.food&&s.food!='new'&&s.man!='new'&&portOk;
   return[s.edit?'Fütterung bearbeiten':'Füttern',b,`<button class="btn primary block" id="fsave-btn" data-a="fsave" ${ok?'':'disabled'}>${ico('check',18)} ${s.edit?'Änderungen speichern':'Fütterung speichern'}</button>`]};
 A.fkind=d=>{S.sh=feedInit(d.v)};
 A.fcat=d=>{const s=S.sh;d.v in s.sel?delete s.sel[d.v]:s.sel[d.v]=NR()};
 A.fgrp=d=>{CATS.filter(c=>d.v=='all'||(d.v=='dog')==(c.sp=='dog')).forEach(c=>{S.sh.sel[c.name]=S.sh.sel[c.name]||NR()})};
 A.frate=d=>{S.sh.sel[d.c]=+d.v};
-A.fport=d=>{if(S.sh)S.sh.portion=fmtDec(Number(d.v))};
-A.ftracknow=()=>{if(S.sh){S.sh.trackNow=true;S.sh.portion=defPortionStr(S.sh.food)}};
-A.fman=v=>{const s=S.sh,m=(CAT[s.kind]||[]).find(x=>x.id==v);s.food=m&&m.foods[0]?m.foods[0].id:'';if(invOn(s.kind)&&s.food)s.portion=defPortionStr(s.food)};
-A.ffood=v=>{const s=S.sh;if(invOn(s.kind)&&v&&v!='new')s.portion=defPortionStr(v)};
+A.ftracknow=()=>{if(S.sh){S.sh.trackNow=true;S.sh.catPortions={}}};
+A.fman=v=>{const s=S.sh,m=sortedFeedCatalog(s.kind).find(x=>x.id==v);s.food=m&&m.foods[0]?m.foods[0].id:'';if(!s.edit)s.catPortions={}};
+A.ffood=()=>{if(S.sh&&!S.sh.edit)S.sh.catPortions={}};
 A.fnewman=T(async()=>{const s=S.sh,n=(s.nn||'').trim();if(!n)return;const r=await API('POST','/api/catalog/manufacturers',{name:n,kind:s.kind});return()=>{s.man=r.id;s.food='';s.nn=''}});
-A.fnewfood=T(async()=>{const s=S.sh,n=(s.nfn||'').trim();if(!n||!s.man)return;const r=await API('POST','/api/foods',{manufacturer_id:ID(s.man),name:n});return()=>{s.food=r.id;s.nfn='';if(invOn(s.kind))s.portion=defPortionStr(r.id)}});
+A.fnewfood=T(async()=>{const s=S.sh,n=(s.nfn||'').trim();if(!n||!s.man)return;const r=await API('POST','/api/foods',{manufacturer_id:ID(s.man),name:n});return()=>{s.food=r.id;s.nfn=''}});
 A.fmed=d=>{const s=S.sh;if(d.v in s.ms)delete s.ms[d.v];else{const m=MEDS.find(x=>x.id==d.v);s.ms[d.v]=m?m.dose:''}};
 A.nmedtog=()=>{S.sh.nmed=!S.sh.nmed};
 A.newmed=T(async()=>{const s=S.sh,n=(s.nmn||'').trim();if(!n)return;const r=await API('POST','/api/meds',{name:n,dose:s.nmd||'',unit:s.nmu||''});return()=>{if(s.t=='feed')s.ms[r.id]=s.nmd||'';else{s.med=r.id;s.dose=s.nmd||''}s.nmed=false;s.nmn='';s.nmd='';s.nmu=''}});
 const feedPend=(kind,mid,fid,cats,note,ts)=>{const m=(CAT[kind]||[]).find(x=>x.id==mid),f=m&&m.foods.find(x=>x.id==fid);return{t:'feed',kind,mid,fid,man:m?m.name:'',food:f?f.name:'',cats:{...cats},note,ts}};
+function buildCatPortionsPayload(s){
+  const names=Object.keys(s.sel||{}),cp=s.catPortions||{},out={};
+  for(const n of names){
+    const raw=cp[n]==null?'':String(cp[n]).trim();
+    if(raw===''){out[n]=null}
+    else{const h=parseDecH(raw);if(h==null||h<=0)return null;out[n]=h/100}
+  }
+  return out;
+}
 A.fsave=T(async()=>{const s=S.sh;if(!s||s.saving)return;const names=Object.keys(s.sel);if(!names.length||!s.food)return;const ts=s.ts||nowIso();
   const body={cat_ratings:s.sel,manufacturer_id:ID(s.man),food_id:ID(s.food),notes:s.note,timestamp:ts,kind:s.kind};
-  const sendPortion=invOn(s.kind)&&(!s.edit||s.oldTracked||s.trackNow);
-  if(sendPortion){const pH=parseDecH(s.portion);if(pH==null||pH<=0){toast('Menge pro Tier muss größer als 0 sein');return}body.portion_per_pet=pH/100}
+  if(feedShowQty(s)){const cp=buildCatPortionsPayload(s);if(!cp){toast('Menge je Tier muss größer als 0 sein (oder leer für Standard)');return}body.cat_portions=cp}
   s.saving=true;render();
   let res=null;
   try{
@@ -156,39 +220,64 @@ SH.purchase=s=>{
     if(s.onlyLow&&!it.is_below_min)return false;
     if(q&&!(it.item_name||'').toLowerCase().includes(q))return false;
     return true;
-  }).sort((a,b)=>(b.is_below_min?1:0)-(a.is_below_min?1:0)||(a.current_stock-b.current_stock));
+  });
+
+  // Rein alphabetisch nach Hersteller und innerhalb jedes Herstellers alphabetisch nach Sorte gruppieren
+  const gMap=new Map();
+  list.forEach(it=>{
+    const key=String(it.manufacturer_id);
+    if(!gMap.has(key))gMap.set(key,{id:it.manufacturer_id,name:it.manufacturer_name,kind:it.kind,items:[]});
+    gMap.get(key).items.push(it);
+  });
+  const groups=[...gMap.values()]
+    .sort((a,b)=>feedAlpha(a.name,b.name))
+    .map(g=>({...g,items:g.items.sort((a,b)=>feedAlpha(a.name,b.name))}));
 
   let b=`<p class="muted" style="margin-top:0">Buche gekaufte Futter- und Snack-Päckchen (Stk.) in einem Schritt ein.</p>`;
   b+=`<div class="inl" style="margin-top:0;margin-bottom:8px"><input type="text" id="pq" data-b="sh.q" value="${esc(s.q||'')}" placeholder="Hersteller oder Sorte suchen …">${s.q?`<button type="button" class="ib" data-a="pqclr" aria-label="Suche leeren">${ico('x',16)}</button>`:''}</div>`;
   b+=`<div class="chips" style="margin-bottom:10px">${kindOpts.length>2?kindOpts.map(([k,l])=>chip('pkind',k,s.kind==k,l)).join(''):''}${chip('plow','',s.onlyLow,'Nur unter Mindestbestand')}</div>`;
 
   if(!items.length)b+=empty('box','Keine Artikel','Lege zuerst Hersteller und Sorten im Katalog an.','');
-  else if(!list.length)b+=empty('filter','Keine Treffer','Keine Artikel für diesen Filter gefunden.','');
-  else b+=`<div class="purch-list">${list.map(it=>{
-    const raw=s.qty[it.food_id]||'',qH=parseDecH(raw),curH=Math.round((Number(it.current_stock)||0)*100);
-    const has=qH!=null&&qH>0,nextH=has?curH+qH:curH;
-    return`<div class="purch-row ${it.is_below_min?'low':''} ${has?'picked':''}">
-      <div class="row between nowrap" style="margin-bottom:6px">
-        <div class="grow">
-          <b>${esc(it.name)}</b> <span class="muted">· ${esc(it.manufacturer_name)}</span>
-          <small class="muted">${esc(KL[it.kind]||it.kind)} · Bestand: <b>${esc(fmtStk(it.current_stock))}</b>${it.min_stock!=null?` · Min: ${esc(fmtStk(it.min_stock))}`:''}</small>
+  else if(!groups.length)b+=empty('filter','Keine Treffer','Keine Artikel für diesen Filter gefunden.','');
+  else b+=`<div class="purch-groups">${groups.map(g=>{
+    const collapsed=!!(s.co&&s.co['m'+g.id]);
+    const pickedH=g.items.reduce((acc,it)=>{const h=parseDecH(s.qty[it.food_id]);return acc+(h!=null&&h>0?h:0)},0);
+    return`<div class="purch-man">
+    <button type="button" class="row between nowrap inv-man-tog purch-man-head" style="width:100%;margin-bottom:${collapsed?0:10}px" data-a="pcoll" data-id="m${g.id}">
+      <span class="row nowrap grow" style="gap:8px">
+        <span class="ib sm">${ico(collapsed?'chev':'back',15)}</span>
+        <span class="row" style="gap:6px"><b>${esc(g.name)}</b>${pill(KL[g.kind]||g.kind)}${pickedH>0?pill('+'+fmtDec(pickedH/100)+' Stk.','good'):''}</span>
+      </span>
+      <span class="muted fine" style="margin:0;flex:none">${g.items.length} ${g.items.length==1?'Sorte':'Sorten'}</span>
+    </button>
+    ${collapsed?'':`<div class="purch-list">${g.items.map(it=>{
+      const raw=s.qty[it.food_id]||'',qH=parseDecH(raw),curH=Math.round((Number(it.current_stock)||0)*100);
+      const has=qH!=null&&qH>0,nextH=has?curH+qH:curH;
+      return`<div class="purch-row ${it.is_below_min?'low':''} ${has?'picked':''}">
+        <div class="row between nowrap" style="margin-bottom:6px">
+          <div class="grow">
+            <b>${esc(it.name)}</b>
+            <small class="muted">Bestand: <b>${esc(fmtStk(it.current_stock))}</b>${it.min_stock!=null?` · Min: ${esc(fmtStk(it.min_stock))}`:''}</small>
+          </div>
+          ${it.is_below_min?pill(it.current_stock<=0?'Leer':'Knapp',it.current_stock<=0?'bad':'ok'):''}
         </div>
-        ${it.is_below_min?pill(it.current_stock<=0?'Leer':'Knapp',it.current_stock<=0?'bad':'ok'):''}
-      </div>
-      <div class="inl" style="margin-top:0">
-        <input type="text" inputmode="decimal" data-b="sh.qty.${it.food_id}" data-pid="${it.food_id}" value="${esc(raw)}" placeholder="0">
-        <span class="unit">Stk.</span>
-        ${[1,2,5,10].map(n=>`<button type="button" class="chip sm" data-a="padd" data-id="${it.food_id}" data-n="${n}">+${n}</button>`).join('')}
-        ${has?`<button type="button" class="ib dng" data-a="pclr" data-id="${it.food_id}" aria-label="Entfernen">${ico('x',14)}</button>`:''}
-      </div>
-      <div class="purch-prev" id="purch-prev-${it.food_id}">${has?`<small>Vorschau: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk(nextH/100))}</b></small>`:''}</div>
-    </div>`;
+        <div class="inl" style="margin-top:0">
+          <input type="text" inputmode="decimal" data-b="sh.qty.${it.food_id}" data-pid="${it.food_id}" value="${esc(raw)}" placeholder="0">
+          <span class="unit">Stk.</span>
+          ${[1,2,5,10].map(n=>`<button type="button" class="chip sm" data-a="padd" data-id="${it.food_id}" data-n="${n}">+${n}</button>`).join('')}
+          ${has?`<button type="button" class="ib dng" data-a="pclr" data-id="${it.food_id}" aria-label="Entfernen">${ico('x',14)}</button>`:''}
+        </div>
+        <div class="purch-prev" id="purch-prev-${it.food_id}">${has?`<small>Vorschau: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk(nextH/100))}</b></small>`:''}</div>
+      </div>`;
+    }).join('')}</div>`}
+  </div>`;
   }).join('')}</div>`;
   b+=`<div style="margin-top:10px">${inp('sh.note',{ph:'Notiz zum Einkauf (optional), z. B. Fressnapf'})}</div>`;
   return['Einkauf verbuchen',b,`<div id="purch-foot">${purchaseFootHtml(s)}</div>`]};
 A.pkind=d=>{if(S.sh)S.sh.kind=d.v};
 A.plow=()=>{if(S.sh)S.sh.onlyLow=!S.sh.onlyLow};
 A.pqclr=()=>{if(S.sh)S.sh.q=''};
+A.pcoll=d=>{if(S.sh){S.sh.co=S.sh.co||{};S.sh.co[d.id]=!S.sh.co[d.id]}};
 A.padd=d=>{const s=S.sh;if(!s)return;const cur=parseDecH(s.qty[d.id])||0,add=Math.round(Number(d.n)*100);s.qty[d.id]=fmtDec((cur+add)/100)};
 A.pclr=d=>{if(S.sh)delete S.sh.qty[d.id]};
 A.psave=T(async()=>{const s=S.sh;if(!s||s.saving)return;const sel=purchaseSelected(s);if(!sel.length){toast('Bitte mindestens eine Menge größer als 0 eingeben');return}
@@ -286,8 +375,8 @@ A.efsave=T(async()=>{const s=S.sh,b={timestamp:s.ts,notes:s.note};if(s.kind=='st
 /* Öffnen aus dem Verlauf */
 A.edit=d=>{
   if(d.k=='f'){const b=B0.find(x=>String(x.id)==String(d.id));if(!b)return;const ms=CAT[b.kind]||[];
-    const port=b.portion!=null?fmtDec(b.portion):(b.invTracked&&invOn(b.kind)?defPortionStr(b.fid):'');
-    S.sh={t:'feed',edit:b.id,kind:b.kind,sel:{...b.cats},man:b.mid||(ms[0]&&ms[0].id)||'',food:b.fid||'',portion:port,oldTracked:!!b.invTracked,oldDeducted:b.deducted||0,oldFid:b.fid,trackNow:false,ts:toLocal(b.ts),note:b.note,dm:false,ms:{},saving:false}}
+    const cp={};if(b.invTracked&&b.catPortions)Object.entries(b.catPortions).forEach(([c,v])=>{if(v!=null)cp[c]=fmtDec(v)});
+    S.sh={t:'feed',edit:b.id,kind:b.kind,sel:{...b.cats},man:b.mid||(ms[0]&&ms[0].id)||'',food:b.fid||'',catPortions:cp,oldTracked:!!b.invTracked,oldDeducted:b.deducted||0,oldFid:b.fid,trackNow:false,ts:toLocal(b.ts),note:b.note,dm:false,ms:{},saving:false}}
   else if(d.k=='m'){const m=MG0.find(x=>String(x.id)==String(d.id));if(m)S.sh={t:'emed',id:m.id,med:m.med,cats:m.cats,dose:m.dose,wf:m.wf,ts:toLocal(m.ts),note:m.note}}
   else if(d.k=='v'){const v=V0.find(x=>String(x.id)==String(d.id));if(v)S.sh={t:'evomit',id:v.id,cat:v.cat,vtype:v.type,ts:toLocal(v.ts),note:v.note,img:v.img,rm:false,files:[]}}
   else{const f=FD0.find(x=>String(x.id)==String(d.id));if(f)S.sh={t:'efind',id:f.id,kind:f.kind,cat:f.cat,bristol:f.bristol,flags:Object.fromEntries(f.flags.map(k=>[k,true])),loc:f.loc,note:f.note,ts:toLocal(f.ts)}}};
@@ -295,20 +384,24 @@ A.del=d=>{const url={f:'/api/feedings/batch/',m:'/api/med-logs/batch/',v:'/api/v
   ask('Eintrag löschen?','Dieser Eintrag wird endgültig gelöscht.',T(async()=>{await API('DELETE',url+encodeURIComponent(d.id));return()=>toast('Gelöscht')}));return false};
 /* Schnell-Aktionen (Heute) */
 const lastFood=()=>[...B0].filter(x=>x.kind=='food').sort((a,c)=>c.ts-a.ts)[0];
-const repPost=T(async(b,sel,ts,portion)=>{const t2=ts||nowIso();
+const repPost=T(async(b,sel,ts,catPortions)=>{const t2=ts||nowIso();
   const body={cat_ratings:sel,manufacturer_id:b.mid,food_id:b.fid,notes:'',timestamp:t2,kind:'food'};
-  if(invOn('food')){const p=portion!=null?portion:(b.portion!=null?b.portion:(invItem(b.fid)?invItem(b.fid).default_amount_per_pet:1));body.portion_per_pet=p}
+  if(invOn('food')&&catPortions)body.cat_portions=catPortions;
   const r=await mut('POST','/api/feedings',body,null,feedPend('food',b.mid,b.fid,sel,'',t2));
   const capped=!!(r&&r.inventory&&r.inventory.capped);
   return()=>toast(capped?'Fütterung gespeichert. Bestand war nicht ausreichend und wurde auf 0 Stk. gesetzt.':okMsg('Wie zuletzt gefüttert: '+b.food))});
-A.repeat=()=>{const b=lastFood();if(!b)return;const port=b.portion!=null?fmtDec(b.portion):defPortionStr(b.fid);if(PREFS.repeatSkip){repPost(b,{...b.cats},null,b.portion!=null?b.portion:null);return}S.sh={t:'rep',b,kind:'food',food:b.fid,sel:{...b.cats},portion:port,ts:nowIso(),skip:false,saving:false}};
-SH.rep=s=>['Wie zuletzt füttern',`<p class="muted"><b>${esc(s.b.food)}</b> · ${esc(s.b.man)}</p>`+feedInvBlock(s)+rateBlock({sel:s.sel},'Wie war die Akzeptanz?')+
+A.repeat=()=>{const b=lastFood();if(!b)return;
+  const cpStr={},cpNum={};
+  Object.keys(b.cats).forEach(c=>{const v=b.catPortions&&b.catPortions[c]!=null?b.catPortions[c]:null;if(v!=null){cpStr[c]=fmtDec(v);cpNum[c]=v}else cpNum[c]=null});
+  if(PREFS.repeatSkip){repPost(b,{...b.cats},null,b.invTracked?cpNum:null);return}
+  S.sh={t:'rep',b,kind:'food',food:b.fid,sel:{...b.cats},catPortions:b.invTracked?cpStr:{},ts:nowIso(),skip:false,saving:false}};
+SH.rep=s=>['Wie zuletzt füttern',`<p class="muted"><b>${esc(s.b.food)}</b> · ${esc(s.b.man)}</p>`+rateBlock(s,'Wie war die Akzeptanz?')+
   sect('Zeitpunkt',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}">`)+
   sw('sh.skip','Künftig nicht mehr fragen – Bewertung 1:1 übernehmen')+'<p class="muted fine">Das lässt sich jederzeit unter Mehr → Darstellung → Eingabe wieder einschalten.</p>',
-  `<button class="btn primary block" id="fsave-btn" data-a="repsave" ${s.saving||(invOn('food')&&!(parseDecH(s.portion)>0))?'disabled':''}>${ico('check',18)} Fütterung speichern</button>`];
+  `<button class="btn primary block" id="fsave-btn" data-a="repsave" ${s.saving||(feedShowQty(s)&&!feedCatPortionsCheck(s).valid)?'disabled':''}>${ico('check',18)} Fütterung speichern</button>`];
 A.repsave=T(async()=>{const s=S.sh;if(!s||s.saving)return;const t2=s.ts||nowIso();
   const body={cat_ratings:s.sel,manufacturer_id:s.b.mid,food_id:s.b.fid,notes:'',timestamp:t2,kind:'food'};
-  if(invOn('food')){const pH=parseDecH(s.portion);if(pH==null||pH<=0){toast('Menge pro Tier muss größer als 0 sein');return}body.portion_per_pet=pH/100}
+  if(feedShowQty(s)){const cp=buildCatPortionsPayload(s);if(!cp){toast('Menge je Tier muss größer als 0 sein (oder leer für Standard)');return}body.cat_portions=cp}
   s.saving=true;render();
   try{
     const r=await mut('POST','/api/feedings',body,null,feedPend('food',s.b.mid,s.b.fid,s.sel,'',t2));
