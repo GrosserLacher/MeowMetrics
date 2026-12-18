@@ -36,7 +36,7 @@ function sortedFeedCatalog(kind){
 const feedInit=kind=>{const ks=['food','snack','drink'].filter(ft);kind=kind||ks[0]||'food';const ms=sortedFeedCatalog(kind);let m=ms[0],f=m&&m.foods[0];
   if(kind=='drink'){const x=ms.find(q=>q.foods.some(z=>z.name==DD));if(x){m=x;f=x.foods.find(z=>z.name==DD)}}
   return{t:'feed',kind,sel:selAll(),man:m?m.id:'',food:f?f.id:'',catPortions:{},ts:nowIso(),note:'',dm:false,ms:{},saving:false}};
-const purchaseInit=onlyLow=>({t:'purchase',q:'',kind:'all',onlyLow:!!onlyLow,qty:{},note:'',saving:false});
+const purchaseInit=onlyLow=>({t:'purchase',q:'',kind:'all',onlyLow:!!onlyLow,qty:{},co:{},note:'',saving:false});
 const medsInit=()=>({t:'meds',sel:selAll()&&Object.fromEntries(Object.keys(selAll()).map(k=>[k,1])),med:MEDS[0]?MEDS[0].id:'',dose:MEDS[0]?MEDS[0].dose:'',wf:false,ts:nowIso(),note:''});
 const incInit=()=>{const ty=incTypes()[0];return{t:'inc',ty:ty?ty[0]:'vomit',cat:CATS[0]?CATS[0].name:'Unbekannt',vtype:'food',bristol:null,flags:{},fkind:'skin',loc:'',note:'',ts:nowIso(),files:[],pv:[]}};
 const measInit=()=>({t:'meas',cat:CATS[0]?CATS[0].name:'',f:HF.fields[0]?HF.fields[0].id:'',val:'',ts:nowIso(),note:''});
@@ -239,9 +239,18 @@ SH.purchase=s=>{
 
   if(!items.length)b+=empty('box','Keine Artikel','Lege zuerst Hersteller und Sorten im Katalog an.','');
   else if(!groups.length)b+=empty('filter','Keine Treffer','Keine Artikel für diesen Filter gefunden.','');
-  else b+=`<div class="purch-groups">${groups.map(g=>`<div class="purch-man">
-    <div class="row between nowrap purch-man-head"><div class="row" style="gap:6px"><b>${esc(g.name)}</b>${pill(KL[g.kind]||g.kind)}</div><span class="muted fine" style="margin:0">${g.items.length} ${g.items.length==1?'Sorte':'Sorten'}</span></div>
-    <div class="purch-list">${g.items.map(it=>{
+  else b+=`<div class="purch-groups">${groups.map(g=>{
+    const collapsed=!!(s.co&&s.co['m'+g.id]);
+    const pickedH=g.items.reduce((acc,it)=>{const h=parseDecH(s.qty[it.food_id]);return acc+(h!=null&&h>0?h:0)},0);
+    return`<div class="purch-man">
+    <button type="button" class="row between nowrap inv-man-tog purch-man-head" style="width:100%;margin-bottom:${collapsed?0:10}px" data-a="pcoll" data-id="m${g.id}">
+      <span class="row nowrap grow" style="gap:8px">
+        <span class="ib sm">${ico(collapsed?'chev':'back',15)}</span>
+        <span class="row" style="gap:6px"><b>${esc(g.name)}</b>${pill(KL[g.kind]||g.kind)}${pickedH>0?pill('+'+fmtDec(pickedH/100)+' Stk.','good'):''}</span>
+      </span>
+      <span class="muted fine" style="margin:0;flex:none">${g.items.length} ${g.items.length==1?'Sorte':'Sorten'}</span>
+    </button>
+    ${collapsed?'':`<div class="purch-list">${g.items.map(it=>{
       const raw=s.qty[it.food_id]||'',qH=parseDecH(raw),curH=Math.round((Number(it.current_stock)||0)*100);
       const has=qH!=null&&qH>0,nextH=has?curH+qH:curH;
       return`<div class="purch-row ${it.is_below_min?'low':''} ${has?'picked':''}">
@@ -260,13 +269,15 @@ SH.purchase=s=>{
         </div>
         <div class="purch-prev" id="purch-prev-${it.food_id}">${has?`<small>Vorschau: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk(nextH/100))}</b></small>`:''}</div>
       </div>`;
-    }).join('')}</div>
-  </div>`).join('')}</div>`;
+    }).join('')}</div>`}
+  </div>`;
+  }).join('')}</div>`;
   b+=`<div style="margin-top:10px">${inp('sh.note',{ph:'Notiz zum Einkauf (optional), z. B. Fressnapf'})}</div>`;
   return['Einkauf verbuchen',b,`<div id="purch-foot">${purchaseFootHtml(s)}</div>`]};
 A.pkind=d=>{if(S.sh)S.sh.kind=d.v};
 A.plow=()=>{if(S.sh)S.sh.onlyLow=!S.sh.onlyLow};
 A.pqclr=()=>{if(S.sh)S.sh.q=''};
+A.pcoll=d=>{if(S.sh){S.sh.co=S.sh.co||{};S.sh.co[d.id]=!S.sh.co[d.id]}};
 A.padd=d=>{const s=S.sh;if(!s)return;const cur=parseDecH(s.qty[d.id])||0,add=Math.round(Number(d.n)*100);s.qty[d.id]=fmtDec((cur+add)/100)};
 A.pclr=d=>{if(S.sh)delete S.sh.qty[d.id]};
 A.psave=T(async()=>{const s=S.sh;if(!s||s.saving)return;const sel=purchaseSelected(s);if(!sel.length){toast('Bitte mindestens eine Menge größer als 0 eingeben');return}
