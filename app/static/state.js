@@ -2,9 +2,11 @@
 const H=36e5,DC=['#f4b183','#a8d5ba','#b9a8e8','#f2a7c3','#9fcbe8','#e8d08a'];
 let ME=null,PREFS={ui:{}},LANG='de',FT={},FT_DONE=true,MULTI=false,HD=false,WZ=null;
 let VTYPES=[],CATS=[],CAT={food:[],snack:[],drink:[]},B0=[],B=[],V0=[],V=[],MG0=[],MG=[],FD0=[],FD=[],MEDS=[],VT=[],RL=[],DD='Wasser',HF={fields:[],birthdays:{}},HV=[],VAC=[],TR=[],VETS=[],PRF={};
+let INV={settings:{inventory_enabled_food:false,inventory_enabled_snacks:false},items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
 const KL={food:'Futter',snack:'Snack',drink:'Getränk'};
 const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
   fl:{cat:'all',kind:'all',n:60},an:{kind:'food',cat:'all'},hv:{f:null,r:180},
+  invTab:'stock',invFl:{kind:'all',status:'all',q:''},invEdit:null,invMov:{},invHomeExp:false,
   vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null};
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -25,6 +27,15 @@ const hm=t=>new Date(t).toLocaleTimeString(LOCALE(),{hour:'2-digit',minute:'2-di
 const fmt=t=>{const d=new Date(t),n=new Date(),dd=Math.round((new Date(n.getFullYear(),n.getMonth(),n.getDate())-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);return(dd==0?'Heute':dd==1?'Gestern':d.toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit'}))+', '+hm(t)};
 const dFmt=x=>x?new Date(x+'T00:00').toLocaleDateString(LOCALE(),{day:'2-digit',month:'2-digit',year:'numeric'}):'–';
 const nf=x=>Number(x).toLocaleString(LOCALE(),{maximumFractionDigits:2});
+const invOn=k=>k=='food'?!!(INV.settings&&INV.settings.inventory_enabled_food):k=='snack'?!!(INV.settings&&INV.settings.inventory_enabled_snacks):false;
+const invAny=()=>invOn('food')||invOn('snack');
+const invItem=fid=>(INV.items||[]).find(x=>String(x.food_id)==String(fid))||null;
+const fmtStk=v=>nf(Math.round((Number(v)||0)*100)/100)+(LANG=='en'?' pcs':' Stk.');
+const fmtDec=v=>nf(Math.round((Number(v)||0)*100)/100);
+function parseDecH(raw){if(raw===null||raw===undefined)return null;const s=String(raw).trim().replace(',','.');if(!s||!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s))return null;
+  const neg=s[0]=='-',u=s.replace(/^[+-]/,''),[w,f='']=u.split('.'),f3=(f+'000').slice(0,3);
+  const h=parseInt(w||'0',10)*100+parseInt(f3.slice(0,2),10)+(parseInt(f3[2],10)>=5?1:0);return neg?-h:h}
+const INV_QUICK=[0.25,0.5,0.75,1];
 const ageText=b=>{if(!b)return'';const d=new Date(b+'T00:00'),n=new Date();let y=n.getFullYear()-d.getFullYear(),m=n.getMonth()-d.getMonth();if(n.getDate()<d.getDate())m--;if(m<0){y--;m+=12}if(y<0)return'';
   if(y>0)return y+(y==1?' Jahr':' Jahre')+(m?', '+m+(m==1?' Monat':' Monate'):'');if(m>0)return m+(m==1?' Monat':' Monate');const t=Math.max(0,Math.floor((n-d)/864e5));return t+(t==1?' Tag':' Tage')};
 const catByName=n=>CATS.find(c=>c.name==n);
@@ -71,8 +82,12 @@ async function load(cacheOnly){
   const mp=l=>l.map(m=>({id:m.id,name:m.name,foods:m.foods}));
   CAT={food:mp(d.food),snack:mp(d.snack),drink:mp(d.drink)};
   const gm={};
-  d.feedings.forEach(f=>{const k=f.batch_id||'s'+f.id;(gm[k]=gm[k]||{id:f.batch_id||f.id,ts:new Date(f.timestamp).getTime(),kind:f.kind||'food',mid:f.manufacturer_id,fid:f.food_id,man:f.manufacturer_name,food:f.food_name,cats:{},note:f.notes||'',by:f.created_by_name||''}).cats[f.cat_name]=f.rating});
-  B0=Object.values(gm);
+  d.feedings.forEach(f=>{const k=f.batch_id||'s'+f.id;const g=gm[k]=gm[k]||{id:f.batch_id||f.id,ts:new Date(f.timestamp).getTime(),kind:f.kind||'food',mid:f.manufacturer_id,fid:f.food_id,man:f.manufacturer_name,food:f.food_name,cats:{},note:f.notes||'',by:f.created_by_name||'',portion:null,deductedH:0,invTracked:false};
+    g.cats[f.cat_name]=f.rating;
+    if(f.portion_per_pet_h!=null)g.portion=Math.round(Number(f.portion_per_pet_h))/100;
+    if(f.inventory_deducted_h)g.deductedH+=Math.max(0,Number(f.inventory_deducted_h)||0);
+    if(f.inventory_tracked)g.invTracked=true});
+  B0=Object.values(gm).map(g=>({...g,deducted:Math.round(g.deductedH)/100}));
   V0=d.vomits.map(x=>({id:x.id,ts:new Date(x.timestamp).getTime(),cat:x.cat_name,type:x.vomit_type||'food',note:x.notes||'',by:x.created_by_name||'',img:MU(x.image_path)}));
   RL=[...d.rating_levels].sort((a,b)=>b.score-a.score);
   VT=d.vomit_types.map(x=>({key:x.key,label:x.label,emoji:x.emoji||'',relevant:!!x.relevant,hidden:!!x.hidden}));
@@ -84,6 +99,7 @@ async function load(cacheOnly){
   FD0=d.findings.map(x=>({id:x.id,cat:x.cat_name,kind:x.kind,bristol:x.bristol,flags:x.details||[],loc:x.location||'',ts:new Date(x.timestamp).getTime(),note:x.notes||'',by:x.created_by_name||'',imgs:(x.images||[]).map(MU)}));
   const fx=d.features||{};FT=fx.features||{};FT_DONE=!!fx.setup_done;MULTI=(fx.users||1)>1;
   HF=d.health_overview||{fields:[],birthdays:{}};HV=d.health_values||[];VAC=d.vaccinations||[];TR=d.treatments||[];VETS=d.vets||[];
+  INV=d.inventory||{settings:{inventory_enabled_food:false,inventory_enabled_snacks:false},items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
   await applyPending();
   applyHide();
   if(typeof maybeWizard=='function')maybeWizard();

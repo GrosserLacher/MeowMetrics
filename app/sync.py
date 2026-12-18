@@ -74,7 +74,8 @@ REGISTRY: List[Spec] = [
                   "THEN 'man:seed:' || {n}name END"),
     # Beispieldaten (Hersteller, Sorten) und das Standardgetränk haben feste Kennungen, damit sie sich zwischen Geräten
     # nicht verdoppeln. Wird eine solche Kennung schon benutzt, vergibt der Trigger eine zufällige.
-    Spec("foods", ["manufacturer_id", "name"], refs={"manufacturer_id": "manufacturers"},
+    Spec("foods", ["manufacturer_id", "name", "stock_h", "min_stock_h", "default_amount_h", "inventory_updated_at"],
+         refs={"manufacturer_id": "manufacturers"},
          uid_expr="CASE WHEN (SELECT uid FROM manufacturers WHERE id = {n}manufacturer_id) LIKE 'man:%' "
                   "THEN 'food:' || (SELECT uid FROM manufacturers WHERE id = {n}manufacturer_id) || ':' || {n}name END"),
     Spec("meds", ["name", "dose", "unit", "hidden", "sort"]),
@@ -84,9 +85,11 @@ REGISTRY: List[Spec] = [
          uid_expr="CASE WHEN {n}builtin = 1 THEN 'hf:' || {n}name END"),
     Spec("vaccine_types", ["name", "builtin", "hidden", "sort"],
          uid_expr="CASE WHEN {n}builtin = 1 THEN 'vac:' || {n}name END"),
-    Spec("settings", ["key", "value"], uid_expr="'set:' || {n}key", where="{n}key = 'default_drink'"),
+    Spec("settings", ["key", "value"], uid_expr="'set:' || {n}key",
+         where="{n}key IN ('default_drink', 'inventory_enabled_food', 'inventory_enabled_snacks')"),
     Spec("feedings", ["batch_id", "cat_name", "manufacturer_id", "food_id", "manufacturer_name", "food_name", "rating",
-                      "notes", "timestamp", "kind", "created_by_name"],
+                      "notes", "timestamp", "kind", "created_by_name", "portion_per_pet_h",
+                      "inventory_requested_h", "inventory_deducted_h", "inventory_tracked"],
          refs={"manufacturer_id": "manufacturers", "food_id": "foods"}, catname=True),
     Spec("vomits", ["cat_name", "vomit_type", "timestamp", "notes", "image_path", "created_by_name"], catname=True),
     Spec("findings", ["cat_name", "kind", "bristol", "details", "location", "timestamp", "notes", "images",
@@ -101,6 +104,10 @@ REGISTRY: List[Spec] = [
                         "created_by_name"], refs={"cat_id": "cats"}),
     Spec("treatment_logs", ["treatment_id", "timestamp", "log_type", "value_comment", "created_by_name"],
          refs={"treatment_id": "treatments"}),
+    Spec("inventory_movements", ["food_id", "manufacturer_name", "food_name", "kind", "movement_type",
+                                 "delta_requested_h", "delta_actual_h", "stock_before_h", "stock_after_h",
+                                 "feeding_batch_id", "note", "created_at", "created_by_name"],
+         refs={"food_id": "foods"}),
 ]
 SPEC: Dict[str, Spec] = {s.name: s for s in REGISTRY}
 ORDER = {s.name: i for i, s in enumerate(REGISTRY)}

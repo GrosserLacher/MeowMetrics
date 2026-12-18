@@ -36,8 +36,9 @@ try:
     from app.findings import router as findings_router, migrate_findings
     from app.vets import router as vets_router, migrate_vets, list_vets
     from app.features import router as features_router, migrate_features
+    from app.inventory import router as inventory_router, migrate_inventory
     from app import audit
-    from app import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m
+    from app import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m
     from app.push import router as push_router, start_scheduler
     from app.sync import router as sync_router, migrate_sync
     from app.report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
@@ -50,8 +51,9 @@ except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from findings import router as findings_router, migrate_findings
     from vets import router as vets_router, migrate_vets, list_vets
     from features import router as features_router, migrate_features
+    from inventory import router as inventory_router, migrate_inventory
     import audit
-    import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m
+    import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m
     from push import router as push_router, start_scheduler
     from sync import router as sync_router, migrate_sync
     from report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
@@ -189,6 +191,8 @@ migrate_vets()                  # Tierarztpraxen (Adressbuch) + Zuordnung zu den
 app.include_router(vets_router)
 app.include_router(features_router)   # Funktionen ein-/ausschalten + Erst-Auswahl (pro Benutzer)
 migrate_features()
+migrate_inventory()             # Bestandsverwaltung (Futter & Snacks, Bewegungsverlauf, Einstellungen)
+app.include_router(inventory_router)
 audit.migrate()                 # Spalten created_by / created_by_name (wer hat's eingetragen)
 migrate_sync()                  # Sync-Fundament: uid, Feld-Zeitstempel, Trigger (muss nach allen anderen Migrationen laufen)
 app.include_router(sync_router)  # /api/sync, /api/media
@@ -229,6 +233,7 @@ def bootstrap(request: Request):
         "treatments": health_m.list_treatments(cat_id=None, active=None),
         "vets": list_vets(),
         "vaccine_types": health_m.list_vaccine_types(),
+        "inventory": inventory_m.bootstrap_data(),
     }
 app.include_router(push_router)  # Push-Erinnerung (braucht das Paket "pywebpush")
 app.include_router(report_router)  # Bericht-Export mit Mehrfachauswahl (Futter, Snacks, Getränke, Spucken, Gesundheit)
@@ -595,6 +600,8 @@ class SettingsUpdate(BaseModel):
     rating_2: Optional[str] = None
     rating_1: Optional[str] = None
     setup_completed: Optional[str] = None
+    inventory_enabled_food: Optional[object] = None
+    inventory_enabled_snacks: Optional[object] = None
 
 class InitialSetupPayload(BaseModel):
     language: str
@@ -627,6 +634,7 @@ class FeedingBatchPayload(BaseModel):
     notes: Optional[str] = ""
     timestamp: Optional[str] = None
     kind: Optional[str] = "food"        # food | snack | drink
+    portion_per_pet: Optional[float] = None
 
 
 # ======================= SETTINGS & ERST-SETUP =======================
@@ -644,7 +652,11 @@ def update_settings(data: SettingsUpdate):
     conn = get_db()
     for k, v in data.dict(exclude_unset=True).items():
         if v is not None:
-            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, str(v).strip()))
+            if k in ("inventory_enabled_food", "inventory_enabled_snacks"):
+                val = "1" if inventory_m.parse_bool_setting(v) else "0"
+            else:
+                val = str(v).strip()
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, val))
     conn.commit()
     conn.close()
     return get_settings()
@@ -856,7 +868,7 @@ def delete_food(food_id: int):
 
 # ======================= FÜTTERUNGEN (Futter, Snacks, Getränke) =======================
 
-def _write_feedings(c, batch_id: str, data: FeedingBatchPayload, creator=None):
+def _write_feedings(c, batch_id: str, data: FeedingBatchPayload, creator=None, inv_info=None, row_deductions=None):
     man = c.execute("SELECT name FROM manufacturers WHERE id = ?", (data.manufacturer_id,)).fetchone()
     food = c.execute("SELECT name FROM foods WHERE id = ?", (data.food_id,)).fetchone()
     if not man or not food:
@@ -868,13 +880,19 @@ def _write_feedings(c, batch_id: str, data: FeedingBatchPayload, creator=None):
     kind = data.kind if data.kind in KINDS else "food"
     ids = []
     uid, uname = creator if creator else audit.who()
-    for cat_name, rating in data.cat_ratings.items():
+    tracked = 1 if (inv_info and inv_info.get("tracked")) else 0
+    portion_h = inv_info.get("portion_per_pet_h") if (inv_info and tracked) else None
+    req_per_row_h = portion_h if (tracked and portion_h is not None) else 0
+    deds = row_deductions if row_deductions is not None else (inv_info.get("row_deductions_h", []) if inv_info else [])
+    for idx, (cat_name, rating) in enumerate(data.cat_ratings.items()):
+        ded_h = deds[idx] if idx < len(deds) else 0
         c.execute("""
             INSERT INTO feedings (batch_id, cat_name, manufacturer_id, food_id, manufacturer_name,
-                                  food_name, rating, notes, timestamp, kind, created_by, created_by_name)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                  food_name, rating, notes, timestamp, kind, created_by, created_by_name,
+                                  portion_per_pet_h, inventory_requested_h, inventory_deducted_h, inventory_tracked)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (batch_id, cat_name, data.manufacturer_id, data.food_id, man["name"], food["name"],
-              rating, data.notes, ts, kind, uid, uname))
+              rating, data.notes, ts, kind, uid, uname, portion_h, req_per_row_h, ded_h, tracked))
         ids.append(c.lastrowid)
     return ids
 
@@ -896,22 +914,50 @@ def create_feeding(data: FeedingBatchPayload):
     if not data.cat_ratings:
         raise HTTPException(status_code=400, detail="Mindestens ein Tier auswählen")
     conn = get_db()
+    events = []
+    inv_info = {}
     try:
+        c = conn.cursor()
         batch_id = str(uuid.uuid4())
-        ids = _write_feedings(conn.cursor(), batch_id, data)
+        kind = data.kind if data.kind in KINDS else "food"
+        man = c.execute("SELECT name FROM manufacturers WHERE id = ?", (data.manufacturer_id,)).fetchone()
+        food = c.execute("SELECT name FROM foods WHERE id = ?", (data.food_id,)).fetchone()
+        if not man or not food:
+            raise HTTPException(status_code=400, detail="Hersteller oder Sorte ungültig")
+        top = max_score()
+        if any(not 1 <= r <= top for r in data.cat_ratings.values()):
+            raise HTTPException(status_code=400, detail=f"Bewertung muss zwischen 1 und {top} liegen")
+        inv_info, events = inventory_m.apply_feeding_deduction(
+            c,
+            food_id=data.food_id,
+            kind=kind,
+            pet_count=len(data.cat_ratings),
+            portion_per_pet=data.portion_per_pet,
+            batch_id=batch_id,
+        )
+        ids = _write_feedings(c, batch_id, data, inv_info=inv_info)
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
-    return {"status": "ok", "batch_id": batch_id, "created": ids}
+    alerts = inventory_m.notify_events(events) if events else []
+    res = {"status": "ok", "batch_id": batch_id, "created": ids}
+    if inv_info.get("tracked"):
+        res["inventory"] = inventory_m.format_feeding_inventory_response(inv_info, alerts)
+    return res
 
 
 @app.put("/api/feedings/batch/{batch_id}")
 def update_feeding_batch(batch_id: str, data: FeedingBatchPayload):
     """Bearbeitet eine Runde. Vorhandene Zeilen werden aktualisiert (stabile Kennung für den Sync), entfernte Tiere
-    gelöscht, neue Tiere ergänzt. Der ursprüngliche Ersteller bleibt erhalten."""
+    gelöscht, neue Tiere ergänzt. Der ursprüngliche Ersteller bleibt erhalten. Bestandsänderungen laufen atomar mit."""
     if not data.cat_ratings:
         raise HTTPException(status_code=400, detail="Mindestens ein Tier auswählen")
     conn = get_db()
+    events = []
+    inv_info = {}
     try:
         c = conn.cursor()
         man = c.execute("SELECT name FROM manufacturers WHERE id = ?", (data.manufacturer_id,)).fetchone()
@@ -921,37 +967,83 @@ def update_feeding_batch(batch_id: str, data: FeedingBatchPayload):
         top = max_score()
         if any(not 1 <= r <= top for r in data.cat_ratings.values()):
             raise HTTPException(status_code=400, detail=f"Bewertung muss zwischen 1 und {top} liegen")
-        old = c.execute("SELECT id, cat_name, created_by, created_by_name FROM feedings WHERE batch_id = ? ORDER BY id",
-                        (batch_id,)).fetchall()
+        old = c.execute(
+            """SELECT id, cat_name, food_id, kind, portion_per_pet_h, inventory_deducted_h,
+                      inventory_tracked, created_by, created_by_name
+               FROM feedings WHERE batch_id = ? ORDER BY id""",
+            (batch_id,),
+        ).fetchall()
         existing = {r["cat_name"]: r["id"] for r in old}
         ts = data.timestamp or datetime.now().strftime("%Y-%m-%dT%H:%M")
         kind = data.kind if data.kind in KINDS else "food"
+        creator = (old[0]["created_by"], old[0]["created_by_name"]) if old else None
+
+        inv_info, events = inventory_m.apply_feeding_update(
+            c,
+            batch_id=batch_id,
+            old_rows=old,
+            new_food_id=data.food_id,
+            new_kind=kind,
+            new_pet_count=len(data.cat_ratings),
+            portion_per_pet=data.portion_per_pet,
+            creator=creator,
+        )
+        tracked = 1 if inv_info.get("tracked") else 0
+        portion_h = inv_info.get("portion_per_pet_h") if tracked else None
+        req_per_row_h = portion_h if (tracked and portion_h is not None) else 0
+        deds = inv_info.get("row_deductions_h", [0] * len(data.cat_ratings))
+
+        # Verteilung der Abzugswerte konsistent über bestehende und neue Zeilen
+        ded_iter = iter(deds)
         for cat_name, rating in data.cat_ratings.items():
             if cat_name in existing:
+                ded_h = next(ded_iter, 0)
                 c.execute("""UPDATE feedings SET manufacturer_id = ?, food_id = ?, manufacturer_name = ?, food_name = ?,
-                             rating = ?, notes = ?, timestamp = ?, kind = ? WHERE id = ?""",
+                             rating = ?, notes = ?, timestamp = ?, kind = ?,
+                             portion_per_pet_h = ?, inventory_requested_h = ?, inventory_deducted_h = ?, inventory_tracked = ?
+                             WHERE id = ?""",
                           (data.manufacturer_id, data.food_id, man["name"], food["name"], rating, data.notes, ts, kind,
-                           existing[cat_name]))
+                           portion_h, req_per_row_h, ded_h, tracked, existing[cat_name]))
         for cat_name, rid in existing.items():
             if cat_name not in data.cat_ratings:
                 c.execute("DELETE FROM feedings WHERE id = ?", (rid,))
         added = {n: r for n, r in data.cat_ratings.items() if n not in existing}
         if added:
+            added_deds = [next(ded_iter, 0) for _ in added]
             sub = FeedingBatchPayload(cat_ratings=added, manufacturer_id=data.manufacturer_id, food_id=data.food_id,
-                                      notes=data.notes, timestamp=ts, kind=kind)
-            _write_feedings(c, batch_id, sub, (old[0]["created_by"], old[0]["created_by_name"]) if old else None)
+                                      notes=data.notes, timestamp=ts, kind=kind, portion_per_pet=data.portion_per_pet)
+            _write_feedings(c, batch_id, sub, creator, inv_info=inv_info, row_deductions=added_deds)
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
-    return {"status": "ok"}
+    alerts = inventory_m.notify_events(events) if events else []
+    res = {"status": "ok"}
+    if inv_info.get("tracked"):
+        res["inventory"] = inventory_m.format_feeding_inventory_response(inv_info, alerts)
+    return res
 
 
 @app.delete("/api/feedings/batch/{batch_id}")
 def delete_feeding_batch(batch_id: str):
     conn = get_db()
-    conn.execute("DELETE FROM feedings WHERE batch_id = ?", (batch_id,))
-    conn.commit()
-    conn.close()
+    try:
+        c = conn.cursor()
+        old = c.execute(
+            """SELECT id, food_id, inventory_deducted_h, inventory_tracked, created_by, created_by_name
+               FROM feedings WHERE batch_id = ? ORDER BY id""",
+            (batch_id,),
+        ).fetchall()
+        inventory_m.apply_feeding_delete(c, batch_id=batch_id, old_rows=old)
+        c.execute("DELETE FROM feedings WHERE batch_id = ?", (batch_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
     return {"status": "deleted"}
 
 

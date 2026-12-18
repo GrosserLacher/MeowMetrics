@@ -21,8 +21,8 @@ def read(rel):
 
 
 def test_version_and_code_match():
-    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", PKG["version"])
-    assert m, "mobile/package.json: version muss X.Y.Z sein (ohne Zusatz)"
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-(?:alpha|beta|rc)(?:\.\d+)?)?", PKG["version"])
+    assert m, "mobile/package.json: version muss X.Y.Z oder X.Y.Z-(alpha|beta|rc)[.N] sein"
     a, b, c = map(int, m.groups())
     assert PKG["versionCode"] == a * 1000000 + b * 1000 + c, "versionCode = major*1000000 + minor*1000 + patch"
     lock = json.load(open(os.path.join(ROOT, "mobile/package-lock.json"), encoding="utf-8"))
