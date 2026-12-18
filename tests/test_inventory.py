@@ -78,9 +78,15 @@ def test_low_stock_trigger_matrix(old_h, new_h, min_h, enabled, expected):
 # ======================= INTEGRATION: SETTINGS-TOGGLES =======================
 
 def test_settings_toggles_isolate_categories_and_preserve_data(client):
-    # Standard: beide AUS, globaler Standard 1.0 Stk.
+    # Standard: beide AUS, getrennte globale Standards je 1.0 Stk.
     st = client.get("/api/inventory/settings").json()
-    assert st == {"inventory_enabled_food": False, "inventory_enabled_snacks": False, "default_amount_per_pet": 1.0}
+    assert st == {
+        "inventory_enabled_food": False,
+        "inventory_enabled_snacks": False,
+        "default_amount_food": 1.0,
+        "default_amount_snacks": 1.0,
+        "default_amount_per_pet": 1.0,
+    }
 
     food_mid, food_id = _make_item(client, "InvManFood", "Lachs-Test", "food")
     snack_mid, snack_id = _make_item(client, "InvManSnack", "Knusper-Test", "snack")
@@ -495,6 +501,42 @@ def test_three_level_default_inheritance(client):
 
     # Globalen Standard wieder auf 1,0 zurücksetzen
     assert client.put("/api/inventory/settings", json={"default_amount_per_pet": 1.0}).status_code == 200
+
+
+def test_separate_global_defaults_for_food_and_snacks(client):
+    assert client.put("/api/inventory/settings", json={
+        "inventory_enabled_food": True,
+        "inventory_enabled_snacks": True,
+        "default_amount_food": 0.75,
+        "default_amount_snacks": 0.25,
+    }).status_code == 200
+    st = client.get("/api/inventory/settings").json()
+    assert st["default_amount_food"] == 0.75
+    assert st["default_amount_snacks"] == 0.25
+
+    f_mid, f_id = _make_item(client, "SepGlobFood", "Futter-A", "food")
+    s_mid, s_id = _make_item(client, "SepGlobSnack", "Snack-A", "snack")
+    assert _stock(client, f_id)["default_amount_per_pet"] == 0.75
+    assert _stock(client, f_id)["default_amount_source"] == "global"
+    assert _stock(client, s_id)["default_amount_per_pet"] == 0.25
+    assert _stock(client, s_id)["default_amount_source"] == "global"
+
+    # Fütterung ohne explizite Portion nutzt den jeweiligen globalen Standard (Futter 0,75 vs. Snack 0,25)
+    assert client.patch(f"/api/inventory/{f_id}", json={"target_stock": 5}).status_code == 200
+    assert client.patch(f"/api/inventory/{s_id}", json={"target_stock": 5}).status_code == 200
+    rf = client.post("/api/feedings", json={
+        "cat_ratings": {"Luna": 3, "Milo": 3},
+        "manufacturer_id": f_mid, "food_id": f_id, "kind": "food",
+        "timestamp": "2026-12-08T08:00",
+    })
+    rs = client.post("/api/feedings", json={
+        "cat_ratings": {"Luna": 3, "Milo": 3},
+        "manufacturer_id": s_mid, "food_id": s_id, "kind": "snack",
+        "timestamp": "2026-12-08T09:00",
+    })
+    assert rf.json()["inventory"]["actual_deducted"] == 1.5   # 2 x 0,75
+    assert rs.json()["inventory"]["actual_deducted"] == 0.5   # 2 x 0,25
+    assert client.put("/api/inventory/settings", json={"default_amount_food": 1.0, "default_amount_snacks": 1.0}).status_code == 200
 
 
 def test_per_pet_individual_portions_deduct_edit_and_delete(client):

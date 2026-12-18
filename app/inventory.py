@@ -218,10 +218,14 @@ def migrate_inventory():
     c.execute("CREATE INDEX IF NOT EXISTS ix_inv_mov_food ON inventory_movements (food_id, created_at DESC)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_inv_mov_batch ON inventory_movements (feeding_batch_id)")
 
-    # Globale Kategorie-Schalter (Default: AUS / '0') und globale Standardmenge (Default: 100 = 1 Stk.)
+    # Globale Kategorie-Schalter (Default: AUS / '0') und getrennte globale Standardmengen (Default: 100 = 1 Stk.)
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_enabled_food', '0')")
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_enabled_snacks', '0')")
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_default_amount_h', ?)", (str(DEFAULT_AMOUNT_H),))
+    legacy_row = c.execute("SELECT value FROM settings WHERE key = 'inventory_default_amount_h'").fetchone()
+    legacy_val = legacy_row["value"] if legacy_row and str(legacy_row["value"]).isdigit() and int(legacy_row["value"]) > 0 else str(DEFAULT_AMOUNT_H)
+    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_default_amount_food_h', ?)", (legacy_val,))
+    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_default_amount_snacks_h', ?)", (legacy_val,))
     conn.commit()
     conn.close()
 
@@ -234,30 +238,45 @@ def parse_bool_setting(val: Any) -> bool:
     return str(val or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def get_global_default_amount_h(conn) -> int:
-    row = conn.execute("SELECT value FROM settings WHERE key = 'inventory_default_amount_h'").fetchone()
+def _parse_pos_int(val: Any, fallback: int = DEFAULT_AMOUNT_H) -> int:
     try:
-        v = int(row["value"]) if row else DEFAULT_AMOUNT_H
-        return v if v > 0 else DEFAULT_AMOUNT_H
+        v = int(val)
+        return v if v > 0 else fallback
     except (TypeError, ValueError):
-        return DEFAULT_AMOUNT_H
+        return fallback
+
+
+def get_global_default_amounts_h(conn) -> Dict[str, int]:
+    rows = conn.execute(
+        "SELECT key, value FROM settings WHERE key IN ('inventory_default_amount_h', 'inventory_default_amount_food_h', 'inventory_default_amount_snacks_h')"
+    ).fetchall()
+    m = {r["key"]: r["value"] for r in rows}
+    legacy = _parse_pos_int(m.get("inventory_default_amount_h"), DEFAULT_AMOUNT_H)
+    return {
+        "food": _parse_pos_int(m.get("inventory_default_amount_food_h"), legacy),
+        "snack": _parse_pos_int(m.get("inventory_default_amount_snacks_h"), legacy),
+    }
+
+
+def get_global_default_amount_h(conn, kind: str = "food") -> int:
+    g = get_global_default_amounts_h(conn)
+    return g["snack"] if kind == "snack" else g["food"]
 
 
 def get_inventory_settings(conn) -> Dict[str, Any]:
     rows = conn.execute(
-        "SELECT key, value FROM settings WHERE key IN ('inventory_enabled_food', 'inventory_enabled_snacks', 'inventory_default_amount_h')"
+        "SELECT key, value FROM settings WHERE key IN ('inventory_enabled_food', 'inventory_enabled_snacks', 'inventory_default_amount_h', 'inventory_default_amount_food_h', 'inventory_default_amount_snacks_h')"
     ).fetchall()
     m = {r["key"]: r["value"] for r in rows}
-    try:
-        g_h = int(m.get("inventory_default_amount_h", DEFAULT_AMOUNT_H))
-        if g_h <= 0:
-            g_h = DEFAULT_AMOUNT_H
-    except (TypeError, ValueError):
-        g_h = DEFAULT_AMOUNT_H
+    legacy = _parse_pos_int(m.get("inventory_default_amount_h"), DEFAULT_AMOUNT_H)
+    food_h = _parse_pos_int(m.get("inventory_default_amount_food_h"), legacy)
+    snacks_h = _parse_pos_int(m.get("inventory_default_amount_snacks_h"), legacy)
     return {
         "inventory_enabled_food": parse_bool_setting(m.get("inventory_enabled_food", "0")),
         "inventory_enabled_snacks": parse_bool_setting(m.get("inventory_enabled_snacks", "0")),
-        "default_amount_per_pet": from_hundredths(g_h),
+        "default_amount_food": from_hundredths(food_h),
+        "default_amount_snacks": from_hundredths(snacks_h),
+        "default_amount_per_pet": from_hundredths(food_h),
     }
 
 
@@ -285,23 +304,26 @@ def _item_status(stock_h: int, min_stock_h: Optional[int]) -> str:
     return "ok"
 
 
-def _serialize_manufacturer(row, global_def_h: int) -> Dict[str, Any]:
+def _serialize_manufacturer(row, global_defaults: Dict[str, int]) -> Dict[str, Any]:
+    kind = row["kind"] or "food"
+    g_h = global_defaults.get("snack" if kind == "snack" else "food", DEFAULT_AMOUNT_H)
     man_def_h = row["default_amount_h"]
     if man_def_h is not None and int(man_def_h) <= 0:
         man_def_h = None
-    eff_h, src = resolve_default_amount_h(None, man_def_h, global_def_h)
+    eff_h, src = resolve_default_amount_h(None, man_def_h, g_h)
     return {
         "id": row["id"],
         "name": row["name"],
-        "kind": row["kind"] or "food",
+        "kind": kind,
         "explicit_default_amount_per_pet": from_hundredths(man_def_h),
         "default_amount_per_pet": from_hundredths(eff_h),
         "default_amount_source": src,
     }
 
 
-def _serialize_item(row, settings: Dict[str, Any], global_def_h: int) -> Dict[str, Any]:
+def _serialize_item(row, settings: Dict[str, Any], global_defaults: Dict[str, int]) -> Dict[str, Any]:
     kind = row["kind"] or "food"
+    g_h = global_defaults.get("snack" if kind == "snack" else "food", DEFAULT_AMOUNT_H)
     stock_h = max(0, int(row["stock_h"] or 0))
     min_h = None if row["min_stock_h"] is None else max(0, int(row["min_stock_h"]))
     food_def_h = row["default_amount_h"]
@@ -310,8 +332,8 @@ def _serialize_item(row, settings: Dict[str, Any], global_def_h: int) -> Dict[st
     man_def_h = row["man_default_amount_h"]
     if man_def_h is not None and int(man_def_h) <= 0:
         man_def_h = None
-    eff_h, src = resolve_default_amount_h(food_def_h, man_def_h, global_def_h)
-    man_eff_h, _ = resolve_default_amount_h(None, man_def_h, global_def_h)
+    eff_h, src = resolve_default_amount_h(food_def_h, man_def_h, g_h)
+    man_eff_h, _ = resolve_default_amount_h(None, man_def_h, g_h)
     active = (kind == "food" and settings["inventory_enabled_food"]) or (
         kind == "snack" and settings["inventory_enabled_snacks"]
     )
@@ -380,7 +402,7 @@ def _log_movement(c, *, food_id: Optional[int], manufacturer_name: str, food_nam
 
 def _list_manufacturers(conn, *, kind: Optional[str] = None, include_inactive: bool = False) -> List[Dict[str, Any]]:
     st = get_inventory_settings(conn)
-    global_def_h = get_global_default_amount_h(conn)
+    global_defs = get_global_default_amounts_h(conn)
     active = _active_kinds(st)
     if not include_inactive and not active:
         return []
@@ -399,13 +421,13 @@ def _list_manufacturers(conn, *, kind: Optional[str] = None, include_inactive: b
         """,
         tuple(allowed),
     ).fetchall()
-    return [_serialize_manufacturer(r, global_def_h) for r in rows]
+    return [_serialize_manufacturer(r, global_defs) for r in rows]
 
 
 def _list_items(conn, *, kind: Optional[str] = None, status: Optional[str] = None,
                 include_inactive: bool = False) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     st = get_inventory_settings(conn)
-    global_def_h = get_global_default_amount_h(conn)
+    global_defs = get_global_default_amounts_h(conn)
     active = _active_kinds(st)
     if not include_inactive and not active:
         return st, []
@@ -429,7 +451,7 @@ def _list_items(conn, *, kind: Optional[str] = None, status: Optional[str] = Non
         """,
         tuple(allowed),
     ).fetchall()
-    items = [_serialize_item(r, st, global_def_h) for r in rows]
+    items = [_serialize_item(r, st, global_defs) for r in rows]
     if status == "low":
         items = [x for x in items if x["status"] in ("low", "empty")]
     elif status == "empty":
@@ -441,7 +463,7 @@ def _list_items(conn, *, kind: Optional[str] = None, status: Optional[str] = Non
 
 def _shopping_list(conn) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     st = get_inventory_settings(conn)
-    global_def_h = get_global_default_amount_h(conn)
+    global_defs = get_global_default_amounts_h(conn)
     active = _active_kinds(st)
     if not active:
         return st, []
@@ -466,7 +488,7 @@ def _shopping_list(conn) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         """,
         tuple(active),
     ).fetchall()
-    return st, [_serialize_item(r, st, global_def_h) for r in rows]
+    return st, [_serialize_item(r, st, global_defs) for r in rows]
 
 
 def _alerts_summary(conn) -> Dict[str, Any]:
@@ -573,7 +595,7 @@ def apply_feeding_deduction(c, *, food_id: int, kind: str, cat_names: List[str],
             "capped": False,
         }, []
 
-    global_def_h = get_global_default_amount_h(c)
+    global_def_h = get_global_default_amount_h(c, food["kind"])
     eff_default_h, _ = resolve_default_amount_h(food["default_amount_h"], food["man_default_amount_h"], global_def_h)
     row_portions_h = _resolve_cat_portions_h(
         cat_names, default_h=eff_default_h, portion_per_pet=portion_per_pet, cat_portions=cat_portions
@@ -717,7 +739,7 @@ def apply_feeding_update(c, *, batch_id: str, old_rows: list, new_food_id: int, 
             "capped": False,
         }, []
 
-    global_def_h = get_global_default_amount_h(c)
+    global_def_h = get_global_default_amount_h(c, new_food["kind"])
     eff_default_h, _ = resolve_default_amount_h(new_food["default_amount_h"], new_food["man_default_amount_h"], global_def_h)
     fallback_map = old_per_cat if old_food_id == new_food_id else None
     row_portions_h = _resolve_cat_portions_h(
@@ -864,6 +886,8 @@ def format_feeding_inventory_response(info: Dict[str, Any], alerts: List[Dict[st
 class InventorySettingsIn(BaseModel):
     inventory_enabled_food: Optional[bool] = None
     inventory_enabled_snacks: Optional[bool] = None
+    default_amount_food: Optional[float] = None
+    default_amount_snacks: Optional[float] = None
     default_amount_per_pet: Optional[float] = None
 
 
@@ -922,10 +946,22 @@ def api_put_inventory_settings(data: InventorySettingsIn):
             if data.default_amount_per_pet is None:
                 raise HTTPException(status_code=400, detail="Globale Standardmenge muss größer als 0 sein")
             h = to_hundredths(data.default_amount_per_pet, allow_zero=False, field_name="Globale Standardmenge")
-            conn.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_h', ?)",
-                (str(h),),
-            )
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_h', ?)", (str(h),))
+            if "default_amount_food" not in fields:
+                conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_food_h', ?)", (str(h),))
+            if "default_amount_snacks" not in fields:
+                conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_snacks_h', ?)", (str(h),))
+        if "default_amount_food" in fields:
+            if data.default_amount_food is None:
+                raise HTTPException(status_code=400, detail="Globale Standardmenge (Futter) muss größer als 0 sein")
+            h = to_hundredths(data.default_amount_food, allow_zero=False, field_name="Globale Standardmenge (Futter)")
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_food_h', ?)", (str(h),))
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_h', ?)", (str(h),))
+        if "default_amount_snacks" in fields:
+            if data.default_amount_snacks is None:
+                raise HTTPException(status_code=400, detail="Globale Standardmenge (Snacks) muss größer als 0 sein")
+            h = to_hundredths(data.default_amount_snacks, allow_zero=False, field_name="Globale Standardmenge (Snacks)")
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_snacks_h', ?)", (str(h),))
         conn.commit()
         return get_inventory_settings(conn)
     finally:
@@ -993,7 +1029,7 @@ def api_patch_inventory_manufacturer(man_id: int, data: ManufacturerInventoryPat
             conn.execute("UPDATE manufacturers SET default_amount_h = ? WHERE id = ?", (val_h, man_id))
             conn.commit()
         updated = conn.execute("SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers WHERE id = ?", (man_id,)).fetchone()
-        return {"status": "ok", "manufacturer": _serialize_manufacturer(updated, get_global_default_amount_h(conn))}
+        return {"status": "ok", "manufacturer": _serialize_manufacturer(updated, get_global_default_amounts_h(conn))}
     finally:
         conn.close()
 
@@ -1091,9 +1127,9 @@ def api_patch_inventory_item(food_id: int, data: InventoryPatchIn):
 
         conn.commit()
         st = get_inventory_settings(conn)
-        global_def_h = get_global_default_amount_h(conn)
+        global_defs = get_global_default_amounts_h(conn)
         updated_row = _fetch_food_row(c, food_id)
-        item = _serialize_item(updated_row, st, global_def_h)
+        item = _serialize_item(updated_row, st, global_defs)
     finally:
         conn.close()
 
@@ -1128,7 +1164,7 @@ def api_post_purchases(data: PurchaseBatchIn):
     try:
         c = conn.cursor()
         st = get_inventory_settings(conn)
-        global_def_h = get_global_default_amount_h(conn)
+        global_defs = get_global_default_amounts_h(conn)
         updated = []
         now = _now_iso()
         foods = {}
@@ -1165,7 +1201,7 @@ def api_post_purchases(data: PurchaseBatchIn):
                 stock_after_h=after_h,
                 note=note,
             )
-            updated.append(_serialize_item(_fetch_food_row(c, fid), st, global_def_h))
+            updated.append(_serialize_item(_fetch_food_row(c, fid), st, global_defs))
 
         conn.commit()
         return {"status": "ok", "count": len(updated), "updated": updated}

@@ -86,7 +86,7 @@ REGISTRY: List[Spec] = [
     Spec("vaccine_types", ["name", "builtin", "hidden", "sort"],
          uid_expr="CASE WHEN {n}builtin = 1 THEN 'vac:' || {n}name END"),
     Spec("settings", ["key", "value"], uid_expr="'set:' || {n}key",
-         where="{n}key IN ('default_drink', 'inventory_enabled_food', 'inventory_enabled_snacks', 'inventory_default_amount_h')"),
+         where="{n}key IN ('default_drink', 'inventory_enabled_food', 'inventory_enabled_snacks', 'inventory_default_amount_h', 'inventory_default_amount_food_h', 'inventory_default_amount_snacks_h')"),
     Spec("feedings", ["batch_id", "cat_name", "manufacturer_id", "food_id", "manufacturer_name", "food_name", "rating",
                       "notes", "timestamp", "kind", "created_by_name", "portion_per_pet_h",
                       "inventory_requested_h", "inventory_deducted_h", "inventory_tracked"],

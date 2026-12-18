@@ -802,7 +802,9 @@ async function server(method, url, json, form) {
     if (o.inventory) { clean(o.inventory.alert); (o.inventory.alerts || []).forEach(clean); }
   };
   await step('Inventar-Settings Standard', 'GET', '/api/inventory/settings');
-  await step('Inventar Futter aktivieren + globaler Standard', 'PUT', '/api/inventory/settings', { inventory_enabled_food: true, inventory_enabled_snacks: false, default_amount_per_pet: 0.5 });
+  await step('Inventar Futter aktivieren + getrennte globale Standards', 'PUT', '/api/inventory/settings', {
+    inventory_enabled_food: true, inventory_enabled_snacks: false, default_amount_food: 0.5, default_amount_snacks: 0.25,
+  });
   const invCat = (await localCall('GET', '/api/catalog?kind=food')).body;
   const invMan = invCat[0], invFood = invMan.foods[0];
   await step('Inventar Hersteller-Standard setzen', 'PATCH', `/api/inventory/manufacturers/${invMan.id}`, { default_amount_per_pet: 0.75 });
