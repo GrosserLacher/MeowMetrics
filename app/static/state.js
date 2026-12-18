@@ -2,11 +2,11 @@
 const H=36e5,DC=['#f4b183','#a8d5ba','#b9a8e8','#f2a7c3','#9fcbe8','#e8d08a'];
 let ME=null,PREFS={ui:{}},LANG='de',FT={},FT_DONE=true,MULTI=false,HD=false,WZ=null;
 let VTYPES=[],CATS=[],CAT={food:[],snack:[],drink:[]},B0=[],B=[],V0=[],V=[],MG0=[],MG=[],FD0=[],FD=[],MEDS=[],VT=[],RL=[],DD='Wasser',HF={fields:[],birthdays:{}},HV=[],VAC=[],TR=[],VETS=[],PRF={};
-let INV={settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
+let INV={settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_food:1,default_amount_snacks:1,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
 const KL={food:'Futter',snack:'Snack',drink:'Getränk'};
 const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
-  fl:{cat:'all',kind:'all',n:60},an:{kind:'food',cat:'all'},hv:{f:null,r:180},
-  invTab:'stock',invFl:{kind:'all',status:'all',q:''},invEdit:null,invManEdit:null,invCo:{},invGDef:'',invMov:{},invHomeExp:false,
+  fl:{cat:'all',kind:'all',n:60},an:{mode:'pet',kind:'food',cat:'all',man:'',food:''},hv:{f:null,r:180},
+  invTab:'stock',invFl:{kind:'all',status:'all',q:''},invEdit:null,invManEdit:null,invCo:{},invGDef:{food:'',snack:''},invMov:{},invHomeExp:false,
   vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null};
 
 /* ---------- Hilfsfunktionen ---------- */
@@ -31,7 +31,7 @@ const invOn=k=>k=='food'?!!(INV.settings&&INV.settings.inventory_enabled_food):k
 const invAny=()=>invOn('food')||invOn('snack');
 const invItem=fid=>(INV.items||[]).find(x=>String(x.food_id)==String(fid))||null;
 const invMan=mid=>(INV.manufacturers||[]).find(x=>String(x.id)==String(mid))||null;
-const invGlobalDef=()=>Number((INV.settings&&INV.settings.default_amount_per_pet)||1);
+const invGlobalDef=k=>{const st=INV.settings||{};if(k=='snack')return Number(st.default_amount_snacks??st.default_amount_per_pet??1)||1;return Number(st.default_amount_food??st.default_amount_per_pet??1)||1};
 const fmtStk=v=>nf(Math.round((Number(v)||0)*100)/100)+(LANG=='en'?' pcs':' Stk.');
 const fmtDec=v=>nf(Math.round((Number(v)||0)*100)/100);
 function parseDecH(raw){if(raw===null||raw===undefined)return null;const s=String(raw).trim().replace(',','.');if(!s||!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s))return null;
@@ -102,8 +102,8 @@ async function load(cacheOnly){
   FD0=d.findings.map(x=>({id:x.id,cat:x.cat_name,kind:x.kind,bristol:x.bristol,flags:x.details||[],loc:x.location||'',ts:new Date(x.timestamp).getTime(),note:x.notes||'',by:x.created_by_name||'',imgs:(x.images||[]).map(MU)}));
   const fx=d.features||{};FT=fx.features||{};FT_DONE=!!fx.setup_done;MULTI=(fx.users||1)>1;
   HF=d.health_overview||{fields:[],birthdays:{}};HV=d.health_values||[];VAC=d.vaccinations||[];TR=d.treatments||[];VETS=d.vets||[];
-  INV=d.inventory||{settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
-  S.invGDef=fmtDec(invGlobalDef());
+  INV=d.inventory||{settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_food:1,default_amount_snacks:1,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
+  S.invGDef={food:fmtDec(invGlobalDef('food')),snack:fmtDec(invGlobalDef('snack'))};
   await applyPending();
   applyHide();
   if(typeof maybeWizard=='function')maybeWizard();
