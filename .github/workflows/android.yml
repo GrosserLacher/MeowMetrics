@@ -44,7 +44,7 @@ jobs:
         run: |
           PKG="$(node -p "require('./package.json').version")"
           CODE="$(node -p "require('./package.json').versionCode")"
-          IFS='.' read -r MAJ MIN PAT <<< "$PKG"
+          IFS='.' read -r MAJ MIN PAT <<< "${PKG%%-*}"
           if [ "$CODE" != "$(( MAJ * 1000000 + MIN * 1000 + PAT ))" ]; then
             echo "::error::versionCode $CODE in mobile/package.json passt nicht zu Version $PKG (erwartet major*1000000+minor*1000+patch)."
             exit 1
