@@ -220,34 +220,48 @@ SH.purchase=s=>{
     if(s.onlyLow&&!it.is_below_min)return false;
     if(q&&!(it.item_name||'').toLowerCase().includes(q))return false;
     return true;
-  }).sort((a,b)=>(b.is_below_min?1:0)-(a.is_below_min?1:0)||(a.current_stock-b.current_stock));
+  });
+
+  // Rein alphabetisch nach Hersteller und innerhalb jedes Herstellers alphabetisch nach Sorte gruppieren
+  const gMap=new Map();
+  list.forEach(it=>{
+    const key=String(it.manufacturer_id);
+    if(!gMap.has(key))gMap.set(key,{id:it.manufacturer_id,name:it.manufacturer_name,kind:it.kind,items:[]});
+    gMap.get(key).items.push(it);
+  });
+  const groups=[...gMap.values()]
+    .sort((a,b)=>feedAlpha(a.name,b.name))
+    .map(g=>({...g,items:g.items.sort((a,b)=>feedAlpha(a.name,b.name))}));
 
   let b=`<p class="muted" style="margin-top:0">Buche gekaufte Futter- und Snack-Päckchen (Stk.) in einem Schritt ein.</p>`;
   b+=`<div class="inl" style="margin-top:0;margin-bottom:8px"><input type="text" id="pq" data-b="sh.q" value="${esc(s.q||'')}" placeholder="Hersteller oder Sorte suchen …">${s.q?`<button type="button" class="ib" data-a="pqclr" aria-label="Suche leeren">${ico('x',16)}</button>`:''}</div>`;
   b+=`<div class="chips" style="margin-bottom:10px">${kindOpts.length>2?kindOpts.map(([k,l])=>chip('pkind',k,s.kind==k,l)).join(''):''}${chip('plow','',s.onlyLow,'Nur unter Mindestbestand')}</div>`;
 
   if(!items.length)b+=empty('box','Keine Artikel','Lege zuerst Hersteller und Sorten im Katalog an.','');
-  else if(!list.length)b+=empty('filter','Keine Treffer','Keine Artikel für diesen Filter gefunden.','');
-  else b+=`<div class="purch-list">${list.map(it=>{
-    const raw=s.qty[it.food_id]||'',qH=parseDecH(raw),curH=Math.round((Number(it.current_stock)||0)*100);
-    const has=qH!=null&&qH>0,nextH=has?curH+qH:curH;
-    return`<div class="purch-row ${it.is_below_min?'low':''} ${has?'picked':''}">
-      <div class="row between nowrap" style="margin-bottom:6px">
-        <div class="grow">
-          <b>${esc(it.name)}</b> <span class="muted">· ${esc(it.manufacturer_name)}</span>
-          <small class="muted">${esc(KL[it.kind]||it.kind)} · Bestand: <b>${esc(fmtStk(it.current_stock))}</b>${it.min_stock!=null?` · Min: ${esc(fmtStk(it.min_stock))}`:''}</small>
+  else if(!groups.length)b+=empty('filter','Keine Treffer','Keine Artikel für diesen Filter gefunden.','');
+  else b+=`<div class="purch-groups">${groups.map(g=>`<div class="purch-man">
+    <div class="row between nowrap purch-man-head"><div class="row" style="gap:6px"><b>${esc(g.name)}</b>${pill(KL[g.kind]||g.kind)}</div><span class="muted fine" style="margin:0">${g.items.length} ${g.items.length==1?'Sorte':'Sorten'}</span></div>
+    <div class="purch-list">${g.items.map(it=>{
+      const raw=s.qty[it.food_id]||'',qH=parseDecH(raw),curH=Math.round((Number(it.current_stock)||0)*100);
+      const has=qH!=null&&qH>0,nextH=has?curH+qH:curH;
+      return`<div class="purch-row ${it.is_below_min?'low':''} ${has?'picked':''}">
+        <div class="row between nowrap" style="margin-bottom:6px">
+          <div class="grow">
+            <b>${esc(it.name)}</b>
+            <small class="muted">Bestand: <b>${esc(fmtStk(it.current_stock))}</b>${it.min_stock!=null?` · Min: ${esc(fmtStk(it.min_stock))}`:''}</small>
+          </div>
+          ${it.is_below_min?pill(it.current_stock<=0?'Leer':'Knapp',it.current_stock<=0?'bad':'ok'):''}
         </div>
-        ${it.is_below_min?pill(it.current_stock<=0?'Leer':'Knapp',it.current_stock<=0?'bad':'ok'):''}
-      </div>
-      <div class="inl" style="margin-top:0">
-        <input type="text" inputmode="decimal" data-b="sh.qty.${it.food_id}" data-pid="${it.food_id}" value="${esc(raw)}" placeholder="0">
-        <span class="unit">Stk.</span>
-        ${[1,2,5,10].map(n=>`<button type="button" class="chip sm" data-a="padd" data-id="${it.food_id}" data-n="${n}">+${n}</button>`).join('')}
-        ${has?`<button type="button" class="ib dng" data-a="pclr" data-id="${it.food_id}" aria-label="Entfernen">${ico('x',14)}</button>`:''}
-      </div>
-      <div class="purch-prev" id="purch-prev-${it.food_id}">${has?`<small>Vorschau: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk(nextH/100))}</b></small>`:''}</div>
-    </div>`;
-  }).join('')}</div>`;
+        <div class="inl" style="margin-top:0">
+          <input type="text" inputmode="decimal" data-b="sh.qty.${it.food_id}" data-pid="${it.food_id}" value="${esc(raw)}" placeholder="0">
+          <span class="unit">Stk.</span>
+          ${[1,2,5,10].map(n=>`<button type="button" class="chip sm" data-a="padd" data-id="${it.food_id}" data-n="${n}">+${n}</button>`).join('')}
+          ${has?`<button type="button" class="ib dng" data-a="pclr" data-id="${it.food_id}" aria-label="Entfernen">${ico('x',14)}</button>`:''}
+        </div>
+        <div class="purch-prev" id="purch-prev-${it.food_id}">${has?`<small>Vorschau: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk(nextH/100))}</b></small>`:''}</div>
+      </div>`;
+    }).join('')}</div>
+  </div>`).join('')}</div>`;
   b+=`<div style="margin-top:10px">${inp('sh.note',{ph:'Notiz zum Einkauf (optional), z. B. Fressnapf'})}</div>`;
   return['Einkauf verbuchen',b,`<div id="purch-foot">${purchaseFootHtml(s)}</div>`]};
 A.pkind=d=>{if(S.sh)S.sh.kind=d.v};

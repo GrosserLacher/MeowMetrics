@@ -197,6 +197,9 @@ img.av{display:block;object-fit:cover;background:var(--cc,#d9c7b8)}img.av::befor
 .inv-banner-low{border:2px solid var(--ok);background:linear-gradient(135deg,color-mix(in srgb,var(--ok) 10%,var(--card)),var(--card))}
 .inv-home-li{padding:7px 0;font-size:14px}
 .purch-list{display:grid;gap:10px}
+.purch-groups{display:grid;gap:14px}
+.purch-man{border:1px solid var(--line);border-radius:16px;padding:12px;background:var(--card)}
+.purch-man-head{margin-bottom:10px}
 .purch-row{border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px}
 .purch-row.low{border-color:color-mix(in srgb,var(--ok) 65%,var(--line));background:color-mix(in srgb,var(--oks) 35%,var(--bg))}
 .purch-row.picked{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
