@@ -137,17 +137,37 @@
     },
 
     async inventorySettings(q) {
-      const rows = await q.all("SELECT key, value FROM settings WHERE key IN ('inventory_enabled_food', 'inventory_enabled_snacks')");
+      const rows = await q.all("SELECT key, value FROM settings WHERE key IN ('inventory_enabled_food', 'inventory_enabled_snacks', 'inventory_default_amount_h')");
       const m = {};
       rows.forEach((r) => { m[r.key] = r.value; });
+      const gH = parseInt(m.inventory_default_amount_h || DEFAULT_AMT_H, 10);
       return {
         inventory_enabled_food: parseBoolSetting(m.inventory_enabled_food || '0'),
         inventory_enabled_snacks: parseBoolSetting(m.inventory_enabled_snacks || '0'),
+        default_amount_per_pet: fromH(gH > 0 ? gH : DEFAULT_AMT_H),
       };
+    },
+
+    async inventoryManufacturers(q, { kind = null, includeInactive = false } = {}) {
+      const st = await R.inventorySettings(q);
+      const globalDefH = await getGlobalDefH(q);
+      const active = activeInvKinds(st);
+      if (!includeInactive && !active.length) return [];
+      let allowed = includeInactive ? ['food', 'snack'] : active;
+      if (kind === 'food' || kind === 'snack') allowed = allowed.filter((k) => k === kind);
+      if (!allowed.length) return [];
+      const ph = allowed.map(() => '?').join(',');
+      const rows = await q.all(
+        `SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers ` +
+        `WHERE COALESCE(kind, 'food') IN (${ph}) ORDER BY name COLLATE NOCASE`,
+        allowed
+      );
+      return rows.map((r) => serializeInvMan(r, globalDefH));
     },
 
     async inventoryList(q, { kind = null, status = null, includeInactive = false } = {}) {
       const st = await R.inventorySettings(q);
+      const globalDefH = await getGlobalDefH(q);
       const active = activeInvKinds(st);
       if (!includeInactive && !active.length) return { settings: st, items: [] };
       let allowed = includeInactive ? ['food', 'snack'] : active;
@@ -156,12 +176,12 @@
       const ph = allowed.map(() => '?').join(',');
       const rows = await q.all(
         `SELECT f.id, f.manufacturer_id, f.name, m.name AS manufacturer_name, COALESCE(m.kind, 'food') AS kind, ` +
-        `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, COALESCE(f.default_amount_h, 100) AS default_amount_h, f.inventory_updated_at ` +
+        `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, f.default_amount_h, m.default_amount_h AS man_default_amount_h, f.inventory_updated_at ` +
         `FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id WHERE COALESCE(m.kind, 'food') IN (${ph}) ` +
         `ORDER BY m.name COLLATE NOCASE, f.name COLLATE NOCASE`,
         allowed
       );
-      let items = rows.map((r) => serializeInvItem(r, st));
+      let items = rows.map((r) => serializeInvItem(r, st, globalDefH));
       if (status === 'low') items = items.filter((x) => x.status === 'low' || x.status === 'empty');
       else if (status === 'empty') items = items.filter((x) => x.status === 'empty');
       else if (status === 'ok') items = items.filter((x) => x.status === 'ok');
@@ -170,27 +190,30 @@
 
     async shoppingList(q) {
       const st = await R.inventorySettings(q);
+      const globalDefH = await getGlobalDefH(q);
       const active = activeInvKinds(st);
       if (!active.length) return { settings: st, items: [] };
       const ph = active.map(() => '?').join(',');
       const rows = await q.all(
         `SELECT f.id, f.manufacturer_id, f.name, m.name AS manufacturer_name, COALESCE(m.kind, 'food') AS kind, ` +
-        `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, COALESCE(f.default_amount_h, 100) AS default_amount_h, f.inventory_updated_at ` +
+        `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, f.default_amount_h, m.default_amount_h AS man_default_amount_h, f.inventory_updated_at ` +
         `FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id ` +
         `WHERE COALESCE(m.kind, 'food') IN (${ph}) AND f.min_stock_h IS NOT NULL AND COALESCE(f.stock_h, 0) <= f.min_stock_h ` +
         `ORDER BY CASE WHEN COALESCE(f.stock_h, 0) <= 0 THEN 0 ELSE 1 END, COALESCE(f.stock_h, 0) ASC, ` +
         `(f.min_stock_h - COALESCE(f.stock_h, 0)) DESC, m.name COLLATE NOCASE, f.name COLLATE NOCASE`,
         active
       );
-      return { settings: st, items: rows.map((r) => serializeInvItem(r, st)) };
+      return { settings: st, items: rows.map((r) => serializeInvItem(r, st, globalDefH)) };
     },
 
     async inventoryBootstrap(q) {
       const { settings, items } = await R.inventoryList(q, { includeInactive: false });
+      const manufacturers = await R.inventoryManufacturers(q, { includeInactive: false });
       const { items: sl } = await R.shoppingList(q);
       const emptyCount = sl.filter((x) => x.current_stock <= 0).length;
       return {
         settings,
+        manufacturers,
         items,
         shopping_list: sl,
         summary: {
@@ -300,10 +323,29 @@
     const s = f === 0 ? String(w) : (f % 10 === 0 ? `${w}${sep}${f / 10}` : `${w}${sep}${String(f).padStart(2, '0')}`);
     return neg ? '-' + s : s;
   }
-  function distributeH(totalH, count) {
-    if (count <= 0) return [];
-    const base = Math.floor(totalH / count), rem = totalH - base * count;
-    return Array.from({ length: count }, (_, i) => base + (i < rem ? 1 : 0));
+  function distributeWeightedH(actualH, weights) {
+    const n = weights.length;
+    if (!n) return [];
+    const totalReq = weights.reduce((a, w) => a + Math.max(0, w | 0), 0);
+    if (actualH <= 0 || totalReq <= 0) return Array(n).fill(0);
+    if (actualH >= totalReq) return weights.map((w) => Math.max(0, w | 0));
+    const out = weights.map((w) => Math.floor((actualH * Math.max(0, w | 0)) / totalReq));
+    let rem = actualH - out.reduce((a, x) => a + x, 0);
+    for (let i = 0; i < n && rem > 0; i++) {
+      if (out[i] < weights[i]) { out[i] += 1; rem -= 1; }
+    }
+    return out;
+  }
+  function resolveDefH(foodDefH, manDefH, globalDefH) {
+    if (foodDefH !== null && foodDefH !== undefined && Number(foodDefH) > 0) return [Number(foodDefH), 'food'];
+    if (manDefH !== null && manDefH !== undefined && Number(manDefH) > 0) return [Number(manDefH), 'manufacturer'];
+    const g = globalDefH !== null && globalDefH !== undefined && Number(globalDefH) > 0 ? Number(globalDefH) : DEFAULT_AMT_H;
+    return [g, 'global'];
+  }
+  async function getGlobalDefH(q) {
+    const r = await q.get("SELECT value FROM settings WHERE key = 'inventory_default_amount_h'");
+    const v = r ? parseInt(r.value, 10) : DEFAULT_AMT_H;
+    return v > 0 ? v : DEFAULT_AMT_H;
   }
   function shouldNotifyLowStock(oldH, newH, minH, enabled) {
     if (!enabled || minH === null || minH === undefined) return false;
@@ -314,11 +356,26 @@
     if (minH !== null && minH !== undefined && stockH <= minH) return 'low';
     return 'ok';
   }
-  function serializeInvItem(row, st) {
+  function serializeInvMan(row, globalDefH) {
+    const manDefH = row.default_amount_h !== null && row.default_amount_h !== undefined && Number(row.default_amount_h) > 0 ? Number(row.default_amount_h) : null;
+    const [effH, src] = resolveDefH(null, manDefH, globalDefH);
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind || 'food',
+      explicit_default_amount_per_pet: fromH(manDefH),
+      default_amount_per_pet: fromH(effH),
+      default_amount_source: src,
+    };
+  }
+  function serializeInvItem(row, st, globalDefH) {
     const kind = row.kind || 'food';
     const stockH = Math.max(0, Number(row.stock_h) || 0);
     const minH = row.min_stock_h === null || row.min_stock_h === undefined ? null : Math.max(0, Number(row.min_stock_h));
-    const defH = (Number(row.default_amount_h) || DEFAULT_AMT_H) > 0 ? Number(row.default_amount_h) : DEFAULT_AMT_H;
+    const foodDefH = row.default_amount_h !== null && row.default_amount_h !== undefined && Number(row.default_amount_h) > 0 ? Number(row.default_amount_h) : null;
+    const manDefH = row.man_default_amount_h !== null && row.man_default_amount_h !== undefined && Number(row.man_default_amount_h) > 0 ? Number(row.man_default_amount_h) : null;
+    const [effH, src] = resolveDefH(foodDefH, manDefH, globalDefH);
+    const [manEffH] = resolveDefH(null, manDefH, globalDefH);
     const active = (kind === 'food' && st.inventory_enabled_food) || (kind === 'snack' && st.inventory_enabled_snacks);
     const belowMin = minH !== null && stockH <= minH;
     const deficitH = belowMin ? Math.max(0, minH - stockH) : 0;
@@ -333,7 +390,11 @@
       kind,
       current_stock: fromH(stockH),
       min_stock: fromH(minH),
-      default_amount_per_pet: fromH(defH),
+      default_amount_per_pet: fromH(effH),
+      explicit_default_amount_per_pet: fromH(foodDefH),
+      default_amount_source: src,
+      manufacturer_default_amount: fromH(manDefH),
+      manufacturer_effective_default: fromH(manEffH),
       status: invStatus(stockH, minH),
       is_below_min: belowMin,
       deficit: fromH(deficitH),
@@ -348,10 +409,36 @@
   async function fetchInvFood(q, foodId) {
     return q.get(
       `SELECT f.id, f.manufacturer_id, f.name, COALESCE(m.name, '') AS manufacturer_name, COALESCE(m.kind, 'food') AS kind, ` +
-      `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, COALESCE(f.default_amount_h, 100) AS default_amount_h, f.inventory_updated_at ` +
+      `COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h, f.default_amount_h, m.default_amount_h AS man_default_amount_h, f.inventory_updated_at ` +
       `FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id WHERE f.id = ?`,
       [foodId]
     );
+  }
+  function resolveCatPortionsH(catNames, { defaultH, portionPerPet, catPortions, fallbackPerCat = null }) {
+    const out = {};
+    const uniformH = portionPerPet !== null && portionPerPet !== undefined
+      ? parseDecH(portionPerPet, { allowZero: false, fieldName: 'Menge pro Tier' }) : null;
+    for (const name of catNames) {
+      if (catPortions !== null && catPortions !== undefined && name in catPortions && catPortions[name] !== null && String(catPortions[name]).trim() !== '') {
+        out[name] = parseDecH(catPortions[name], { allowZero: false, fieldName: `Menge für ${name}` });
+      } else if (uniformH !== null) {
+        out[name] = uniformH;
+      } else if (catPortions !== null && catPortions !== undefined) {
+        out[name] = defaultH;
+      } else if (fallbackPerCat && fallbackPerCat[name] > 0) {
+        out[name] = fallbackPerCat[name];
+      } else {
+        out[name] = defaultH;
+      }
+    }
+    return out;
+  }
+  function formatFeedNote(catNames, rowPortionsH, prefix = '') {
+    const vals = catNames.map((n) => rowPortionsH[n]);
+    const uniq = new Set(vals);
+    const body = uniq.size === 1 ? `${vals.length} × ${fmtQtyH(vals[0])} Stk.`
+      : catNames.map((n) => `${n}: ${fmtQtyH(rowPortionsH[n])}`).join(', ') + ' Stk.';
+    return prefix + body;
   }
   async function isInvCatEnabled(q, kind) {
     if (!INV_KINDS.includes(kind)) return false;
@@ -406,17 +493,23 @@
     }
     return out;
   }
-  const formatFeedInv = (info, alerts) => ({
-    tracked: !!info.tracked,
-    portion_per_pet: fromH(info.portion_per_pet_h),
-    requested_qty: fromH(info.requested_h || 0),
-    actual_deducted: fromH(info.actual_deducted_h || 0),
-    old_stock: fromH(info.old_stock_h),
-    new_stock: fromH(info.new_stock_h),
-    capped: !!info.capped,
-    alert: alerts[0] || null,
-    alerts,
-  });
+  const formatFeedInv = (info, alerts) => {
+    const rp = info.row_portions_h || {};
+    const cp = {};
+    for (const [k, v] of Object.entries(rp)) cp[k] = fromH(v);
+    return {
+      tracked: !!info.tracked,
+      portion_per_pet: fromH(info.portion_per_pet_h),
+      cat_portions: cp,
+      requested_qty: fromH(info.requested_h || 0),
+      actual_deducted: fromH(info.actual_deducted_h || 0),
+      old_stock: fromH(info.old_stock_h),
+      new_stock: fromH(info.new_stock_h),
+      capped: !!info.capped,
+      alert: alerts[0] || null,
+      alerts,
+    };
+  };
 
   /* ---------- Fütterungen und Spucken ---------- */
   const pad2 = (n) => String(n).padStart(2, '0');
@@ -435,12 +528,21 @@
       if (typeof j.portion_per_pet !== 'number' && typeof j.portion_per_pet !== 'string') throw bad422();
       portion = j.portion_per_pet;
     }
+    let catPortions = null;
+    if (j.cat_portions !== undefined && j.cat_portions !== null) {
+      if (typeof j.cat_portions !== 'object' || Array.isArray(j.cat_portions)) throw bad422();
+      catPortions = {};
+      for (const [k, v] of Object.entries(j.cat_portions)) {
+        if (v !== null && v !== undefined && typeof v !== 'number' && typeof v !== 'string') throw bad422();
+        catPortions[k] = v === undefined ? null : v;
+      }
+    }
     return { ratings, mid: reqInt(j, 'manufacturer_id'), fid: reqInt(j, 'food_id'),
       notes: j.notes === undefined ? '' : optStr(j, 'notes'), ts: optStr(j, 'timestamp'),
-      kind: KINDS.includes(kind) ? kind : 'food', portion_per_pet: portion };
+      kind: KINDS.includes(kind) ? kind : 'food', portion_per_pet: portion, cat_portions: catPortions };
   }
 
-  async function writeFeedings(t, batch, p, ratings, creator, invInfo, rowDeductions) {
+  async function writeFeedings(t, batch, p, ratings, creator, invInfo) {
     const man = await t.get('SELECT name FROM manufacturers WHERE id = ?', [p.mid]);
     const food = await t.get('SELECT name FROM foods WHERE id = ?', [p.fid]);
     if (!man || !food) throw new HttpError(400, 'Hersteller oder Sorte ungültig');
@@ -448,13 +550,12 @@
     if (Object.values(ratings).some((r) => r < 1 || r > top)) throw new HttpError(400, `Bewertung muss zwischen 1 und ${top} liegen`);
     const ts = p.ts || nowLocal(), ids = [];
     const tracked = invInfo && invInfo.tracked ? 1 : 0;
-    const portionH = tracked ? invInfo.portion_per_pet_h : null;
-    const reqPerRowH = tracked && portionH != null ? portionH : 0;
-    const deds = rowDeductions || (invInfo && invInfo.row_deductions_h) || [];
-    const entries = Object.entries(ratings);
-    for (let i = 0; i < entries.length; i++) {
-      const [cat, rating] = entries[i];
-      const dedH = i < deds.length ? deds[i] : 0;
+    const rowPortions = (tracked && invInfo.row_portions_h) || {};
+    const rowDeds = (tracked && invInfo.row_deductions_h) || {};
+    for (const [cat, rating] of Object.entries(ratings)) {
+      const portionH = tracked && rowPortions[cat] != null ? rowPortions[cat] : null;
+      const reqPerRowH = tracked && portionH != null ? portionH : 0;
+      const dedH = tracked && rowDeds[cat] != null ? rowDeds[cat] : 0;
       const r = await t.run('INSERT INTO feedings (batch_id, cat_name, manufacturer_id, food_id, manufacturer_name, food_name, rating, ' +
         'notes, timestamp, kind, created_by, created_by_name, portion_per_pet_h, inventory_requested_h, inventory_deducted_h, inventory_tracked) ' +
         'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -993,8 +1094,8 @@
     /* ----- Fütterungen ----- */
     add('POST', /^\/api\/feedings$/, async ({ json }) => {
       const p = feedBody(json);
-      const petCount = Object.keys(p.ratings).length;
-      if (!petCount) throw new HttpError(400, 'Mindestens ein Tier auswählen');
+      const catNames = Object.keys(p.ratings);
+      if (!catNames.length) throw new HttpError(400, 'Mindestens ein Tier auswählen');
       const batch = crypto.randomUUID();
       let events = [], invInfo = null;
       const ids = await db.tx(async (t) => {
@@ -1004,21 +1105,29 @@
         const top = await maxScore(t);
         if (Object.values(p.ratings).some((r) => r < 1 || r > top)) throw new HttpError(400, `Bewertung muss zwischen 1 und ${top} liegen`);
 
-        invInfo = { tracked: false, portion_per_pet_h: null, requested_h: 0, actual_deducted_h: 0, row_deductions_h: Array(petCount).fill(0), old_stock_h: null, new_stock_h: null, capped: false };
+        invInfo = { tracked: false, portion_per_pet_h: null, row_portions_h: {}, requested_h: 0, actual_deducted_h: 0, row_deductions_h: {}, old_stock_h: null, new_stock_h: null, capped: false };
         if (INV_KINDS.includes(p.kind) && await isInvCatEnabled(t, p.kind)) {
           const fRow = await fetchInvFood(t, p.fid);
           if (fRow) {
-            const portionH = p.portion_per_pet !== null ? parseDecH(p.portion_per_pet, { allowZero: false, fieldName: 'Menge pro Tier' }) : (Number(fRow.default_amount_h) || DEFAULT_AMT_H);
-            const requestedH = portionH * petCount;
+            const globalDefH = await getGlobalDefH(t);
+            const [effDefH] = resolveDefH(fRow.default_amount_h, fRow.man_default_amount_h, globalDefH);
+            const rowPortionsH = resolveCatPortionsH(catNames, { defaultH: effDefH, portionPerPet: p.portion_per_pet, catPortions: p.cat_portions });
+            const weights = catNames.map((n) => rowPortionsH[n]);
+            const requestedH = weights.reduce((a, x) => a + x, 0);
             const oldStockH = Math.max(0, Number(fRow.stock_h) || 0);
             const newStockH = Math.max(0, oldStockH - requestedH);
             const actualDedH = oldStockH - newStockH;
+            const dedList = distributeWeightedH(actualDedH, weights);
+            const rowDeds = {};
+            catNames.forEach((n, i) => { rowDeds[n] = dedList[i]; });
+            const uniq = new Set(weights);
+            const uniformH = uniq.size === 1 ? weights[0] : null;
             await t.run('UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?', [newStockH, nowLocalSec(), p.fid]);
             await logInvMovement(t, {
               food_id: p.fid, manufacturer_name: fRow.manufacturer_name, food_name: fRow.name, kind: fRow.kind,
               movement_type: 'feeding', delta_requested_h: -requestedH, delta_actual_h: -actualDedH,
               stock_before_h: oldStockH, stock_after_h: newStockH, feeding_batch_id: batch,
-              note: `${petCount} × ${fmtQtyH(portionH)} Stk.`,
+              note: formatFeedNote(catNames, rowPortionsH),
             });
             if (shouldNotifyLowStock(oldStockH, newStockH, fRow.min_stock_h, true)) {
               events.push({
@@ -1027,8 +1136,8 @@
               });
             }
             invInfo = {
-              tracked: true, portion_per_pet_h: portionH, requested_h: requestedH, actual_deducted_h: actualDedH,
-              row_deductions_h: distributeH(actualDedH, petCount), old_stock_h: oldStockH, new_stock_h: newStockH,
+              tracked: true, portion_per_pet_h: uniformH, row_portions_h: rowPortionsH, requested_h: requestedH, actual_deducted_h: actualDedH,
+              row_deductions_h: rowDeds, old_stock_h: oldStockH, new_stock_h: newStockH,
               capped: actualDedH < requestedH,
             };
           }
@@ -1043,8 +1152,8 @@
 
     add('PUT', /^\/api\/feedings\/batch\/([^/]+)$/, async ({ json, match }) => {
       const batch = decodeURIComponent(match[1]), p = feedBody(json);
-      const petCount = Object.keys(p.ratings).length;
-      if (!petCount) throw new HttpError(400, 'Mindestens ein Tier auswählen');
+      const catNames = Object.keys(p.ratings);
+      if (!catNames.length) throw new HttpError(400, 'Mindestens ein Tier auswählen');
       let events = [], invInfo = null;
       await db.tx(async (t) => {
         const man = await t.get('SELECT name FROM manufacturers WHERE id = ?', [p.mid]);
@@ -1060,8 +1169,8 @@
         const oldTracked = old.some((r) => Number(r.inventory_tracked || 0) !== 0);
         const oldActualH = old.reduce((a, r) => a + Math.max(0, Number(r.inventory_deducted_h || 0)), 0);
         const oldFoodId = old.length ? old[0].food_id : null;
-        const oldPortionRow = old.find((r) => r.portion_per_pet_h !== null && r.portion_per_pet_h !== undefined);
-        const oldPortionH = oldPortionRow ? Number(oldPortionRow.portion_per_pet_h) : null;
+        const oldPerCat = {};
+        old.forEach((r) => { if (r.portion_per_pet_h !== null && Number(r.portion_per_pet_h) > 0) oldPerCat[r.cat_name] = Number(r.portion_per_pet_h); });
 
         const preTx = new Map();
         for (const fid of new Set([oldFoodId, p.fid].filter((x) => x != null))) {
@@ -1083,30 +1192,39 @@
         }
 
         const catEnabled = INV_KINDS.includes(p.kind) && await isInvCatEnabled(t, p.kind);
-        const shouldTrackNew = catEnabled && (oldTracked || p.portion_per_pet !== null);
-        invInfo = { tracked: false, portion_per_pet_h: null, requested_h: 0, actual_deducted_h: 0, row_deductions_h: Array(petCount).fill(0), old_stock_h: null, new_stock_h: null, capped: false };
+        const hasExplicit = p.portion_per_pet !== null || p.cat_portions !== null;
+        const shouldTrackNew = catEnabled && (oldTracked || hasExplicit);
+        invInfo = { tracked: false, portion_per_pet_h: null, row_portions_h: {}, requested_h: 0, actual_deducted_h: 0, row_deductions_h: {}, old_stock_h: null, new_stock_h: null, capped: false };
 
         if (shouldTrackNew) {
           const newF = await fetchInvFood(t, p.fid);
           if (newF) {
-            let portionH;
-            if (p.portion_per_pet !== null) portionH = parseDecH(p.portion_per_pet, { allowZero: false, fieldName: 'Menge pro Tier' });
-            else if (oldPortionH && oldPortionH > 0 && oldFoodId === p.fid) portionH = oldPortionH;
-            else portionH = Number(newF.default_amount_h) || DEFAULT_AMT_H;
-            const requestedH = portionH * petCount;
+            const globalDefH = await getGlobalDefH(t);
+            const [effDefH] = resolveDefH(newF.default_amount_h, newF.man_default_amount_h, globalDefH);
+            const rowPortionsH = resolveCatPortionsH(catNames, {
+              defaultH: effDefH, portionPerPet: p.portion_per_pet, catPortions: p.cat_portions,
+              fallbackPerCat: oldFoodId === p.fid ? oldPerCat : null,
+            });
+            const weights = catNames.map((n) => rowPortionsH[n]);
+            const requestedH = weights.reduce((a, x) => a + x, 0);
             const beforeH = Math.max(0, Number(newF.stock_h) || 0);
             const afterH = Math.max(0, beforeH - requestedH);
             const actualDedH = beforeH - afterH;
+            const dedList = distributeWeightedH(actualDedH, weights);
+            const rowDeds = {};
+            catNames.forEach((n, i) => { rowDeds[n] = dedList[i]; });
+            const uniq = new Set(weights);
+            const uniformH = uniq.size === 1 ? weights[0] : null;
             await t.run('UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?', [afterH, nowLocalSec(), p.fid]);
             await logInvMovement(t, {
               food_id: p.fid, manufacturer_name: newF.manufacturer_name, food_name: newF.name, kind: newF.kind,
               movement_type: 'feeding', delta_requested_h: -requestedH, delta_actual_h: -actualDedH,
               stock_before_h: beforeH, stock_after_h: afterH, feeding_batch_id: batch,
-              note: `Bearbeitung: ${petCount} × ${fmtQtyH(portionH)} Stk.`,
+              note: formatFeedNote(catNames, rowPortionsH, 'Bearbeitung: '),
             });
             invInfo = {
-              tracked: true, portion_per_pet_h: portionH, requested_h: requestedH, actual_deducted_h: actualDedH,
-              row_deductions_h: distributeH(actualDedH, petCount), old_stock_h: beforeH, new_stock_h: afterH,
+              tracked: true, portion_per_pet_h: uniformH, row_portions_h: rowPortionsH, requested_h: requestedH, actual_deducted_h: actualDedH,
+              row_deductions_h: rowDeds, old_stock_h: beforeH, new_stock_h: afterH,
               capped: actualDedH < requestedH,
             };
           }
@@ -1128,12 +1246,13 @@
         }
 
         const tracked = invInfo.tracked ? 1 : 0;
-        const portionH = tracked ? invInfo.portion_per_pet_h : null;
-        const reqPerRowH = tracked && portionH != null ? portionH : 0;
-        let dedIdx = 0;
+        const rowPortions = (tracked && invInfo.row_portions_h) || {};
+        const rowDeds = (tracked && invInfo.row_deductions_h) || {};
         for (const [cat, rating] of Object.entries(p.ratings)) {
           if (cat in existing) {
-            const dedH = invInfo.row_deductions_h[dedIdx++] || 0;
+            const portionH = tracked && rowPortions[cat] != null ? rowPortions[cat] : null;
+            const reqPerRowH = tracked && portionH != null ? portionH : 0;
+            const dedH = tracked && rowDeds[cat] != null ? rowDeds[cat] : 0;
             await t.run('UPDATE feedings SET manufacturer_id = ?, food_id = ?, manufacturer_name = ?, food_name = ?, rating = ?, ' +
               'notes = ?, timestamp = ?, kind = ?, portion_per_pet_h = ?, inventory_requested_h = ?, inventory_deducted_h = ?, inventory_tracked = ? WHERE id = ?',
               [p.mid, p.fid, man.name, food.name, rating, p.notes, ts, p.kind, portionH, reqPerRowH, dedH, tracked, existing[cat]]);
@@ -1145,9 +1264,8 @@
         const added = {};
         for (const [cat, r] of Object.entries(p.ratings)) if (!(cat in existing)) added[cat] = r;
         if (Object.keys(added).length) {
-          const addedDeds = Object.keys(added).map(() => invInfo.row_deductions_h[dedIdx++] || 0);
           const creator = old.length ? { id: old[0].created_by, username: old[0].created_by_name } : LOCAL_USER;
-          await writeFeedings(t, batch, { ...p, ts }, added, creator, invInfo, addedDeds);
+          await writeFeedings(t, batch, { ...p, ts }, added, creator, invInfo);
         }
       });
       const alerts = await buildInvAlerts(db, events);
@@ -1218,6 +1336,11 @@
         if ('inventory_enabled_snacks' in j && j.inventory_enabled_snacks !== null) {
           await t.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_enabled_snacks', ?)", [parseBoolSetting(j.inventory_enabled_snacks) ? '1' : '0']);
         }
+        if ('default_amount_per_pet' in j) {
+          if (j.default_amount_per_pet === null) throw new HttpError(400, 'Globale Standardmenge muss größer als 0 sein');
+          const h = parseDecH(j.default_amount_per_pet, { allowZero: false, fieldName: 'Globale Standardmenge' });
+          await t.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_h', ?)", [String(h)]);
+        }
       });
       return R.inventorySettings(db);
     });
@@ -1226,10 +1349,14 @@
       const { settings, items } = await R.inventoryList(db, {
         kind: query.kind || null, status: query.status || null, includeInactive: query.include_inactive === 'true',
       });
+      const manufacturers = await R.inventoryManufacturers(db, {
+        kind: query.kind || null, includeInactive: query.include_inactive === 'true',
+      });
       const { items: sl } = await R.shoppingList(db);
       const emptyCount = sl.filter((x) => x.current_stock <= 0).length;
       return {
         settings,
+        manufacturers,
         items,
         summary: { total: items.length, shopping_count: sl.length, empty_count: emptyCount, low_count: sl.length - emptyCount },
       };
@@ -1241,6 +1368,21 @@
       const { settings, items: sl } = await R.shoppingList(db);
       const emptyCount = sl.filter((x) => x.current_stock <= 0).length;
       return { active: sl.length > 0, total_count: sl.length, empty_count: emptyCount, low_count: sl.length - emptyCount, items: sl, settings };
+    });
+
+    add('PATCH', /^\/api\/inventory\/manufacturers\/(\d+)$/, async ({ json, match }) => {
+      const mid = +match[1], j = body(json);
+      return db.tx(async (t) => {
+        const row = await t.get("SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers WHERE id = ?", [mid]);
+        if (!row) throw new HttpError(404, 'Hersteller nicht gefunden');
+        if (!INV_KINDS.includes(row.kind)) throw new HttpError(400, 'Bestandsverwaltung gilt nur für Futter und Snacks');
+        if ('default_amount_per_pet' in j) {
+          const valH = j.default_amount_per_pet === null ? null : parseDecH(j.default_amount_per_pet, { allowZero: false, fieldName: 'Standardmenge' });
+          await t.run('UPDATE manufacturers SET default_amount_h = ? WHERE id = ?', [valH, mid]);
+        }
+        const upd = await t.get("SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers WHERE id = ?", [mid]);
+        return { status: 'ok', manufacturer: serializeInvMan(upd, await getGlobalDefH(t)) };
+      });
     });
 
     add('PATCH', /^\/api\/inventory\/(\d+)$/, async ({ json, match }) => {
@@ -1260,8 +1402,7 @@
           upd.min_stock_h = newMinH;
         }
         if ('default_amount_per_pet' in j) {
-          if (j.default_amount_per_pet === null) throw new HttpError(400, 'Standardmenge muss größer als 0 sein');
-          upd.default_amount_h = parseDecH(j.default_amount_per_pet, { allowZero: false, fieldName: 'Standardmenge' });
+          upd.default_amount_h = j.default_amount_per_pet === null ? null : parseDecH(j.default_amount_per_pet, { allowZero: false, fieldName: 'Standardmenge' });
         }
         const oldStockH = Math.max(0, Number(food.stock_h) || 0);
         let newStockH = oldStockH, adjusted = false, deltaReqH = 0;
@@ -1303,7 +1444,7 @@
           }
         }
         const st = await R.inventorySettings(t);
-        item = serializeInvItem(await fetchInvFood(t, fid), st);
+        item = serializeInvItem(await fetchInvFood(t, fid), st, await getGlobalDefH(t));
       });
       const alerts = await buildInvAlerts(db, events);
       return { status: 'ok', item, capped, alert: alerts[0] || null };
@@ -1324,7 +1465,7 @@
       }
       const note = String(j.note || '').trim() || 'Einkauf';
       return db.tx(async (t) => {
-        const st = await R.inventorySettings(t), foods = new Map(), now = nowLocalSec();
+        const st = await R.inventorySettings(t), globalDefH = await getGlobalDefH(t), foods = new Map(), now = nowLocalSec();
         for (const fid of order) {
           const row = await fetchInvFood(t, fid);
           if (!row) throw new HttpError(404, `Artikel ${fid} nicht gefunden`);
@@ -1344,7 +1485,7 @@
             movement_type: 'purchase', delta_requested_h: qtyH, delta_actual_h: qtyH,
             stock_before_h: beforeH, stock_after_h: afterH, note,
           });
-          updated.push(serializeInvItem(await fetchInvFood(t, fid), st));
+          updated.push(serializeInvItem(await fetchInvFood(t, fid), st, globalDefH));
         }
         return { status: 'ok', count: updated.length, updated };
       });

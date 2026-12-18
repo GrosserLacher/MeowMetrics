@@ -1,6 +1,16 @@
-/* views/inventory.js – Dedizierte Inventar-Ansicht: Bestand, Einkaufsliste (rein informativ) & Einstellungen */
+/* views/inventory.js – Dedizierte Inventar-Ansicht: Hersteller-gruppierter Bestand, gruppierte Einkaufsliste, globale & Hersteller-Standardmenge */
 const invStatusInfo=it=>it.status=='empty'?['Leer','bad']:it.status=='low'?['Mindestbestand','ok']:['OK','good'];
 const invMovLabel=t=>({purchase:'Einkauf',feeding:'Fütterung',feeding_revert:'Rückbuchung',manual_adjustment:'Korrektur'}[t]||t);
+const invSrcLabel=src=>src=='food'?'Eigene':src=='manufacturer'?'Hersteller':'Global';
+
+function invGlobalDefaultCard(){
+  const curH=parseDecH(S.invGDef);
+  const savedH=Math.round(invGlobalDef()*100);
+  return card('Übergeordnete Standardmenge je Fütterung',
+    `<p class="muted" style="margin-top:0">Gilt für alle Hersteller und Sorten, bei denen keine eigene Standardmenge hinterlegt ist.</p>`+
+    `<div class="chips">${INV_QUICK.map(v=>chip('invgdefq',String(v),savedH===Math.round(v*100),fmtDec(v)+' Stk.')).join('')}</div>`+
+    `<div class="inl"><input type="text" inputmode="decimal" data-b="invGDef" value="${esc(S.invGDef)}" placeholder="z. B. 0,5 oder 1"><span class="unit">Stk.</span><button type="button" class="btn sm primary" data-a="invgdefsave">Speichern</button></div>`);
+}
 
 function invSettingsCard(){
   const st=INV.settings||{};
@@ -26,9 +36,45 @@ function vInventory(){
   if(!tabs.some(x=>x[0]==S.invTab))S.invTab='stock';
   let o=`<div class="row nowrap" style="margin-bottom:12px"><button class="btn primary grow" data-a="m_purchase">${ico('cart',18)} Einkauf verbuchen</button></div>`;
   o+=seg(tabs,S.invTab,'invtab');
-  if(S.invTab=='settings')return o+invSettingsCard();
+  if(S.invTab=='settings')return o+invSettingsCard()+invGlobalDefaultCard();
   if(S.invTab=='shopping')return o+vShoppingList();
-  return o+vStockList();
+  return o+invGlobalDefaultCard()+vStockList();
+}
+
+function groupByManufacturer(items){
+  const map=new Map();
+  items.forEach(it=>{
+    const key=String(it.manufacturer_id);
+    if(!map.has(key)){
+      const m=invMan(it.manufacturer_id);
+      map.set(key,{
+        id:it.manufacturer_id,
+        name:it.manufacturer_name,
+        kind:it.kind,
+        explicit_default:m?m.explicit_default_amount_per_pet:it.manufacturer_default_amount,
+        effective_default:m?m.default_amount_per_pet:it.manufacturer_effective_default,
+        source:m?m.default_amount_source:(it.manufacturer_default_amount!=null?'manufacturer':'global'),
+        items:[]
+      });
+    }
+    map.get(key).items.push(it);
+  });
+  return [...map.values()].sort((a,b)=>a.name.localeCompare(b.name,LOCALE(),{sensitivity:'base'}));
+}
+
+function vManDefaultEditor(g){
+  const ed=S.invManEdit;
+  const curH=parseDecH(ed.def);
+  const globStr=fmtDec(invGlobalDef());
+  return`<div class="inv-man-ed">
+    <div class="lbl">Standardmenge für ${esc(g.name)} (leer = Global: ${esc(globStr)} Stk.)</div>
+    <div class="chips">${INV_QUICK.map(v=>chip('invmdefq',String(v),curH===Math.round(v*100),fmtDec(v))).join('')}${chip('invmdefclr','',String(ed.def||'').trim()==='','Global ('+globStr+')')}</div>
+    <div class="inl">
+      <input type="text" inputmode="decimal" data-b="invManEdit.def" value="${esc(ed.def)}" placeholder="leer = Global (${esc(globStr)} Stk.)">
+      <span class="unit">Stk.</span>
+      <button type="button" class="btn sm primary" data-a="invmsave" ${ed.busy?'disabled':''}>OK</button>
+    </div>
+  </div>`;
 }
 
 function vStockList(){
@@ -55,22 +101,41 @@ function vStockList(){
   if(!items.length)return o+empty('box','Noch keine Artikel','Lege zuerst Hersteller und Sorten im Katalog an.',`<button class="btn ghost" data-a="mopen" data-v="catalog">Zum Katalog</button>`);
   if(!list.length)return o+empty('filter','Keine Treffer','Für diese Filter wurden keine Artikel gefunden.','');
 
-  o+=list.map(it=>{
-    const [stLbl,stCls]=invStatusInfo(it),open=S.invEdit&&S.invEdit.id==it.food_id;
-    return`<section class="card inv-item ${it.status=='empty'?'inv-empty':it.status=='low'?'inv-low':''}">
-      <div class="row between top nowrap">
-        <div class="grow">
-          <div class="row" style="gap:6px"><b>${esc(it.name)}</b>${pill(KL[it.kind]||it.kind)}${pill(stLbl,stCls)}</div>
-          <div class="muted">${esc(it.manufacturer_name)}</div>
-          <div class="inv-meta">
-            <span>Bestand: <b>${esc(fmtStk(it.current_stock))}</b></span>
-            <span>Mindestbestand: <b>${it.min_stock!=null?esc(fmtStk(it.min_stock)):'Keine Erinnerung'}</b></span>
-            <span>Standard/Tier: <b>${esc(fmtStk(it.default_amount_per_pet))}</b></span>
-          </div>
-        </div>
-        <button type="button" class="chip sm ${open?'on':''}" data-a="invedit" data-id="${it.food_id}">${open?'Schließen':'Bearbeiten'}</button>
+  const groups=groupByManufacturer(list);
+  o+=groups.map(g=>{
+    const collapsed=!!S.invCo['m'+g.id];
+    const manEditOpen=S.invManEdit&&String(S.invManEdit.id)==String(g.id);
+    const hasEmpty=g.items.some(x=>x.status=='empty'),hasLow=g.items.some(x=>x.status=='low');
+    const manDefTxt=g.explicit_default!=null?`${fmtStk(g.explicit_default)} (Hersteller)`:`${fmtStk(g.effective_default)} (Global)`;
+    return`<section class="card inv-man">
+      <div class="row between nowrap inv-man-head">
+        <button type="button" class="row nowrap grow inv-man-tog" data-a="invcoll" data-id="m${g.id}">
+          <span class="ib sm">${ico(collapsed?'chev':'back',15)}</span>
+          <span class="grow" style="text-align:left">
+            <span class="row" style="gap:6px"><b>${esc(g.name)}</b>${pill(KL[g.kind]||g.kind)}${hasEmpty?pill('Leer','bad'):hasLow?pill('Knapp','ok'):''}</span>
+            <small class="muted">${g.items.length} ${g.items.length==1?'Sorte':'Sorten'} · Standard: ${esc(manDefTxt)}</small>
+          </span>
+        </button>
+        <button type="button" class="chip sm ${manEditOpen?'on':''}" data-a="invmedit" data-id="${g.id}">Standard</button>
       </div>
-      ${open?vInvEditor(it):''}
+      ${manEditOpen?vManDefaultEditor(g):''}
+      ${collapsed?'':`<div class="inv-man-body">${g.items.map(it=>{
+        const [stLbl,stCls]=invStatusInfo(it),open=S.invEdit&&S.invEdit.id==it.food_id;
+        return`<div class="inv-sub-row ${it.status=='empty'?'inv-empty':it.status=='low'?'inv-low':''}">
+          <div class="row between top nowrap">
+            <div class="grow">
+              <div class="row" style="gap:6px"><b>${esc(it.name)}</b>${pill(stLbl,stCls)}</div>
+              <div class="inv-meta">
+                <span>Bestand: <b>${esc(fmtStk(it.current_stock))}</b></span>
+                <span>Min: <b>${it.min_stock!=null?esc(fmtStk(it.min_stock)):'Keine Erinnerung'}</b></span>
+                <span>Standard/Tier: <b>${esc(fmtStk(it.default_amount_per_pet))}</b> <small class="muted" style="display:inline">(${esc(invSrcLabel(it.default_amount_source))})</small></span>
+              </div>
+            </div>
+            <button type="button" class="chip sm ${open?'on':''}" data-a="invedit" data-id="${it.food_id}">${open?'Schließen':'Bearbeiten'}</button>
+          </div>
+          ${open?vInvEditor(it):''}
+        </div>`;
+      }).join('')}</div>`}
     </section>`;
   }).join('');
   return o;
@@ -79,6 +144,9 @@ function vStockList(){
 function vInvEditor(it){
   const ed=S.invEdit,mov=S.invMov[it.food_id];
   const defH=parseDecH(ed.def);
+  const inheritLabel=it.manufacturer_default_amount!=null
+    ? `Hersteller (${fmtDec(it.manufacturer_default_amount)} Stk.)`
+    : `Global (${fmtDec(invGlobalDef())} Stk.)`;
   const mode=ed.mode||'target';
   const corrH=parseDecH(ed.corr);
   let preview='';
@@ -89,9 +157,9 @@ function vInvEditor(it){
   }
   return`<div class="inv-ed">
     <div class="sect">
-      <div class="lbl">Standardmenge pro Tier &amp; Fütterung (Stk.)</div>
-      <div class="chips">${INV_QUICK.map(v=>chip('invdefq',String(v),defH===Math.round(v*100),fmtDec(v))).join('')}</div>
-      <div class="inl"><input type="text" inputmode="decimal" data-b="invEdit.def" value="${esc(ed.def)}" placeholder="z. B. 0,5 oder 1"><span class="unit">Stk.</span></div>
+      <div class="lbl">Standardmenge für diese Sorte (leer = ${esc(inheritLabel)})</div>
+      <div class="chips">${INV_QUICK.map(v=>chip('invdefq',String(v),defH===Math.round(v*100),fmtDec(v))).join('')}${chip('invdefclr','',String(ed.def||'').trim()==='','Standard ('+fmtDec(it.manufacturer_effective_default)+')')}</div>
+      <div class="inl"><input type="text" inputmode="decimal" data-b="invEdit.def" value="${esc(ed.def)}" placeholder="leer = ${esc(inheritLabel)}"><span class="unit">Stk.</span></div>
     </div>
     <div class="sect">
       <div class="lbl">Mindestbestand (leer = keine Erinnerung)</div>
@@ -124,25 +192,38 @@ function vInvEditor(it){
 
 function vShoppingList(){
   const sl=INV.shopping_list||[];
-  let o=`<div class="infobox" style="margin-top:0;margin-bottom:12px">Reine Erinnerungsliste: Zeigt automatisch alle überwachten Artikel mit Bestand ≤ Mindestbestand. Einkäufe werden separat über „Einkauf verbuchen“ eingebucht.</div>`;
+  let o=`<div class="infobox" style="margin-top:0;margin-bottom:12px">Reine Erinnerungsliste: Zeigt automatisch alle überwachten Artikel mit Bestand ≤ Mindestbestand, gruppiert nach Hersteller. Einkäufe werden separat über „Einkauf verbuchen“ eingebucht.</div>`;
   if(!sl.length){
     return o+card('',empty('check','Alles gut gefüllt!','Kein überwachter Artikel hat den Mindestbestand erreicht oder unterschritten.',''));
   }
-  o+=`<div class="rows list">${sl.map(it=>{
-    const emptyIt=it.current_stock<=0;
-    return`<div class="li">
-      <span class="ti ${emptyIt?'bad':'ok'}">${ico(it.kind=='snack'?'cookie':'bowl',18)}</span>
-      <span class="grow">
-        <b>${esc(it.name)}</b>
-        <small class="muted">${esc(it.manufacturer_name)} · ${esc(KL[it.kind]||it.kind)}</small>
-      </span>
-      <span class="inv-sl-right">
-        <b>${esc(fmtDec(it.current_stock))} / ${esc(fmtDec(it.min_stock))} Stk.</b>
-        ${pill(emptyIt?'Leer':'Knapp',emptyIt?'bad':'ok')}
-      </span>
-    </div>`;
-  }).join('')}</div>`;
-  o+=`<button class="btn primary block" style="margin-top:12px" data-a="m_purchase" data-low="1">${ico('cart',18)} Einkauf verbuchen</button>`;
+  const groups=groupByManufacturer(sl).sort((a,b)=>{
+    const ae=a.items.some(x=>x.current_stock<=0)?0:1,be=b.items.some(x=>x.current_stock<=0)?0:1;
+    return ae-be||a.name.localeCompare(b.name,LOCALE(),{sensitivity:'base'});
+  });
+  o+=groups.map(g=>{
+    const itemsSorted=[...g.items].sort((a,b)=>{
+      const ae=a.current_stock<=0?0:1,be=b.current_stock<=0?0:1;
+      return ae-be||(a.current_stock-b.current_stock)||a.name.localeCompare(b.name,LOCALE(),{sensitivity:'base'});
+    });
+    return`<section class="card">
+      <div class="row between nowrap" style="margin-bottom:6px">
+        <div class="row" style="gap:6px"><b>${esc(g.name)}</b>${pill(KL[g.kind]||g.kind)}</div>
+        <span class="muted fine" style="margin:0">${itemsSorted.length} ${itemsSorted.length==1?'Artikel':'Artikel'}</span>
+      </div>
+      <div class="rows">${itemsSorted.map(it=>{
+        const emptyIt=it.current_stock<=0;
+        return`<div class="li">
+          <span class="ti ${emptyIt?'bad':'ok'}">${ico(it.kind=='snack'?'cookie':'bowl',18)}</span>
+          <span class="grow"><b>${esc(it.name)}</b></span>
+          <span class="inv-sl-right">
+            <b>${esc(fmtDec(it.current_stock))} / ${esc(fmtDec(it.min_stock))} Stk.</b>
+            ${pill(emptyIt?'Leer':'Knapp',emptyIt?'bad':'ok')}
+          </span>
+        </div>`;
+      }).join('')}</div>
+    </section>`;
+  }).join('');
+  o+=`<button class="btn primary block" style="margin-top:4px" data-a="m_purchase" data-low="1">${ico('cart',18)} Einkauf verbuchen</button>`;
   return o;
 }
 
@@ -151,15 +232,51 @@ A.invtab=d=>{S.invTab=d.v};
 A.invfk=d=>{S.invFl.kind=d.v};
 A.invfs=d=>{S.invFl.status=d.v};
 A.invqclr=()=>{S.invFl.q=''};
+A.invcoll=d=>{S.invCo[d.id]=!S.invCo[d.id]};
 A.invopen=d=>{S.tab='more';S.more='inventory';if(d&&d.sub)S.invTab=d.sub;window.scrollTo(0,0)};
 A.invhomeexp=()=>{S.invHomeExp=!S.invHomeExp};
+A.invgdefq=T(async d=>{
+  const v=Number(d.v);
+  await API('PUT','/api/inventory/settings',{default_amount_per_pet:v});
+  return()=>toast('Globale Standardmenge gespeichert');
+});
+A.invgdefsave=T(async()=>{
+  const h=parseDecH(S.invGDef);
+  if(h==null||h<=0){toast('Standardmenge muss größer als 0 sein');return}
+  await API('PUT','/api/inventory/settings',{default_amount_per_pet:h/100});
+  return()=>toast('Globale Standardmenge gespeichert');
+});
+A.invmedit=d=>{
+  const id=ID(d.id);
+  if(S.invManEdit&&String(S.invManEdit.id)==String(id)){S.invManEdit=null;return}
+  const m=invMan(id);
+  S.invManEdit={id,def:m&&m.explicit_default_amount_per_pet!=null?fmtDec(m.explicit_default_amount_per_pet):'',busy:false};
+};
+A.invmdefq=d=>{if(S.invManEdit)S.invManEdit.def=fmtDec(Number(d.v))};
+A.invmdefclr=()=>{if(S.invManEdit)S.invManEdit.def=''};
+A.invmsave=T(async()=>{
+  const ed=S.invManEdit;if(!ed||ed.busy)return;
+  let val=null;
+  if(String(ed.def||'').trim()!==''){
+    const h=parseDecH(ed.def);
+    if(h==null||h<=0){toast('Standardmenge muss größer als 0 sein');return}
+    val=h/100;
+  }
+  ed.busy=true;render();
+  try{
+    await API('PATCH','/api/inventory/manufacturers/'+ed.id,{default_amount_per_pet:val});
+    S.invManEdit=null;
+    return()=>toast(val==null?'Hersteller nutzt wieder den globalen Standard':'Hersteller-Standardmenge gespeichert');
+  }finally{if(S.invManEdit&&S.invManEdit.id==ed.id)S.invManEdit.busy=false}
+});
 A.invedit=d=>{
   const id=ID(d.id);
   if(S.invEdit&&S.invEdit.id==id){S.invEdit=null;return}
   const it=invItem(id);if(!it)return;
-  S.invEdit={id,def:fmtDec(it.default_amount_per_pet),min:it.min_stock!=null?fmtDec(it.min_stock):'',mode:'target',corr:'',note:'',busy:false,showMov:false};
+  S.invEdit={id,def:it.explicit_default_amount_per_pet!=null?fmtDec(it.explicit_default_amount_per_pet):'',min:it.min_stock!=null?fmtDec(it.min_stock):'',mode:'target',corr:'',note:'',busy:false,showMov:false};
 };
 A.invdefq=d=>{if(S.invEdit)S.invEdit.def=fmtDec(Number(d.v))};
+A.invdefclr=()=>{if(S.invEdit)S.invEdit.def=''};
 A.invminclr=()=>{if(S.invEdit)S.invEdit.min=''};
 A.invmode=d=>{if(S.invEdit){S.invEdit.mode=d.v;S.invEdit.corr=''}};
 A.invnote=d=>{if(S.invEdit)S.invEdit.note=d.v};
@@ -174,8 +291,12 @@ A.invmov=async d=>{
 };
 A.invsavecfg=T(async()=>{
   const ed=S.invEdit;if(!ed||ed.busy)return;
-  const defH=parseDecH(ed.def);
-  if(defH==null||defH<=0){toast('Standardmenge muss größer als 0 sein');return}
+  let defVal=null;
+  if(String(ed.def||'').trim()!==''){
+    const defH=parseDecH(ed.def);
+    if(defH==null||defH<=0){toast('Standardmenge muss größer als 0 sein');return}
+    defVal=defH/100;
+  }
   let minVal=null;
   if(String(ed.min||'').trim()!==''){
     const minH=parseDecH(ed.min);
@@ -184,7 +305,7 @@ A.invsavecfg=T(async()=>{
   }
   ed.busy=true;render();
   try{
-    await API('PATCH','/api/inventory/'+ed.id,{default_amount_per_pet:defH/100,min_stock:minVal});
+    await API('PATCH','/api/inventory/'+ed.id,{default_amount_per_pet:defVal,min_stock:minVal});
     return()=>{if(S.invEdit&&S.invEdit.id==ed.id)S.invEdit.busy=false;toast('Konfiguration gespeichert')};
   }finally{if(S.invEdit&&S.invEdit.id==ed.id)S.invEdit.busy=false}
 });

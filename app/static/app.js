@@ -65,11 +65,14 @@ window.addEventListener('popstate',()=>{
 
 /* ---------- Ereignisse ---------- */
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t||t.disabled)return;const f=A[t.dataset.a];if(!f)return;if(f(t.dataset,t)!==false)render()});
-document.addEventListener('input',e=>{const t=e.target;if(t.dataset.b&&t.type!='checkbox'&&t.tagName!='SELECT'){setPath(t.dataset.b,t.value);
-  if(t.dataset.b=='sh.portion'&&S.sh){const p=$('#feed-inv-prev');if(p&&typeof feedInvPreviewHtml=='function')p.innerHTML=feedInvPreviewHtml(S.sh);
-    const fb=$('#fsave-btn');if(fb){const need=invOn(S.sh.kind)&&(!S.sh.edit||S.sh.oldTracked||S.sh.trackNow);const okPort=!need||parseDecH(S.sh.portion)>0;
-      const okBase=S.sh.t=='rep'?true:(Object.keys(S.sh.sel||{}).length&&S.sh.food&&S.sh.food!='new'&&S.sh.man!='new');fb.disabled=!!S.sh.saving||!okBase||!okPort}}
-  else if(t.dataset.pid&&S.sh&&S.sh.t=='purchase'){const it=invItem(t.dataset.pid),el=$('#purch-prev-'+t.dataset.pid),qH=parseDecH(t.value);
+document.addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.catqty&&S.sh){S.sh.catPortions=S.sh.catPortions||{};S.sh.catPortions[t.dataset.catqty]=t.value;
+    const p=$('#feed-inv-prev');if(p&&typeof feedInvPreviewHtml=='function')p.innerHTML=feedInvPreviewHtml(S.sh);
+    const fb=$('#fsave-btn');if(fb){const okPort=!feedShowQty(S.sh)||feedCatPortionsCheck(S.sh).valid;
+      const okBase=S.sh.t=='rep'?true:(Object.keys(S.sh.sel||{}).length&&S.sh.food&&S.sh.food!='new'&&S.sh.man!='new');fb.disabled=!!S.sh.saving||!okBase||!okPort}
+    return}
+  if(t.dataset.b&&t.type!='checkbox'&&t.tagName!='SELECT'){setPath(t.dataset.b,t.value);
+  if(t.dataset.pid&&S.sh&&S.sh.t=='purchase'){const it=invItem(t.dataset.pid),el=$('#purch-prev-'+t.dataset.pid),qH=parseDecH(t.value);
     if(el&&it){const curH=Math.round((Number(it.current_stock)||0)*100);el.innerHTML=qH!=null&&qH>0?`<small>Vorschau: <b>${esc(fmtStk(curH/100))} → ${esc(fmtStk((curH+qH)/100))}</b></small>`:''}
     const ftEl=$('#purch-foot');if(ftEl&&typeof purchaseFootHtml=='function')ftEl.innerHTML=purchaseFootHtml(S.sh)}
   else if(t.dataset.b=='invEdit.corr'&&S.invEdit){const it=invItem(S.invEdit.id),corrH=parseDecH(t.value),el=$('#inv-corr-prev'),cb=$('#inv-corr-btn');

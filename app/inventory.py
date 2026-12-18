@@ -9,6 +9,11 @@ Einheit:
   z. B. 0,25 -> 25, 0,5 -> 50, 0,75 -> 75, 1 -> 100) gespeichert und berechnet, sodass keinerlei
   Gleitkomma-Rundungsfehler auftreten.
 
+Standardmenge-Vererbung (3 Stufen):
+  1. Sorte (foods.default_amount_h, NULL = erbt Hersteller)
+  2. Hersteller (manufacturers.default_amount_h, NULL = erbt Global)
+  3. Globaler Standard (settings['inventory_default_amount_h'], Default 100 = 1 Stk.)
+
 Lager-Untergrenze (Hard Floor):
   Fest 0. Bestände unter 0 sind ausgeschlossen; Fütterungen werden niemals blockiert.
 """
@@ -110,6 +115,38 @@ def distribute_hundredths(total_h: int, count: int) -> List[int]:
     return [base + (1 if i < rem else 0) for i in range(count)]
 
 
+def distribute_weighted_hundredths(actual_h: int, weights: List[int]) -> List[int]:
+    """Verteilt actual_h exakt proportional auf gewichtete Tier-Anforderungen (SUM == actual_h)."""
+    n = len(weights)
+    if n == 0:
+        return []
+    total_req = sum(max(0, int(w)) for w in weights)
+    if actual_h <= 0 or total_req <= 0:
+        return [0] * n
+    if actual_h >= total_req:
+        return [max(0, int(w)) for w in weights]
+    out = [(int(actual_h) * max(0, int(w))) // total_req for w in weights]
+    rem = int(actual_h) - sum(out)
+    for i in range(n):
+        if rem <= 0:
+            break
+        if out[i] < weights[i]:
+            out[i] += 1
+            rem -= 1
+    return out
+
+
+def resolve_default_amount_h(food_def_h: Optional[int], man_def_h: Optional[int],
+                             global_def_h: Optional[int]) -> Tuple[int, str]:
+    """Löst die 3-stufige Vererbung Sorte -> Hersteller -> Global auf."""
+    if food_def_h is not None and int(food_def_h) > 0:
+        return int(food_def_h), "food"
+    if man_def_h is not None and int(man_def_h) > 0:
+        return int(man_def_h), "manufacturer"
+    g = int(global_def_h) if (global_def_h is not None and int(global_def_h) > 0) else DEFAULT_AMOUNT_H
+    return g, "global"
+
+
 def should_notify_low_stock(old_stock_h: int, new_stock_h: int, min_stock_h: Optional[int],
                             category_enabled: bool) -> bool:
     """Exakte Trigger-Bedingung nach Abschnitt 3.8 der Spezifikation."""
@@ -139,18 +176,20 @@ def _now_iso() -> str:
 
 
 def migrate_inventory():
-    """Legt Bestands-Spalten, Bewegungstabelle und Standard-Einstellungen idempotent an."""
+    """Legt Bestands-Spalten, Vererbungsfelder, Bewegungstabelle und Standard-Einstellungen idempotent an."""
     conn = _db()
     c = conn.cursor()
-    # Stammdaten-Artikel (foods): Bestand, Mindestbestand, Standardmenge, Aktualisierungszeitpunkt
+    # Hersteller: optionale Hersteller-Standardmenge (NULL = erbt globalen Standard)
+    _add_col(c, "manufacturers", "default_amount_h", "INTEGER")
+
+    # Stammdaten-Artikel (foods): Bestand, Mindestbestand, optionale Sorten-Standardmenge (NULL = erbt Hersteller)
     _add_col(c, "foods", "stock_h", "INTEGER NOT NULL DEFAULT 0")
     _add_col(c, "foods", "min_stock_h", "INTEGER")
-    _add_col(c, "foods", "default_amount_h", f"INTEGER NOT NULL DEFAULT {DEFAULT_AMOUNT_H}")
+    _add_col(c, "foods", "default_amount_h", "INTEGER")
     _add_col(c, "foods", "inventory_updated_at", "TEXT")
     c.execute("UPDATE foods SET stock_h = 0 WHERE stock_h IS NULL OR stock_h < 0")
-    c.execute(f"UPDATE foods SET default_amount_h = {DEFAULT_AMOUNT_H} WHERE default_amount_h IS NULL OR default_amount_h <= 0")
 
-    # Fütterungseinträge (feedings): verwendete Portion, angeforderte & tatsächlich abgebuchte Menge, Tracking-Flag
+    # Fütterungseinträge (feedings): verwendete Portion je Tier, angeforderte & tatsächlich abgebuchte Menge, Tracking-Flag
     _add_col(c, "feedings", "portion_per_pet_h", "INTEGER")
     _add_col(c, "feedings", "inventory_requested_h", "INTEGER NOT NULL DEFAULT 0")
     _add_col(c, "feedings", "inventory_deducted_h", "INTEGER NOT NULL DEFAULT 0")
@@ -179,9 +218,10 @@ def migrate_inventory():
     c.execute("CREATE INDEX IF NOT EXISTS ix_inv_mov_food ON inventory_movements (food_id, created_at DESC)")
     c.execute("CREATE INDEX IF NOT EXISTS ix_inv_mov_batch ON inventory_movements (feeding_batch_id)")
 
-    # Globale Kategorie-Schalter (Default: AUS / '0')
+    # Globale Kategorie-Schalter (Default: AUS / '0') und globale Standardmenge (Default: 100 = 1 Stk.)
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_enabled_food', '0')")
     c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_enabled_snacks', '0')")
+    c.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('inventory_default_amount_h', ?)", (str(DEFAULT_AMOUNT_H),))
     conn.commit()
     conn.close()
 
@@ -194,14 +234,30 @@ def parse_bool_setting(val: Any) -> bool:
     return str(val or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def get_inventory_settings(conn) -> Dict[str, bool]:
+def get_global_default_amount_h(conn) -> int:
+    row = conn.execute("SELECT value FROM settings WHERE key = 'inventory_default_amount_h'").fetchone()
+    try:
+        v = int(row["value"]) if row else DEFAULT_AMOUNT_H
+        return v if v > 0 else DEFAULT_AMOUNT_H
+    except (TypeError, ValueError):
+        return DEFAULT_AMOUNT_H
+
+
+def get_inventory_settings(conn) -> Dict[str, Any]:
     rows = conn.execute(
-        "SELECT key, value FROM settings WHERE key IN ('inventory_enabled_food', 'inventory_enabled_snacks')"
+        "SELECT key, value FROM settings WHERE key IN ('inventory_enabled_food', 'inventory_enabled_snacks', 'inventory_default_amount_h')"
     ).fetchall()
     m = {r["key"]: r["value"] for r in rows}
+    try:
+        g_h = int(m.get("inventory_default_amount_h", DEFAULT_AMOUNT_H))
+        if g_h <= 0:
+            g_h = DEFAULT_AMOUNT_H
+    except (TypeError, ValueError):
+        g_h = DEFAULT_AMOUNT_H
     return {
         "inventory_enabled_food": parse_bool_setting(m.get("inventory_enabled_food", "0")),
         "inventory_enabled_snacks": parse_bool_setting(m.get("inventory_enabled_snacks", "0")),
+        "default_amount_per_pet": from_hundredths(g_h),
     }
 
 
@@ -212,7 +268,7 @@ def is_category_enabled(conn, kind: str) -> bool:
     return st["inventory_enabled_food"] if kind == "food" else st["inventory_enabled_snacks"]
 
 
-def _active_kinds(st: Dict[str, bool]) -> List[str]:
+def _active_kinds(st: Dict[str, Any]) -> List[str]:
     out = []
     if st["inventory_enabled_food"]:
         out.append("food")
@@ -229,13 +285,33 @@ def _item_status(stock_h: int, min_stock_h: Optional[int]) -> str:
     return "ok"
 
 
-def _serialize_item(row, settings: Dict[str, bool]) -> Dict[str, Any]:
+def _serialize_manufacturer(row, global_def_h: int) -> Dict[str, Any]:
+    man_def_h = row["default_amount_h"]
+    if man_def_h is not None and int(man_def_h) <= 0:
+        man_def_h = None
+    eff_h, src = resolve_default_amount_h(None, man_def_h, global_def_h)
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "kind": row["kind"] or "food",
+        "explicit_default_amount_per_pet": from_hundredths(man_def_h),
+        "default_amount_per_pet": from_hundredths(eff_h),
+        "default_amount_source": src,
+    }
+
+
+def _serialize_item(row, settings: Dict[str, Any], global_def_h: int) -> Dict[str, Any]:
     kind = row["kind"] or "food"
     stock_h = max(0, int(row["stock_h"] or 0))
     min_h = None if row["min_stock_h"] is None else max(0, int(row["min_stock_h"]))
-    def_h = int(row["default_amount_h"] or DEFAULT_AMOUNT_H)
-    if def_h <= 0:
-        def_h = DEFAULT_AMOUNT_H
+    food_def_h = row["default_amount_h"]
+    if food_def_h is not None and int(food_def_h) <= 0:
+        food_def_h = None
+    man_def_h = row["man_default_amount_h"]
+    if man_def_h is not None and int(man_def_h) <= 0:
+        man_def_h = None
+    eff_h, src = resolve_default_amount_h(food_def_h, man_def_h, global_def_h)
+    man_eff_h, _ = resolve_default_amount_h(None, man_def_h, global_def_h)
     active = (kind == "food" and settings["inventory_enabled_food"]) or (
         kind == "snack" and settings["inventory_enabled_snacks"]
     )
@@ -252,7 +328,11 @@ def _serialize_item(row, settings: Dict[str, bool]) -> Dict[str, Any]:
         "kind": kind,
         "current_stock": from_hundredths(stock_h),
         "min_stock": from_hundredths(min_h),
-        "default_amount_per_pet": from_hundredths(def_h),
+        "default_amount_per_pet": from_hundredths(eff_h),
+        "explicit_default_amount_per_pet": from_hundredths(food_def_h),
+        "default_amount_source": src,
+        "manufacturer_default_amount": from_hundredths(man_def_h),
+        "manufacturer_effective_default": from_hundredths(man_eff_h),
         "status": _item_status(stock_h, min_h),
         "is_below_min": below_min,
         "deficit": from_hundredths(deficit_h),
@@ -267,13 +347,13 @@ def _fetch_food_row(c, food_id: int):
         SELECT f.id, f.manufacturer_id, f.name, COALESCE(m.name, '') AS manufacturer_name,
                COALESCE(m.kind, 'food') AS kind,
                COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h,
-               COALESCE(f.default_amount_h, ?) AS default_amount_h,
+               f.default_amount_h, m.default_amount_h AS man_default_amount_h,
                f.inventory_updated_at
         FROM foods f
         JOIN manufacturers m ON m.id = f.manufacturer_id
         WHERE f.id = ?
         """,
-        (DEFAULT_AMOUNT_H, food_id),
+        (food_id,),
     ).fetchone()
 
 
@@ -298,9 +378,34 @@ def _log_movement(c, *, food_id: Optional[int], manufacturer_name: str, food_nam
     )
 
 
-def _list_items(conn, *, kind: Optional[str] = None, status: Optional[str] = None,
-                include_inactive: bool = False) -> Tuple[Dict[str, bool], List[Dict[str, Any]]]:
+def _list_manufacturers(conn, *, kind: Optional[str] = None, include_inactive: bool = False) -> List[Dict[str, Any]]:
     st = get_inventory_settings(conn)
+    global_def_h = get_global_default_amount_h(conn)
+    active = _active_kinds(st)
+    if not include_inactive and not active:
+        return []
+    allowed = list(INVENTORY_KINDS) if include_inactive else active
+    if kind in INVENTORY_KINDS:
+        allowed = [k for k in allowed if k == kind]
+    if not allowed:
+        return []
+    ph = ",".join("?" for _ in allowed)
+    rows = conn.execute(
+        f"""
+        SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h
+        FROM manufacturers
+        WHERE COALESCE(kind, 'food') IN ({ph})
+        ORDER BY name COLLATE NOCASE
+        """,
+        tuple(allowed),
+    ).fetchall()
+    return [_serialize_manufacturer(r, global_def_h) for r in rows]
+
+
+def _list_items(conn, *, kind: Optional[str] = None, status: Optional[str] = None,
+                include_inactive: bool = False) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    st = get_inventory_settings(conn)
+    global_def_h = get_global_default_amount_h(conn)
     active = _active_kinds(st)
     if not include_inactive and not active:
         return st, []
@@ -315,16 +420,16 @@ def _list_items(conn, *, kind: Optional[str] = None, status: Optional[str] = Non
         SELECT f.id, f.manufacturer_id, f.name, m.name AS manufacturer_name,
                COALESCE(m.kind, 'food') AS kind,
                COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h,
-               COALESCE(f.default_amount_h, ?) AS default_amount_h,
+               f.default_amount_h, m.default_amount_h AS man_default_amount_h,
                f.inventory_updated_at
         FROM foods f
         JOIN manufacturers m ON m.id = f.manufacturer_id
         WHERE COALESCE(m.kind, 'food') IN ({ph})
         ORDER BY m.name COLLATE NOCASE, f.name COLLATE NOCASE
         """,
-        (DEFAULT_AMOUNT_H, *allowed),
+        tuple(allowed),
     ).fetchall()
-    items = [_serialize_item(r, st) for r in rows]
+    items = [_serialize_item(r, st, global_def_h) for r in rows]
     if status == "low":
         items = [x for x in items if x["status"] in ("low", "empty")]
     elif status == "empty":
@@ -334,8 +439,9 @@ def _list_items(conn, *, kind: Optional[str] = None, status: Optional[str] = Non
     return st, items
 
 
-def _shopping_list(conn) -> Tuple[Dict[str, bool], List[Dict[str, Any]]]:
+def _shopping_list(conn) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     st = get_inventory_settings(conn)
+    global_def_h = get_global_default_amount_h(conn)
     active = _active_kinds(st)
     if not active:
         return st, []
@@ -345,7 +451,7 @@ def _shopping_list(conn) -> Tuple[Dict[str, bool], List[Dict[str, Any]]]:
         SELECT f.id, f.manufacturer_id, f.name, m.name AS manufacturer_name,
                COALESCE(m.kind, 'food') AS kind,
                COALESCE(f.stock_h, 0) AS stock_h, f.min_stock_h,
-               COALESCE(f.default_amount_h, ?) AS default_amount_h,
+               f.default_amount_h, m.default_amount_h AS man_default_amount_h,
                f.inventory_updated_at
         FROM foods f
         JOIN manufacturers m ON m.id = f.manufacturer_id
@@ -358,9 +464,9 @@ def _shopping_list(conn) -> Tuple[Dict[str, bool], List[Dict[str, Any]]]:
           (f.min_stock_h - COALESCE(f.stock_h, 0)) DESC,
           m.name COLLATE NOCASE, f.name COLLATE NOCASE
         """,
-        (DEFAULT_AMOUNT_H, *active),
+        tuple(active),
     ).fetchall()
-    return st, [_serialize_item(r, st) for r in rows]
+    return st, [_serialize_item(r, st, global_def_h) for r in rows]
 
 
 def _alerts_summary(conn) -> Dict[str, Any]:
@@ -381,10 +487,12 @@ def bootstrap_data() -> Dict[str, Any]:
     conn = _db()
     try:
         st, items = _list_items(conn, include_inactive=False)
+        mans = _list_manufacturers(conn, include_inactive=False)
         _, sl = _shopping_list(conn)
         empty_count = sum(1 for x in sl if x["current_stock"] <= 0)
         return {
             "settings": st,
+            "manufacturers": mans,
             "items": items,
             "shopping_list": sl,
             "summary": {
@@ -400,18 +508,52 @@ def bootstrap_data() -> Dict[str, Any]:
 
 # ======================= TRANSAKTIONALE FÜTTERUNGS-HOOKS =======================
 
-def apply_feeding_deduction(c, *, food_id: int, kind: str, pet_count: int,
-                            portion_per_pet: Optional[float], batch_id: str,
-                            creator=None) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
-    """Bucht den Fütterungsverbrauch innerhalb einer laufenden Transaktion ab.
-    Gibt (inventory_info, pending_alert_events) zurück."""
+def _format_feeding_note(cat_names: List[str], row_portions_h: Dict[str, int], prefix: str = "") -> str:
+    vals = [row_portions_h[n] for n in cat_names]
+    if vals and len(set(vals)) == 1:
+        body = f"{len(vals)} × {fmt_qty(vals[0])} Stk."
+    else:
+        body = ", ".join(f"{n}: {fmt_qty(row_portions_h[n])}" for n in cat_names) + " Stk."
+    return f"{prefix}{body}"
+
+
+def _resolve_cat_portions_h(cat_names: List[str], *, default_h: int,
+                            portion_per_pet: Optional[float],
+                            cat_portions: Optional[Dict[str, Optional[float]]],
+                            fallback_per_cat: Optional[Dict[str, int]] = None) -> Dict[str, int]:
+    """Berechnet die exakte Portion (in Hundertsteln) je ausgewähltem Tier."""
+    out: Dict[str, int] = {}
+    uniform_h = to_hundredths(portion_per_pet, allow_zero=False, field_name="Menge pro Tier") \
+        if portion_per_pet is not None else None
+    for name in cat_names:
+        if cat_portions is not None and name in cat_portions and cat_portions[name] is not None and str(cat_portions[name]).strip() != "":
+            out[name] = to_hundredths(cat_portions[name], allow_zero=False, field_name=f"Menge für {name}")
+        elif uniform_h is not None:
+            out[name] = uniform_h
+        elif cat_portions is not None:
+            # Explizit leer gelassenes Tierfeld -> effektiver Standard
+            out[name] = default_h
+        elif fallback_per_cat and name in fallback_per_cat and fallback_per_cat[name] > 0:
+            out[name] = fallback_per_cat[name]
+        else:
+            out[name] = default_h
+    return out
+
+
+def apply_feeding_deduction(c, *, food_id: int, kind: str, cat_names: List[str],
+                            portion_per_pet: Optional[float],
+                            cat_portions: Optional[Dict[str, Optional[float]]],
+                            batch_id: str, creator=None) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Bucht den Fütterungsverbrauch (mit individuellen Mengen je Tier) innerhalb einer Transaktion ab."""
+    pet_count = len(cat_names)
     if kind not in INVENTORY_KINDS or not is_category_enabled(c, kind):
         return {
             "tracked": False,
             "portion_per_pet_h": None,
+            "row_portions_h": {},
             "requested_h": 0,
             "actual_deducted_h": 0,
-            "row_deductions_h": [0] * pet_count,
+            "row_deductions_h": {n: 0 for n in cat_names},
             "old_stock_h": None,
             "new_stock_h": None,
             "capped": False,
@@ -422,24 +564,30 @@ def apply_feeding_deduction(c, *, food_id: int, kind: str, pet_count: int,
         return {
             "tracked": False,
             "portion_per_pet_h": None,
+            "row_portions_h": {},
             "requested_h": 0,
             "actual_deducted_h": 0,
-            "row_deductions_h": [0] * pet_count,
+            "row_deductions_h": {n: 0 for n in cat_names},
             "old_stock_h": None,
             "new_stock_h": None,
             "capped": False,
         }, []
 
-    portion_h = to_hundredths(portion_per_pet, allow_zero=False, field_name="Menge pro Tier") \
-        if portion_per_pet is not None else int(food["default_amount_h"] or DEFAULT_AMOUNT_H)
-    if portion_h <= 0:
-        portion_h = DEFAULT_AMOUNT_H
-
-    requested_h = portion_h * pet_count
+    global_def_h = get_global_default_amount_h(c)
+    eff_default_h, _ = resolve_default_amount_h(food["default_amount_h"], food["man_default_amount_h"], global_def_h)
+    row_portions_h = _resolve_cat_portions_h(
+        cat_names, default_h=eff_default_h, portion_per_pet=portion_per_pet, cat_portions=cat_portions
+    )
+    weights = [row_portions_h[n] for n in cat_names]
+    requested_h = sum(weights)
     old_stock_h = max(0, int(food["stock_h"] or 0))
     new_stock_h = max(0, old_stock_h - requested_h)
     actual_deducted_h = old_stock_h - new_stock_h
     capped = actual_deducted_h < requested_h
+    ded_list = distribute_weighted_hundredths(actual_deducted_h, weights)
+    row_deductions_h = {cat_names[i]: ded_list[i] for i in range(pet_count)}
+    uniq_vals = set(weights)
+    uniform_portion_h = next(iter(uniq_vals)) if len(uniq_vals) == 1 else None
 
     c.execute(
         "UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?",
@@ -457,7 +605,7 @@ def apply_feeding_deduction(c, *, food_id: int, kind: str, pet_count: int,
         stock_before_h=old_stock_h,
         stock_after_h=new_stock_h,
         feeding_batch_id=batch_id,
-        note=f"{pet_count} × {fmt_qty(portion_h)} Stk.",
+        note=_format_feeding_note(cat_names, row_portions_h),
         creator=creator,
     )
 
@@ -475,10 +623,11 @@ def apply_feeding_deduction(c, *, food_id: int, kind: str, pet_count: int,
 
     return {
         "tracked": True,
-        "portion_per_pet_h": portion_h,
+        "portion_per_pet_h": uniform_portion_h,
+        "row_portions_h": row_portions_h,
         "requested_h": requested_h,
         "actual_deducted_h": actual_deducted_h,
-        "row_deductions_h": distribute_hundredths(actual_deducted_h, pet_count),
+        "row_deductions_h": row_deductions_h,
         "old_stock_h": old_stock_h,
         "new_stock_h": new_stock_h,
         "capped": capped,
@@ -486,22 +635,18 @@ def apply_feeding_deduction(c, *, food_id: int, kind: str, pet_count: int,
 
 
 def apply_feeding_update(c, *, batch_id: str, old_rows: list, new_food_id: int, new_kind: str,
-                         new_pet_count: int, portion_per_pet: Optional[float],
+                         cat_names: List[str], portion_per_pet: Optional[float],
+                         cat_portions: Optional[Dict[str, Optional[float]]],
                          creator=None) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
-    """Korrigiert den Bestand atomar beim Bearbeiten einer Fütterungsrunde:
-    1) Alte tatsächliche Abbuchung (old_actual_deducted) dem alten Artikel zurückbuchen (nur wenn damals getrackt).
-    2) Neue Anforderung vom (alten oder neuen) Artikel abbuchen (Hard Floor 0).
-    3) Benachrichtigungsprüfung anhand des Netto-Bestands vor vs. nach der Transaktion je betroffenem Artikel."""
+    """Korrigiert den Bestand atomar beim Bearbeiten einer Fütterungsrunde (inkl. individueller Tiermengen)."""
     old_tracked = any(int(r["inventory_tracked"] or 0) != 0 for r in old_rows)
     old_actual_h = sum(max(0, int(r["inventory_deducted_h"] or 0)) for r in old_rows)
     old_food_id = old_rows[0]["food_id"] if old_rows else None
-    old_portion_h = None
+    old_per_cat: Dict[str, int] = {}
     for r in old_rows:
-        if r["portion_per_pet_h"] is not None:
-            old_portion_h = int(r["portion_per_pet_h"])
-            break
+        if r["portion_per_pet_h"] is not None and int(r["portion_per_pet_h"]) > 0:
+            old_per_cat[r["cat_name"]] = int(r["portion_per_pet_h"])
 
-    # Vorher-Bestände vor der Transaktion merken (für exakte Netto-Trigger-Prüfung)
     pre_tx: Dict[int, Dict[str, Any]] = {}
     for fid in {old_food_id, new_food_id}:
         if fid is not None:
@@ -541,17 +686,18 @@ def apply_feeding_update(c, *, batch_id: str, old_rows: list, new_food_id: int, 
                 creator=creator,
             )
 
-    # Schritt 2: Neue Abbuchung prüfen
     cat_enabled = new_kind in INVENTORY_KINDS and is_category_enabled(c, new_kind)
-    should_track_new = cat_enabled and (old_tracked or portion_per_pet is not None)
+    has_explicit = (portion_per_pet is not None) or (cat_portions is not None)
+    should_track_new = cat_enabled and (old_tracked or has_explicit)
 
     if not should_track_new:
         return {
             "tracked": False,
             "portion_per_pet_h": None,
+            "row_portions_h": {},
             "requested_h": 0,
             "actual_deducted_h": 0,
-            "row_deductions_h": [0] * new_pet_count,
+            "row_deductions_h": {n: 0 for n in cat_names},
             "old_stock_h": None,
             "new_stock_h": None,
             "capped": False,
@@ -562,26 +708,32 @@ def apply_feeding_update(c, *, batch_id: str, old_rows: list, new_food_id: int, 
         return {
             "tracked": False,
             "portion_per_pet_h": None,
+            "row_portions_h": {},
             "requested_h": 0,
             "actual_deducted_h": 0,
-            "row_deductions_h": [0] * new_pet_count,
+            "row_deductions_h": {n: 0 for n in cat_names},
             "old_stock_h": None,
             "new_stock_h": None,
             "capped": False,
         }, []
 
-    if portion_per_pet is not None:
-        portion_h = to_hundredths(portion_per_pet, allow_zero=False, field_name="Menge pro Tier")
-    elif old_portion_h and old_portion_h > 0 and old_food_id == new_food_id:
-        portion_h = old_portion_h
-    else:
-        portion_h = int(new_food["default_amount_h"] or DEFAULT_AMOUNT_H)
-
-    requested_h = portion_h * new_pet_count
+    global_def_h = get_global_default_amount_h(c)
+    eff_default_h, _ = resolve_default_amount_h(new_food["default_amount_h"], new_food["man_default_amount_h"], global_def_h)
+    fallback_map = old_per_cat if old_food_id == new_food_id else None
+    row_portions_h = _resolve_cat_portions_h(
+        cat_names, default_h=eff_default_h, portion_per_pet=portion_per_pet,
+        cat_portions=cat_portions, fallback_per_cat=fallback_map,
+    )
+    weights = [row_portions_h[n] for n in cat_names]
+    requested_h = sum(weights)
     before_deduct_h = max(0, int(new_food["stock_h"] or 0))
     after_deduct_h = max(0, before_deduct_h - requested_h)
     actual_deducted_h = before_deduct_h - after_deduct_h
     capped = actual_deducted_h < requested_h
+    ded_list = distribute_weighted_hundredths(actual_deducted_h, weights)
+    row_deductions_h = {cat_names[i]: ded_list[i] for i in range(len(cat_names))}
+    uniq_vals = set(weights)
+    uniform_portion_h = next(iter(uniq_vals)) if len(uniq_vals) == 1 else None
 
     c.execute(
         "UPDATE foods SET stock_h = ?, inventory_updated_at = ? WHERE id = ?",
@@ -599,11 +751,10 @@ def apply_feeding_update(c, *, batch_id: str, old_rows: list, new_food_id: int, 
         stock_before_h=before_deduct_h,
         stock_after_h=after_deduct_h,
         feeding_batch_id=batch_id,
-        note=f"Bearbeitung: {new_pet_count} × {fmt_qty(portion_h)} Stk.",
+        note=_format_feeding_note(cat_names, row_portions_h, prefix="Bearbeitung: "),
         creator=creator,
     )
 
-    # Schritt 3: Netto-Benachrichtigungsprüfung je betroffenem Artikel (nur bei Netto-Verringerung)
     events = []
     for fid, before_info in pre_tx.items():
         cur_row = _fetch_food_row(c, fid)
@@ -626,10 +777,11 @@ def apply_feeding_update(c, *, batch_id: str, old_rows: list, new_food_id: int, 
 
     return {
         "tracked": True,
-        "portion_per_pet_h": portion_h,
+        "portion_per_pet_h": uniform_portion_h,
+        "row_portions_h": row_portions_h,
         "requested_h": requested_h,
         "actual_deducted_h": actual_deducted_h,
-        "row_deductions_h": distribute_hundredths(actual_deducted_h, new_pet_count),
+        "row_deductions_h": row_deductions_h,
         "old_stock_h": before_deduct_h,
         "new_stock_h": after_deduct_h,
         "capped": capped,
@@ -692,9 +844,11 @@ def notify_events(events: List[Dict[str, Any]], send=None) -> List[Dict[str, Any
 
 
 def format_feeding_inventory_response(info: Dict[str, Any], alerts: List[Dict[str, Any]]) -> Dict[str, Any]:
+    rp = info.get("row_portions_h") or {}
     return {
         "tracked": bool(info.get("tracked")),
         "portion_per_pet": from_hundredths(info.get("portion_per_pet_h")),
+        "cat_portions": {k: from_hundredths(v) for k, v in rp.items()},
         "requested_qty": from_hundredths(info.get("requested_h", 0)),
         "actual_deducted": from_hundredths(info.get("actual_deducted_h", 0)),
         "old_stock": from_hundredths(info.get("old_stock_h")),
@@ -710,6 +864,11 @@ def format_feeding_inventory_response(info: Dict[str, Any], alerts: List[Dict[st
 class InventorySettingsIn(BaseModel):
     inventory_enabled_food: Optional[bool] = None
     inventory_enabled_snacks: Optional[bool] = None
+    default_amount_per_pet: Optional[float] = None
+
+
+class ManufacturerInventoryPatchIn(BaseModel):
+    default_amount_per_pet: Optional[float] = None
 
 
 class InventoryPatchIn(BaseModel):
@@ -744,6 +903,9 @@ def api_get_inventory_settings():
 
 @router.put("/inventory/settings")
 def api_put_inventory_settings(data: InventorySettingsIn):
+    fields = getattr(data, "model_fields_set", None)
+    if fields is None:
+        fields = data.__fields_set__
     conn = _db()
     try:
         if data.inventory_enabled_food is not None:
@@ -756,6 +918,14 @@ def api_put_inventory_settings(data: InventorySettingsIn):
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_enabled_snacks', ?)",
                 ("1" if data.inventory_enabled_snacks else "0",),
             )
+        if "default_amount_per_pet" in fields:
+            if data.default_amount_per_pet is None:
+                raise HTTPException(status_code=400, detail="Globale Standardmenge muss größer als 0 sein")
+            h = to_hundredths(data.default_amount_per_pet, allow_zero=False, field_name="Globale Standardmenge")
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('inventory_default_amount_h', ?)",
+                (str(h),),
+            )
         conn.commit()
         return get_inventory_settings(conn)
     finally:
@@ -767,10 +937,12 @@ def api_get_inventory(kind: Optional[str] = None, status: Optional[str] = None, 
     conn = _db()
     try:
         st, items = _list_items(conn, kind=kind, status=status, include_inactive=include_inactive)
+        mans = _list_manufacturers(conn, kind=kind, include_inactive=include_inactive)
         _, sl = _shopping_list(conn)
         empty_count = sum(1 for x in sl if x["current_stock"] <= 0)
         return {
             "settings": st,
+            "manufacturers": mans,
             "items": items,
             "summary": {
                 "total": len(items),
@@ -798,6 +970,30 @@ def api_get_alerts_summary():
     conn = _db()
     try:
         return _alerts_summary(conn)
+    finally:
+        conn.close()
+
+
+@router.patch("/inventory/manufacturers/{man_id}")
+def api_patch_inventory_manufacturer(man_id: int, data: ManufacturerInventoryPatchIn):
+    fields = getattr(data, "model_fields_set", None)
+    if fields is None:
+        fields = data.__fields_set__
+    conn = _db()
+    try:
+        row = conn.execute("SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers WHERE id = ?", (man_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Hersteller nicht gefunden")
+        if row["kind"] not in INVENTORY_KINDS:
+            raise HTTPException(status_code=400, detail="Bestandsverwaltung gilt nur für Futter und Snacks")
+        if "default_amount_per_pet" in fields:
+            val_h = None if data.default_amount_per_pet is None else to_hundredths(
+                data.default_amount_per_pet, allow_zero=False, field_name="Standardmenge"
+            )
+            conn.execute("UPDATE manufacturers SET default_amount_h = ? WHERE id = ?", (val_h, man_id))
+            conn.commit()
+        updated = conn.execute("SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers WHERE id = ?", (man_id,)).fetchone()
+        return {"status": "ok", "manufacturer": _serialize_manufacturer(updated, get_global_default_amount_h(conn))}
     finally:
         conn.close()
 
@@ -833,10 +1029,11 @@ def api_patch_inventory_item(food_id: int, data: InventoryPatchIn):
 
         if "default_amount_per_pet" in fields:
             if data.default_amount_per_pet is None:
-                raise HTTPException(status_code=400, detail="Standardmenge muss größer als 0 sein")
-            updates["default_amount_h"] = to_hundredths(
-                data.default_amount_per_pet, allow_zero=False, field_name="Standardmenge"
-            )
+                updates["default_amount_h"] = None
+            else:
+                updates["default_amount_h"] = to_hundredths(
+                    data.default_amount_per_pet, allow_zero=False, field_name="Standardmenge"
+                )
 
         old_stock_h = max(0, int(food["stock_h"] or 0))
         new_stock_h = old_stock_h
@@ -894,8 +1091,9 @@ def api_patch_inventory_item(food_id: int, data: InventoryPatchIn):
 
         conn.commit()
         st = get_inventory_settings(conn)
+        global_def_h = get_global_default_amount_h(conn)
         updated_row = _fetch_food_row(c, food_id)
-        item = _serialize_item(updated_row, st)
+        item = _serialize_item(updated_row, st, global_def_h)
     finally:
         conn.close()
 
@@ -913,7 +1111,6 @@ def api_post_purchases(data: PurchaseBatchIn):
     if not data.items:
         raise HTTPException(status_code=400, detail="Mindestens einen Artikel für den Einkauf angeben")
 
-    # Vorab validieren und gleiche Artikel in einer Batch zusammenfassen
     merged: Dict[int, int] = {}
     order: List[int] = []
     for line in data.items:
@@ -931,9 +1128,9 @@ def api_post_purchases(data: PurchaseBatchIn):
     try:
         c = conn.cursor()
         st = get_inventory_settings(conn)
+        global_def_h = get_global_default_amount_h(conn)
         updated = []
         now = _now_iso()
-        # Alle Artikel vor Änderungen prüfen (atomare Transaktion)
         foods = {}
         for fid in order:
             row = _fetch_food_row(c, fid)
@@ -968,7 +1165,7 @@ def api_post_purchases(data: PurchaseBatchIn):
                 stock_after_h=after_h,
                 note=note,
             )
-            updated.append(_serialize_item(_fetch_food_row(c, fid), st))
+            updated.append(_serialize_item(_fetch_food_row(c, fid), st, global_def_h))
 
         conn.commit()
         return {"status": "ok", "count": len(updated), "updated": updated}
