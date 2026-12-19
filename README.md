@@ -148,7 +148,7 @@ Additional built-in analytics views:
 
 ### Personalization & Multi-User Support
 - **Household Accounts:** Admin & member accounts (`scrypt` password hashing, `HttpOnly` session cookies for PWA, Bearer tokens + read-only `media_key` for Android), with per-entry audit attribution (`created_by_name`) when multiple users exist.
-- **Per-User Feature Toggles:** First-run setup wizard and granular toggles under *More → Features* hide unused modules without deleting data.
+- **Per-User Feature Toggles:** First-run setup wizard and granular toggles under *More → Features* (including individual switches for every Behavior and Intolerance analytics module) hide unused modules without deleting data. All feature categories are collapsible (default collapsed), and multi-item categories feature a header master switch (*All on* / *Custom*).
 - **Themes & Languages:** Light/Dark/Auto modes, 9 Material-inspired color presets, full per-token color pickers, custom fonts & font size, selectable time-of-day hero pet illustrations, and instant **German / English** switching (`app/static/i18n.js`).
 
 ---

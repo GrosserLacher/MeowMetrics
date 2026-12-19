@@ -505,3 +505,18 @@ def test_http_contract_filters_and_report_export(tmp_path, monkeypatch):
     rep_no_vomit = client.get("/api/export/report?kinds=food&days=30&lang=de&autoprint=0")
     assert rep_no_vomit.status_code == 200
     assert "Spuck- &amp; Unverträglichkeits-Analyse" not in rep_no_vomit.text
+
+    # Granulare Feature-Schalter (Block 1 + Block 2 + Matrix/Radar) unter /api/features
+    r_ft = client.get("/api/features")
+    assert r_ft.status_code == 200
+    fmap = r_ft.json()["features"]
+    for key in (
+        "an_intol_trend", "an_intol_risk", "an_intol_ingredients", "an_intol_latency", "an_intol_fasting",
+        "an_ranking", "an_heatmap", "an_fatigue", "an_brands", "an_rotation", "an_matrix", "an_radar",
+    ):
+        assert fmap[key] is True
+    r_put = client.put("/api/features", json={"features": {"an_intol_fasting": False, "an_heatmap": False}})
+    assert r_put.status_code == 200
+    assert r_put.json()["features"]["an_intol_fasting"] is False
+    assert r_put.json()["features"]["an_heatmap"] is False
+    assert r_put.json()["features"]["an_intol_trend"] is True

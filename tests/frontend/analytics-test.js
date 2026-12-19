@@ -217,7 +217,60 @@ const ok = (c, m) => { console.log((c ? '  OK  ' : ' FEHL ') + m); if (!c) fails
   }
   w.eval('A.shclose();render()');
 
-  // 10. Lokalmodus zeigt Server-Hinweis + GitHub-Link
+  // 10. Mehr -> Funktionen & Ersteinrichtungs-Wizard: minimierbar (Default minimiert) + "Alles an" / "Individuell"-Schieberegler
+  w.eval('S.tab="more";S.more="features";S.ftOpen={};render()');
+  await wait(80);
+  const ftColl = $$('[data-a="ftcoll"]');
+  ok(ftColl.length >= 8, `Mehr -> Funktionen rendert alle Kategorien minimierbar (${ftColl.length})`);
+  ok(ftColl.every(b => b.getAttribute('aria-expanded') === 'false'), 'Funktionen-Kategorien starten standardmäßig minimiert');
+  ok($$('.an-coll-body').length === 0, 'Minimierte Funktionen-Kategorien rendern zunächst keinen Body');
+  const intolGrpCard = $('#ftcoll-card-g3');
+  ok(!!intolGrpCard && intolGrpCard.textContent.includes('Spuck-') && intolGrpCard.textContent.includes('Alles an'), 'Kategorie Spuck- & Unverträglichkeits-Analytics hat "Alles an"-Schieberegler');
+  const pushGrpCard = $('#ftcoll-card-g6');
+  ok(!!pushGrpCard && !pushGrpCard.querySelector('.ft-all-sw'), 'Einzelpunkt-Kategorie Erinnerungen hat keinen überflüssigen Alles-an-Schalter');
+
+  // Kategorie aufklappen, 1 Punkt abwählen -> Master-Schalter aus + Text "Individuell"
+  $('[data-a="ftcoll"][data-k="g3"]').click();
+  await wait(30);
+  const fastToggle = $('#ftcoll-body-g3 input[data-k="an_intol_fasting"]');
+  ok(!!fastToggle && fastToggle.checked, 'Einzelschalter Nüchtern-Erbrechen-Detektor in Funktionen sichtbar');
+  fastToggle.checked = false;
+  fastToggle.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await wait(50);
+  const masterIntol = $('#ftcoll-card-g3 input[data-e="ftgrp"]');
+  const masterLbl = $('#ftcoll-card-g3 .ft-all-lbl');
+  ok(!!masterIntol && !masterIntol.checked && masterLbl && masterLbl.textContent === 'Individuell', 'Nach Individualauswahl ist Master-Schieberegler aus und Text lautet "Individuell"');
+
+  // Ausgeschaltete Einzel-Analytics verschwindet unter Auswertung -> Auswertung
+  w.eval('S.tab="hist";S.hist="stats";render()');
+  await wait(60);
+  ok(!$('#app').innerHTML.includes('Nüchtern-Erbrechen-Detektor (Galle &amp; Schaum)') && $('#app').innerHTML.includes('Zutaten- &amp; Protein-Trigger'), 'Deaktivierte Analytics-Karte wird in Auswertung ausgeblendet');
+
+  // Zurück zu Funktionen: Master-Schalter wieder an -> alle Punkte an & Text wieder "Alles an"
+  w.eval('S.tab="more";S.more="features";render()');
+  await wait(40);
+  const masterOn = $('#ftcoll-card-g3 input[data-e="ftgrp"]');
+  masterOn.checked = true;
+  masterOn.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await wait(40);
+  ok($('#ftcoll-card-g3 input[data-e="ftgrp"]').checked && $('#ftcoll-card-g3 .ft-all-lbl').textContent === 'Alles an', 'Master-Schieberegler auf An aktiviert alle Punkte und zeigt wieder "Alles an"');
+
+  // Ersteinrichtungs-Wizard: Kategorien standardmäßig minimiert + "Alles an" / "Individuell"
+  w.eval('S.wzOpen={};WZ=Object.fromEntries(FKEYS.map(k=>[k,true]));WZ_INV={inventory_enabled_food:true,inventory_enabled_snacks:false};renderWizard()');
+  await wait(50);
+  const wzColl = $$('#wz [data-a="wzcoll"]');
+  ok(wzColl.length >= 8 && wzColl.every(b => b.getAttribute('aria-expanded') === 'false'), 'Wizard-Kategorien sind standardmäßig minimiert');
+  ok($('#wzcoll-card-inv .ft-all-lbl').textContent === 'Individuell' && !$('#wzcoll-card-inv input[data-e="wzinvall"]').checked, 'Wizard-Bestandsverwaltung zeigt bei 1/2 korrekt "Individuell" (Schalter aus)');
+  $('[data-a="wzcoll"][data-k="g0"]').click();
+  await wait(30);
+  const wzFood = $('#wzcoll-body-g0 input[data-k="snack"]');
+  wzFood.checked = false;
+  wzFood.dispatchEvent(new w.Event('change', { bubbles: true }));
+  await wait(30);
+  ok(!$('#wzcoll-card-g0 input[data-e="wzgrp"]').checked && $('#wzcoll-card-g0 .ft-all-lbl').textContent === 'Individuell', 'Wizard wechselt bei Individualauswahl auf "Individuell"');
+  w.eval('WZ=null;WZ_INV=null;renderWizard()');
+
+  // 11. Lokalmodus zeigt Server-Hinweis + GitHub-Link
   w.eval('BACKEND.local={request:async()=>{}};S.tab="hist";S.hist="stats";render()');
   await wait(100);
   ok($('#app').innerHTML.includes('nur mit einer Server-Verbindung') && $('#app').innerHTML.includes('https://github.com/GrosserLacher/MeowMetrics'), 'Lokalmodus zeigt Server-Hinweis mit GitHub-Link');

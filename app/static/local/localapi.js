@@ -11,7 +11,9 @@
   const LS = () => root.LOCAL_SYNC;
   const ZERO = '0000000000000-0000-0';
   const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'vomit', 'stool', 'finding', 'medical', 'vaccination',
-    'values', 'treatment', 'petinfo', 'stats', 'report', 'push'];
+    'values', 'treatment', 'petinfo', 'stats', 'an_matrix', 'an_radar', 'report',
+    'an_intol_trend', 'an_intol_risk', 'an_intol_ingredients', 'an_intol_latency', 'an_intol_fasting',
+    'an_ranking', 'an_heatmap', 'an_fatigue', 'an_brands', 'an_rotation', 'push'];
   const UNKNOWN = ['Unbekannt', 'Unknown'];
   const TEXT_FIELDS = ['breed', 'color', 'chip_number', 'chip_location', 'markings', 'allergies', 'conditions',
     'permanent_meds', 'attending_doctor'];

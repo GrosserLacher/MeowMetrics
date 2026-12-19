@@ -26,7 +26,7 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 | `DELETE` | `/api/users/{uid}` | *(Admin)* Deletes another user plus their sessions, push subs, and feature flags. |
 | `PUT` | `/api/me/password` | Changes own password (`{current, new}`) and signs out other devices. |
 | `GET` / `PUT` | `/api/prefs` | Reads/writes per-user UI preferences JSON (theme, colors, fonts, language, `hd`, `autoAll`, `photoAv`, `repeatSkip`). |
-| `GET` / `PUT` | `/api/features` | Reads/writes per-user feature toggles and onboarding `setup_done` flag. |
+| `GET` / `PUT` | `/api/features` | Reads/writes per-user feature toggles (including granular Block-1 & Block-2 analytics flags `an_intol_*`, `an_ranking`, `an_heatmap`, `an_fatigue`, `an_brands`, `an_rotation`, `an_matrix`, `an_radar`) and onboarding `setup_done` flag. |
 | `GET` / `PUT` | `/api/settings` | Reads/writes household settings (`language`, `rating_1..3`, `setup_completed`, `inventory_enabled_*`). |
 | `POST` | `/api/setup` | Legacy initial setup endpoint (`{language, cats[]}`). |
 

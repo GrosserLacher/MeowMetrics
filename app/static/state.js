@@ -7,7 +7,7 @@ const KL={food:'Futter',snack:'Snack',drink:'Getränk'};
 const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
   fl:{cat:'all',kind:'all',n:60},an:{mode:'pet',kind:'food',cat:'all',days:'30',sort:'avg',man:'',food:'',hmCell:null,incNonRel:false,riskView:'food',open:{}},hv:{f:null,r:180},
   invTab:'stock',invFl:{kind:'all',status:'all',q:''},invEdit:null,invManEdit:null,invCo:{},invGDef:{food:'',snack:''},invMov:{},invHomeExp:false,
-  vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null};
+  vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},ftOpen:{},wzOpen:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null};
 
 /* ---------- Hilfsfunktionen ---------- */
 /* IDs sind für die Oberfläche undurchsichtig: Zahlen bleiben Zahlen, alles andere (z. B. UUIDs) bleibt Text */
