@@ -244,13 +244,18 @@ npm run sync
 cd android && ./gradlew assembleDebug
 ```
 
-Technical documentation:
-- [docs/APP.md](docs/APP.md) — Android app architecture & server setup
+Technical documentation ([full index in `docs/README.md`](docs/README.md)):
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System architecture, SQLite schema/migrations, auth & offline PWA strategy
+- [docs/API.md](docs/API.md) — Complete REST API reference across all backend routers
+- [docs/ANALYTICS.md](docs/ANALYTICS.md) — Behavior & Acceptance Analytics (Block 2) formulas, normalization & offline cache
+- [docs/INVENTORY.md](docs/INVENTORY.md) — Pantry inventory hundredths math, 3-level defaults, purchases & stock alerts
+- [docs/APP.md](docs/APP.md) — Android Capacitor shell, HTTPS/CORS setup & build pipeline
 - [docs/LOCAL.md](docs/LOCAL.md) — On-device SQLite local mode, ZIP backups & server linking
-- [docs/SYNC.md](docs/SYNC.md) — Bidirectional HLC sync protocol & conflict resolution
-- [docs/REMINDERS.md](docs/REMINDERS.md) — Local reminder engine & Android notifications
-- [docs/FDROID.md](docs/FDROID.md) — F-Droid packaging & reproducible build notes
-- [mobile/README.md](mobile/README.md) — Capacitor build & release signing instructions (German)
+- [docs/SYNC.md](docs/SYNC.md) — Bidirectional HLC sync protocol, registered tables & conflict resolution
+- [docs/REMINDERS.md](docs/REMINDERS.md) — Web Push & local Android reminder engine
+- [docs/FDROID.md](docs/FDROID.md) — F-Droid dependency audit, reproducibility & packaging notes
+- [docs/TESTING.md](docs/TESTING.md) — Backend `pytest`, frontend JSDOM/parity tests & CI workflows
+- [mobile/README.md](mobile/README.md) — Capacitor build, icon generation & release signing instructions
 
 ---
 

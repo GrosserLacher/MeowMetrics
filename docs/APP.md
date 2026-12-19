@@ -1,35 +1,54 @@
-# Android App
+# Android App (Capacitor Shell)
 
-The app bundles the frontend itself (from `app/static`, built into `mobile/www`) and therefore launches without a server connection.
-Data storage and synchronization run against the server whose address the user enters on first launch.
+The Android wrapper under `mobile/` packages the MeowMetrics web frontend (`app/static`) inside a Capacitor 7 APK (`io.github.grosserlacher.meowmetrics`) so the UI launches offline immediately without requiring Google Play Services or Firebase.
 
-## Server Setup
-Add the following to your server's `docker-compose.yml` and restart the container:
+## Server Setup (Server Mode)
+
+Add `CORS_ORIGINS=https://localhost` to `docker-compose.yml` and restart the container:
 
 ```yaml
+services:
+  meowmetrics:
     environment:
       - TZ=Europe/Berlin
       - CORS_ORIGINS=https://localhost
 ```
 
-Without this setting, Android blocks requests from the app (error: "Server unreachable ... CORS_ORIGINS").
-The server requires HTTPS (including custom Certificate Authorities installed on the phone).
+Without `CORS_ORIGINS=https://localhost`, Android WebView blocks requests from the bundled app origin (`https://localhost`). The server must be served over **HTTPS**; user-installed Certificate Authorities are trusted via `mobile/android/app/src/main/res/xml/network_security_config.xml`. Cleartext HTTP traffic and Android cloud backups (`allowBackup=false`) are disabled.
 
-## How It Works
-- **First launch:** Choose between server mode or local mode, enter the server address, and sign in. The app stores the server address and a session token.
-- **Every subsequent launch:** The UI loads from the APK and data loads from the local cache (IndexedDB). Synchronization runs invisibly in the background. When offline, the app displays the last cached state and queues new entries locally to be sent once connectivity returns.
-- **Photos:** Loaded from the server using a read-only photo key (`media_key`, valid only for photos, invalidated on password change).
-- **Files** (PDF reports, CSV exports, database backups) open the native Android share sheet. Direct printing is not yet available in the app.
-- **Switch server:** *More → Account & users*.
-- **Local mode:** See `docs/LOCAL.md`.
+## Operating Modes & Startup Flow
 
-## Building
+1. **First launch (`showMode`):** Choose between **Connect to server** (Server Mode) or **Local on this device** (Local Mode, see [LOCAL.md](LOCAL.md)).
+2. **Server Mode authentication:** Enter the HTTPS server address, ping `/api/auth/status`, and sign in via `POST /api/login` with `token: true`. The app persists `server`, `token` (sent as `Authorization: Bearer <token>`), and a read-only `media_key` (fetched from `GET /api/auth/media-key`) in `localStorage["mm_cfg"]`.
+3. **Fast offline startup:** On every subsequent launch, the UI loads from the APK and hydrates immediately from IndexedDB (`meowmetrics` -> `me`, `prefs`, `bootstrap`), then reconciles silently in the background via `refreshOnline()` (rate-limited to at most once per minute unless forced).
+4. **Offline mutations & analytics cache:** New entries (feedings, meds, incidents, health values, treatment logs) are written to the IndexedDB `outbox` first and flushed asynchronously with `X-Client-Id` idempotency keys. Behavior Analytics responses are cached per filter key in IndexedDB (`an:*`) and render with an `Offline-Stand` badge when offline.
+5. **Photos:** Image URLs (`/uploads/*`, `/api/media/*`) append `?k=<media_key>` because `<img>` elements cannot attach `Authorization` headers. The key grants read-only access to photos and is invalidated automatically on password change.
+6. **File exports:** Reports (PDF/HTML), CSVs, CSV-ZIP bundles, and database backups write to Capacitor `CACHE` storage via `@capacitor/filesystem` and open the native Android share sheet (`@capacitor/share`).
+7. **Navigation & system bars:** Back-button navigation pops dialogs, sheets, detail pages, and tabs via `history.pushState` / `backStep()`. Native dark/light status bar icons sync via `window.MMNative.setBars(isDark)`.
+8. **Switching server or mode:** Available under *More → Account & users*.
+
+## Build Pipeline (`mobile/scripts/build-www.mjs`)
+
 ```bash
 cd mobile
 npm ci
-npm run sync          # builds mobile/www from app/static and copies it into the Android project
+npm run sync          # runs build-www.mjs and copies web assets + plugins into mobile/android
 ```
-`mobile/www` is generated during the build and is not checked into git. The workflow `.github/workflows/android.yml` performs the same steps.
 
-## Tests
-`bash tests/frontend/run.sh` starts a local server, loads the frontend in jsdom, and verifies both the browser view and the Android app flow (first launch, token login, offline startup from cache, offline entry creation, and sync after reconnect).
+`build-www.mjs` performs the following transformations when copying `app/static` into `mobile/www` (git-ignored):
+- Excludes PWA-only files (`sw.js`, `manifest.json`).
+- Injects `window.APP_NAME`, `window.APP_BUNDLED = true`, and `window.APP_VERSION` (read from `mobile/package.json`) into `index.html`.
+- Loads Google Fonts asynchronously (`media="print" onload="this.media='all'"`) so offline launches never block first paint.
+- Injects all 13 `static/local/*.js` scripts (`schema.js`, `report-assets.js`, `reminders-assets.js`, `reminders.js`, `notify.js`, `zip.js`, `report.js`, `db.js`, `localapi.js`, `synccore.js`, `syncengine.js`, `boot.js`, `linkui.js`) before `app.js`.
+
+## App Icon Generation
+
+```bash
+cd mobile
+npm ci
+npm run icons         # generates launcher, round, and adaptive icons from app/static/favicon.svg
+```
+
+## Automated Verification
+
+See [TESTING.md](TESTING.md). `bash tests/frontend/run.sh` exercises both browser and bundled Android flows (`appshell.js`, `bundled.js`, `local-boot.js`, `notify-test.js`, `sync-test.js`, `link-test.js`). Signed release APKs are built automatically by `.github/workflows/android.yml` on `v*.*.*` tags.

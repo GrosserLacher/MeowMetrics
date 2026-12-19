@@ -1,22 +1,45 @@
-# Local Mode
+# Local Mode (On-Device SQLite)
 
-The Android app can run without a server ("Local on this device"). All data is stored in an on-device SQLite database (`@capacitor-community/sqlite`) in private app storage, with photos saved as files under `uploads/`.
+The Android app can run completely standalone ("Local on this device") without a server. All structured data resides in an on-device SQLite database (`@capacitor-community/sqlite`) in private app storage, and photos are stored as files under `uploads/`.
 
 ## Architecture
-- `app/static/local/schema.js`, `report-assets.js`, and `reminders-assets.js` are generated from the server code via `python tools/gen-local-schema.py` (`--check` verifies they are up to date; `tests/test_local_schema.py` enforces this automatically). Regenerate them after any change to the server schema, `report.py`, or `push.py`.
-- `local/db.js` provides the SQLite adapter (serialization lock, transactions, error codes), `local/localapi.js` implements the server REST API in JavaScript, `local/report.js` generates reports and CSVs, `local/zip.js` handles ZIP archives, and `local/boot.js` handles startup and self-tests.
-- The parity test `tests/frontend/local-parity.js` runs the same sequence of operations against both the Python server and the local JavaScript implementation, comparing API responses, report HTML, CSV output, files, and backup restoration.
 
-## Backup & Restore
-*More → Data & backup → Create backup* produces a ZIP file containing `meowmetrics.json` (all tables) and `uploads/<photo>`. Without a server, this archive is the sole copy of your data, so store it safely outside the device regularly.
-*Restore* replaces all local data. Before anything is modified, the archive is fully validated (checksums), a safety backup of the current state is exported via the share dialog, and the database is replaced inside a single transaction. The device receives a fresh node ID upon restore (important for subsequent synchronization).
+- **Generated schema & assets (`tools/gen-local-schema.py`):** Three files in `app/static/local/` are generated directly from the Python backend so server and local definitions never drift:
+  - `schema.js` — SQLite DDL (tables, indexes, HLC sync triggers) and seed data with zero HLC timestamps.
+  - `report-assets.js` — Report CSS, templates, and multi-table CSV-ZIP queries (`app/report.py`, `app/export_all.py`).
+  - `reminders-assets.js` — Reminder templates and timing constants (`app/push.py`).
+  - Run `python tools/gen-local-schema.py` after any backend DB schema, report, export, or reminder change; `tests/test_local_schema.py` enforces currency with `--check`.
+- **Runtime modules (`app/static/local/`):**
+  - `db.js` — SQLite driver adapter providing serialization locks, transaction rollback/commit, and normalized error codes.
+  - `localapi.js` — JavaScript implementation of the server REST API (`/api/bootstrap`, pets, catalogs, feedings, vomits, meds, findings, health, vets, features, full pantry inventory management, exports).
+  - `report.js` — Offline HTML vet report, feeding CSV, and full CSV-ZIP generator.
+  - `zip.js` — Zero-dependency ZIP reader/writer with CRC-32 verification.
+  - `reminders.js` & `notify.js` — Pure-JS reminder calculator and `@capacitor/local-notifications` scheduler (see [REMINDERS.md](REMINDERS.md)).
+  - `synccore.js`, `syncengine.js`, & `linkui.js` — HLC merge core, background server sync loop, and linking UI (see [SYNC.md](SYNC.md)).
+  - `boot.js` — Database initialization, schema migration check, and built-in self-test accessible from the mode selection screen.
+- **API parity testing:** `tests/frontend/local-parity.js` executes an identical 533-assertion workflow against both the live FastAPI server and `localapi.js` (running on Node 22 `node:sqlite`), verifying response bodies, inventory calculations, HTML reports, CSVs, photos, and restore behavior.
 
-## Reports, CSV & Full Export
-Reports are generated as standalone HTML files without photos, exported via the Android share dialog, and can be printed to PDF from a browser.
-The standard CSV export contains all feedings, matching the server format. *Export all as CSV-ZIP* produces one CSV file per domain (pets, feedings, vomits, stool/findings, medications, health values, vaccinations, treatments, treatment logs). The underlying SQL queries live in `app/export_all.py` and are bundled into the app by the generator; on the server, the same export is served at `/api/export/all.zip`.
+## Backup, Merge & Restore
+
+- **Create backup (*More → Data & backup → Create backup*):** Produces a checksum-verified ZIP containing `meowmetrics.json` (all synchronized tables) and `uploads/<photo>`. Without a server, this archive is the only copy of your data — store it outside the device regularly.
+- **Merge backup:** Applies records from a ZIP backup using the same field-level HLC merge rules as server sync (`synccore.js`), preserving newer local edits.
+- **Restore backup:** Validates checksums first, exports an automatic safety backup of the current local database via the share dialog, replaces all tables inside a single transaction, and generates a fresh sync node ID (preventing stale cursor conflicts if later linked to a server).
+
+## Reports & Exports in Local Mode
+
+- **Vet report:** Generated as a standalone HTML file (without embedded photos) and exported via the Android share dialog; open in any browser to print as PDF.
+- **CSV & CSV-ZIP:** Matches server output for `/api/export/csv` and `/api/export/all.zip` (one CSV per domain table defined in `app/export_all.py`).
 
 ## Server Linking
-*More → Data & backup → Server connection* links a local database to a MeowMetrics server (HTTPS, `CORS_ORIGINS=https://localhost`).
-On initial link, you choose between *Merge* (bidirectional), *Upload local data* (does not pull server data), or *Download server data* (replaces local data after creating a backup). Synchronization runs via `/api/sync` using the same merge core as ZIP backups (`local/synccore.js`), while photos sync over `/api/media/*` (Wi-Fi only by default, up to 100 uploads and 100 downloads per run). Sync runs on app launch, when returning to the app, every 5 minutes, and on demand — only while the app is open.
 
-> **Note on Behavior Analytics:** Basic on-device analytics (variety ranking, acceptance matrix, intolerance radar, variety detail view) work locally. The 6 server-side Behavior & Acceptance Analytics modules (`GET /api/analytics/behavior`) require a server connection.
+*More → Data & backup → Server connection* links a local database to a self-hosted MeowMetrics server (HTTPS, `CORS_ORIGINS=https://localhost`). On initial link, choose one of three strategies:
+- **Merge:** Bidirectional HLC merge keeping newer edits from both sides.
+- **Upload local data:** Pushes local records without pulling existing server state first.
+- **Download server data:** Replaces local data with server data (after taking a safety backup).
+
+Once linked, `syncengine.js` synchronizes records over `POST /api/sync` and photos over `/api/media/*` (Wi-Fi only by default, max 100 uploads and 100 downloads per cycle) on launch, on app resume, every 5 minutes, and manually while the app is open.
+
+## Feature Scope vs. Server Mode
+
+- **Supported locally:** All feeding, snack, drink, medication, incident (vomit/stool/finding), health measurement, vaccination, treatment, vet clinic, pantry inventory (deductions, batch purchases, shopping list, stock alerts), basic analytics (variety ranking, acceptance matrix, intolerance radar, variety view), exports, and local Android notifications.
+- **Server-only:** Multi-user accounts and the 6 server-computed **Behavior & Acceptance Analytics** modules (`GET /api/analytics/behavior`). In local-only mode, the Analytics view displays a clear notice explaining that a server connection is required, together with a direct link to the GitHub repository, while keeping basic local analytics active.
