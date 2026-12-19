@@ -1,9 +1,11 @@
 """
-analytics.py – FastAPI-Router für Verhaltens- & Akzeptanz-Analytics (Block 2).
+analytics.py – FastAPI-Router für Verhaltens- & Akzeptanz-Analytics (Block 2) sowie
+Spuck- & Unverträglichkeits-Analytics (Block 1).
 Ablage: app/analytics.py
 
-Endpunkt:
+Endpunkte:
   GET /api/analytics/behavior
+  GET /api/analytics/intolerance
 """
 import os
 import sqlite3
@@ -13,8 +15,20 @@ from fastapi import APIRouter, HTTPException
 
 try:
     from app.analytics_behavior import compute_behavior_analytics
+    from app.analytics_intolerance import (
+        DEFAULT_CORRELATION_WINDOW_HOURS,
+        DEFAULT_FASTING_THRESHOLD_HOURS,
+        DEFAULT_MIN_SAMPLES,
+        compute_intolerance_analytics,
+    )
 except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from analytics_behavior import compute_behavior_analytics
+    from analytics_intolerance import (
+        DEFAULT_CORRELATION_WINDOW_HOURS,
+        DEFAULT_FASTING_THRESHOLD_HOURS,
+        DEFAULT_MIN_SAMPLES,
+        compute_intolerance_analytics,
+    )
 
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 DB_PATH = os.path.join(DATA_DIR, "tracker.db")
@@ -46,6 +60,43 @@ def get_behavior_analytics(
             days=days,
             hide_deleted=hide_deleted,
             overdue_days=overdue_days,
+            tz=tz,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/intolerance")
+def get_intolerance_analytics(
+    kind: str = "food",
+    animal_id: Optional[int] = None,
+    cat_name: Optional[str] = None,
+    days: Optional[str] = None,
+    hide_deleted: bool = False,
+    include_non_relevant: bool = False,
+    min_samples: int = DEFAULT_MIN_SAMPLES,
+    fasting_threshold_hours: float = DEFAULT_FASTING_THRESHOLD_HOURS,
+    correlation_window_hours: float = DEFAULT_CORRELATION_WINDOW_HOURS,
+    tz: Optional[str] = None,
+):
+    """Zentrale Berechnung aller 5 Spuck- & Unverträglichkeits-Analytics-Module (Block 1)."""
+    conn = _db()
+    try:
+        return compute_intolerance_analytics(
+            conn,
+            kind=kind,
+            animal_id=animal_id,
+            cat_name=cat_name,
+            days=days,
+            hide_deleted=hide_deleted,
+            include_non_relevant=include_non_relevant,
+            min_samples=min_samples,
+            fasting_threshold_hours=fasting_threshold_hours,
+            correlation_window_hours=correlation_window_hours,
             tz=tz,
         )
     except ValueError as exc:

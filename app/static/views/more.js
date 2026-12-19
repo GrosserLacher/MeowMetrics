@@ -3,9 +3,29 @@ const FG=[
 ['Füttern','bowl',[['food','Futter','Fütterungen mit Bewertung je Tier'],['snack','Snacks','Leckerlis separat festhalten'],['drink','Getränke','Getränke und Standardgetränk'],['meds','Präparate','Medikamente, Pasten, Pulver und Supplemente mit Dosis']]],
 ['Vorfall','drop',[['vomit','Spucken','Spuck-Ereignisse mit Foto und Zuordnung zum Futter der letzten 12 Std.'],['stool','Kot','Kotbeschaffenheit mit Bristol-Skala und Fotos'],['finding','Auffälligkeiten','Haut, Wunden und Ohren mit Fotos']]],
 ['Gesundheit','pulse',[['medical','Medizin & Notfall-Info','Allergien, Vorerkrankungen und Dauermedikation'],['vaccination','Impfpass','Impfungen mit Ablaufdatum und Erinnerung'],['values','Messwerte & Trend','Gewicht, Größe, Temperatur und eigene Werte mit Verlaufskurve'],['treatment','Behandlungen','Post-OP- und Behandlungsphasen mit Protokoll und Erinnerungen'],['petinfo','Tierinfo im Eintragen-Menü','Stammdaten, Impfstatus, Notfall-Info und Tierarzt direkt abrufen (nur lesend)']]],
-['Auswertung & Berichte','chart',[['stats','Auswertung','Lieblingsfutter und Verträglichkeits-Radar'],['report','Bericht','Druckfertiger Bericht für den Tierarzt (PDF)']]],
+['Spuck- & Unverträglichkeits-Analytics','drop',[
+  ['an_intol_trend','Spuck-Trend (Frühwarnsystem)','7-, 30- und 90-Tage-Verlauf je Tier im Vergleich zur eigenen Basis'],
+  ['an_intol_risk','Relative Spuck-Rate','Normalisierte Spuck-Rate pro 10 Fütterungen je Sorte und Marke'],
+  ['an_intol_ingredients','Zutaten- & Protein-Trigger','Automatische Erkennung wiederkehrender Proteine und Zutaten'],
+  ['an_intol_latency','Latenz-Verteilung','Zeitspanne zwischen Mahlzeit und Spucken (0–1 h, 1–4 h, 4–12 h)'],
+  ['an_intol_fasting','Nüchtern-Erbrechen-Detektor','Erkennung langer Futterpausen (≥ 10 h) bei Galle/Schaum']
+]],
+['Verhaltens- & Akzeptanz-Analytics','chart',[
+  ['an_ranking','Sorten-Ranking, Harmonie & Trend','Ranking nach Ø-Score oder Gruppen-Harmonie inkl. Geschmacks-Trend'],
+  ['an_heatmap','Tageszeit- & Wochentags-Heatmap','Fress-Akzeptanz nach Wochentag und Tagesblock'],
+  ['an_fatigue','Ermüdungseffekt / Abwechslung','Prüft, ob direkte Wiederholungen die Akzeptanz senken'],
+  ['an_brands','Hersteller- & Marken-Benchmark','Marken-Ø, Konstanz, Verweigerung und Katalog-Badge'],
+  ['an_rotation','Rotations-Compliance & Impuls','Abwechslungs-Index, Katalog-Abdeckung und überfällige Sorten im Füttern-Blatt']
+]],
+['Auswertung & Berichte','file',[
+  ['stats','Auswertung-Ansicht','Tab „Auswertung“ inkl. Sorten-Detailansicht'],
+  ['an_matrix','Akzeptanz-Matrix','Durchschnittliche Bewertung jeder Sorte je Tier nebeneinander'],
+  ['an_radar','Unverträglichkeits-Radar (12 h)','Klassische Liste der Sorten 12 h vor futterrelevantem Spucken'],
+  ['report','Bericht','Druckfertiger Bericht für den Tierarzt (PDF)']
+]],
 ['Erinnerungen','bell',[['push','Push-Erinnerungen','Fütterung, Geburtstage, Impfungen und Behandlungen']]]];
 const FKEYS=FG.flatMap(g=>g[2].map(x=>x[0]));
+const FT_ALL_IDS=[...FG.map((_,i)=>'g'+i),'inv'];
 const moreItems=()=>[
   ['catalog','Katalog','Hersteller, Sorten, Präparate, Kategorien, Bewertung','book',feedOn()||ft('vomit')],
   ['inventory','Inventar','Bestand, Einkaufsliste & Standardmengen','box',true],
@@ -74,8 +94,11 @@ Object.assign(E,{
   vetf:T(async t=>{const c=t.closest('[data-vet]'),g=k=>c.querySelector(`[data-vf=${k}]`).value;await API('PUT','/api/vets/'+t.dataset.i,{name:g('name'),address:g('address'),phone:g('phone'),email:g('email')})}),
   pall:t=>{PREFS.autoAll=t.checked?1:0;savePrefs()},
   ft:t=>{FT[t.dataset.k]=t.checked;ftSave()},
+  ftgrp:t=>{const g=FG[+t.dataset.g];if(g){g[2].forEach(([k])=>{FT[k]=t.checked});ftSave()}},
   wz:t=>{if(WZ)WZ[t.dataset.k]=t.checked},
-  wzinv:t=>{if(WZ_INV)WZ_INV[t.dataset.k]=t.checked}});
+  wzgrp:t=>{const g=FG[+t.dataset.g];if(WZ&&g)g[2].forEach(([k])=>{WZ[k]=t.checked})},
+  wzinv:t=>{if(WZ_INV)WZ_INV[t.dataset.k]=t.checked},
+  wzinvall:t=>{if(WZ_INV){WZ_INV.inventory_enabled_food=t.checked;WZ_INV.inventory_enabled_snacks=t.checked}}});
 async function vtSave(t){const x=VT.find(v=>v.key==t.dataset.k);if(!x)return;const e=t.dataset.e;if(e=='vte')x.emoji=[...t.value.trim()][0]||'';if(e=='vtl'&&t.value.trim())x.label=t.value.trim();if(e=='vtr')x.relevant=t.checked;await API('PUT','/api/vomit-types/'+x.key,{label:x.label,emoji:x.emoji,relevant:x.relevant})}
 S.pr={dd:''};
 Object.defineProperty(S.pr,'dd',{get:()=>DD,set:v=>{DD=v},enumerable:true});
@@ -87,27 +110,70 @@ ${card('Neue Praxis',`<div class="grid2">${field('Name der Praxis',inp('nv.vn',{
 A.addVet=T(async()=>{const n=(S.nv.vn||'').trim();if(!n){toast('Bitte den Namen der Praxis eingeben');return}await API('POST','/api/vets',{name:n,address:S.nv.va||'',phone:S.nv.vp||'',email:S.nv.ve||''});['vn','va','vp','ve'].forEach(k=>S.nv[k]='');return()=>toast('Praxis angelegt')});
 A.delVet=d=>{const v=VETS.find(x=>x.id==d.id)||{};ask('Praxis entfernen?',`„${v.name||''}“ wird aus dem Adressbuch gelöscht. Tiere, die diese Praxis hatten, verlieren nur die Zuordnung.`,T(async()=>{await API('DELETE','/api/vets/'+d.id)}));return false};
 
-/* ---------- Funktionen ---------- */
+/* ---------- Funktionen (alle Kategorien minimierbar, Default minimiert, mit "Alles an" / "Individuell"-Schalter) ---------- */
 const ftRows=(g,src,attr)=>g[2].map(([k,l,d])=>swc(`data-e="${attr}" data-k="${k}"`,l,src[k]!==false,d)).join('');
-function vFeatures(){return`<p class="muted">Blende Funktionen aus, die du nicht brauchst. Es wird nur die Anzeige ausgeblendet – alle gespeicherten Daten bleiben erhalten und sind nach dem Wieder-Einschalten sofort da.</p><div class="infobox">Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</div>
-${FG.map((g,i)=>card(`<span class="h2i">${ico(g[1],16)}${g[0]}</span>`,ftRows(g,FT,'ft')+(g[2].length>1?`<div class="row" style="margin-top:10px"><button class="chip sm" data-a="ftgrp" data-g="${i}" data-v="1">Alle an</button><button class="chip sm" data-a="ftgrp" data-g="${i}" data-v="0">Alle aus</button></div>`:''))).join('')}
-${typeof invSettingsCard=='function'?invSettingsCard():''}
+function ftGroupCard({id,title,icon,items,isOnFn,bodyHtml,open,collAction,masterAttr,cls=''}){
+  const nTot=items.length,nOn=items.filter(isOnFn).length;
+  const allOn=nTot>0&&nOn===nTot,isMixed=nTot>1&&nOn>0&&nOn<nTot;
+  const masterLbl=isMixed?'Individuell':'Alles an';
+  const bodyId=`${collAction}-body-${id}`;
+  const rightCtrl=nTot>1
+    ?`<label class="ft-all-sw${isMixed?' is-mixed':''}"><span class="ft-all-lbl">${masterLbl}</span><span class="sw"><input type="checkbox" ${masterAttr} ${allOn?'checked':''} aria-label="${esc(title)}: ${masterLbl}"><i></i></span></label>`
+    :pill(allOn?'An':'Aus',allOn?'good':'neutral');
+  return`<section class="card an-card ft-card ${cls}${open?' is-open':''}" id="${collAction}-card-${id}">
+    <div class="row between nowrap an-head">
+      <button type="button" class="row nowrap grow an-coll-tog" data-a="${collAction}" data-k="${id}" aria-expanded="${open?'true':'false'}" aria-controls="${bodyId}">
+        <span class="ib sm">${ico(open?'back':'chev',15)}</span>
+        <span class="an-coll-title"><h2 class="h2i">${ico(icon,16)}${esc(title)}</h2><span class="muted fine">${nOn}/${nTot}</span></span>
+      </button>
+      ${rightCtrl}
+    </div>
+    ${open?`<div class="an-coll-body" id="${bodyId}">${bodyHtml}</div>`:''}
+  </section>`;
+}
+function vFeatures(){
+  const openMap=S.ftOpen||{};
+  const anyOpen=FT_ALL_IDS.some(id=>!!openMap[id]);
+  const invCard=typeof invSettingsCard=='function'?invSettingsCard(!!openMap.inv):'';
+  return`<p class="muted">Blende Funktionen aus, die du nicht brauchst. Es wird nur die Anzeige ausgeblendet – alle gespeicherten Daten bleiben erhalten und sind nach dem Wieder-Einschalten sofort da.</p><div class="infobox">Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</div>
+<div class="row between" style="margin:10px 0 8px"><span class="muted fine">Kategorien zum Anpassen aufklappen</span><button type="button" class="chip sm" data-a="ftcollall" data-v="${anyOpen?'close':'open'}">${anyOpen?'Alle zuklappen':'Alle aufklappen'}</button></div>
+${FG.map((g,i)=>ftGroupCard({
+  id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>FT[k]!==false,
+  bodyHtml:ftRows(g,FT,'ft'),open:!!openMap['g'+i],collAction:'ftcoll',
+  masterAttr:`data-e="ftgrp" data-g="${i}"`
+})).join('')}
+${invCard}
 <p class="muted fine">Immer sichtbar: Verlauf, Tiere, Darstellung, Konto und die Datensicherung.</p>`}
 let ftT=null;
 const ftSave=()=>{clearTimeout(ftT);ftT=setTimeout(async()=>{try{await API('PUT','/api/features',{features:FT})}catch(e){try{FT=(await API('GET','/api/features')).features||{}}catch(_){}}render()},250)};
-A.ftgrp=d=>{FG[+d.g][2].forEach(([k])=>{FT[k]=d.v=='1'});ftSave()};
+A.ftcoll=d=>{S.ftOpen=S.ftOpen||{};S.ftOpen[d.k]=!S.ftOpen[d.k]};
+A.ftcollall=d=>{const on=d.v=='open';S.ftOpen={};if(on)FT_ALL_IDS.forEach(id=>{S.ftOpen[id]=true})};
+A.wzcoll=d=>{S.wzOpen=S.wzOpen||{};S.wzOpen[d.k]=!S.wzOpen[d.k]};
+A.wzcollall=d=>{const on=d.v=='open';S.wzOpen={};if(on)FT_ALL_IDS.forEach(id=>{S.wzOpen[id]=true})};
 /* Erst-Auswahl (einmalig pro Benutzer) */
 let WZON=0,WZ_INV=null;
 function renderWizard(){const el=$('#wz');if(!WZ){el.className='';el.innerHTML='';return}el.className='on';
   const wi=WZ_INV||{inventory_enabled_food:false,inventory_enabled_snacks:false};
-  const invGrp=`<div class="wzg"><div class="lbl">Bestandsverwaltung (Haushalt)</div>`+
-    swc('data-e="wzinv" data-k="inventory_enabled_food"','Bestandsverwaltung für Futter',!!wi.inventory_enabled_food,'Bestand, automatische Abbuchung und Einkaufsliste für Futter')+
-    swc('data-e="wzinv" data-k="inventory_enabled_snacks"','Bestandsverwaltung für Snacks',!!wi.inventory_enabled_snacks,'Bestand, automatische Abbuchung und Einkaufsliste für Snacks')+`</div>`;
+  const openMap=S.wzOpen||{};
+  const anyOpen=FT_ALL_IDS.some(id=>!!openMap[id]);
+  const invItems=[
+    ['inventory_enabled_food','Bestandsverwaltung für Futter','Bestand, automatische Abbuchung und Einkaufsliste für Futter'],
+    ['inventory_enabled_snacks','Bestandsverwaltung für Snacks','Bestand, automatische Abbuchung und Einkaufsliste für Snacks']
+  ];
+  const invBody=invItems.map(([k,l,d])=>swc(`data-e="wzinv" data-k="${k}"`,l,!!wi[k],d)).join('');
+  const invGrp=ftGroupCard({
+    id:'inv',title:'Bestandsverwaltung (Haushalt)',icon:'box',items:invItems,isOnFn:([k])=>!!wi[k],
+    bodyHtml:invBody,open:!!openMap.inv,collAction:'wzcoll',masterAttr:'data-e="wzinvall"',cls:'wz-ft-card'
+  });
   el.innerHTML=`<div class="card wz"><div class="lbl">Sprache / Language</div><div class="chips">${Object.keys((window.I18N||{}).languages||{de:1}).map(k=>chip('wzlang',k,LANG==k,k.toUpperCase())).join('')}</div>
   <h2 class="ph" style="margin-top:16px">Willkommen${window.APP_NAME?' bei '+esc(window.APP_NAME):''}</h2><p>Diese App kann viel – aber nicht jeder Haushalt braucht alles. Wähle jetzt, welche Funktionen du nutzen möchtest.</p>
   <p class="muted">Nicht gewählte Funktionen werden nur ausgeblendet. Gespeicherte Daten gehen nie verloren. Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</p><div class="infobox">Du kannst das jederzeit unter Mehr → Funktionen ändern.</div>
-  <div class="row" style="margin:14px 0"><button class="chip sm" data-a="wzall">Alles aktivieren</button><button class="chip sm" data-a="wzbasic">Nur Basis (Füttern & Spucken)</button></div>
-  ${FG.map(g=>`<div class="wzg"><div class="lbl">${g[0]}</div>${ftRows(g,WZ,'wz')}</div>`).join('')}${invGrp}<button class="btn primary block" data-a="wzdone">Los geht’s</button></div>`}
+  <div class="row between" style="margin:14px 0 10px"><div class="row"><button class="chip sm" data-a="wzall">Alles aktivieren</button><button class="chip sm" data-a="wzbasic">Nur Basis (Füttern & Spucken)</button></div><button type="button" class="chip sm" data-a="wzcollall" data-v="${anyOpen?'close':'open'}">${anyOpen?'Alle zuklappen':'Alle aufklappen'}</button></div>
+  ${FG.map((g,i)=>ftGroupCard({
+    id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>WZ[k]!==false,
+    bodyHtml:ftRows(g,WZ,'wz'),open:!!openMap['g'+i],collAction:'wzcoll',
+    masterAttr:`data-e="wzgrp" data-g="${i}"`,cls:'wz-ft-card'
+  })).join('')}${invGrp}<button class="btn primary block" data-a="wzdone">Los geht’s</button></div>`}
 A.wzall=()=>{FKEYS.forEach(k=>{WZ[k]=true});if(WZ_INV){WZ_INV.inventory_enabled_food=true;WZ_INV.inventory_enabled_snacks=true}};
 A.wzbasic=()=>{FKEYS.forEach(k=>{WZ[k]=['food','snack','drink','vomit'].includes(k)});if(WZ_INV){WZ_INV.inventory_enabled_food=false;WZ_INV.inventory_enabled_snacks=false}};
 A.wzlang=d=>{setLang(d.v)};
@@ -116,10 +182,10 @@ A.wzdone=async()=>{if(!WZ)return false;const f={...WZ},wi=WZ_INV?{...WZ_INV}:nul
     await API('PUT','/api/features',{features:f,setup_done:true});
     if(wi)await API('PUT','/api/inventory/settings',{inventory_enabled_food:!!wi.inventory_enabled_food,inventory_enabled_snacks:!!wi.inventory_enabled_snacks});
   }catch(e){return false}
-  FT=f;FT_DONE=true;WZ=null;WZ_INV=null;
+  FT=f;FT_DONE=true;WZ=null;WZ_INV=null;S.wzOpen={};
   try{await load()}catch(_){}
   render();toast('Gespeichert – später änderbar unter Mehr → Funktionen');return false};
-function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
+function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;S.wzOpen={};WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
   WZ_INV={inventory_enabled_food:!!(INV.settings&&INV.settings.inventory_enabled_food),inventory_enabled_snacks:!!(INV.settings&&INV.settings.inventory_enabled_snacks)};render()}}
 
 /* ---------- Darstellung ---------- */

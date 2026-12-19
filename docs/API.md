@@ -26,7 +26,7 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 | `DELETE` | `/api/users/{uid}` | *(Admin)* Deletes another user plus their sessions, push subs, and feature flags. |
 | `PUT` | `/api/me/password` | Changes own password (`{current, new}`) and signs out other devices. |
 | `GET` / `PUT` | `/api/prefs` | Reads/writes per-user UI preferences JSON (theme, colors, fonts, language, `hd`, `autoAll`, `photoAv`, `repeatSkip`). |
-| `GET` / `PUT` | `/api/features` | Reads/writes per-user feature toggles and onboarding `setup_done` flag. |
+| `GET` / `PUT` | `/api/features` | Reads/writes per-user feature toggles (including granular Block-1 & Block-2 analytics flags `an_intol_*`, `an_ranking`, `an_heatmap`, `an_fatigue`, `an_brands`, `an_rotation`, `an_matrix`, `an_radar`) and onboarding `setup_done` flag. |
 | `GET` / `PUT` | `/api/settings` | Reads/writes household settings (`language`, `rating_1..3`, `setup_completed`, `inventory_enabled_*`). |
 | `POST` | `/api/setup` | Legacy initial setup endpoint (`{language, cats[]}`). |
 
@@ -80,11 +80,12 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 | `PUT` | `/api/vomits/{vomit_id}` | Updates a vomiting event (supports replacing or removing the photo via `remove_image=1`). |
 | `DELETE` | `/api/vomits/{vomit_id}` | Deletes a vomiting event and its uploaded photo. |
 
-## Behavior & Acceptance Analytics (`app/analytics.py`)
+## Analytics (`app/analytics.py`)
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/analytics/behavior` | Computes all 6 Block-2 analytics modules. Query params: `kind` (`food`\|`snack`\|`drink`\|`all`, default `food`), `animal_id` (optional int, `404` if unknown), `days` (`1..3650` or `all`), `hide_deleted` (bool, default `false`), `overdue_days` (`1..3650`, default `14`), `tz` (IANA timezone e.g. `Europe/Berlin` or offset minutes `-720..840`). See [ANALYTICS.md](ANALYTICS.md). |
+| `GET` | `/api/analytics/behavior` | Computes all 6 Block-2 Behavior & Acceptance Analytics modules. Query params: `kind` (`food`\|`snack`\|`drink`\|`all`, default `food`), `animal_id` (optional int, `404` if unknown), `days` (`1..3650` or `all`), `hide_deleted` (bool, default `false`), `overdue_days` (`1..3650`, default `14`), `tz` (IANA timezone e.g. `Europe/Berlin` or offset minutes `-720..840`). See [ANALYTICS.md](ANALYTICS.md). |
+| `GET` | `/api/analytics/intolerance` | Computes all 5 Block-1 Vomiting & Intolerance Analytics modules (ingredient/protein triggers, latency buckets, `bile_grass` fasting detector, relative risk rates + Wilson lower bound, 7/30/90-day rolling trends + medical disclaimer). Query params: `kind` (`food`\|`snack`\|`drink`\|`all`, default `food`), `animal_id` (optional int, `404` if unknown), `cat_name` (optional string, supports historical/deleted pets), `days` (`1..3650` or `all`), `hide_deleted` (bool, default `false`), `include_non_relevant` (bool, default `false`), `min_samples` (`1..1000`, default `5`), `fasting_threshold_hours` (`1..72`, default `10.0`), `correlation_window_hours` (`1..48`, default `12.0`), `tz` (IANA timezone or offset minutes `-720..840`). See [ANALYTICS.md](ANALYTICS.md). |
 
 ## Pantry Inventory (`app/inventory.py`)
 
@@ -120,7 +121,7 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/export/report` | Renders printable HTML vet report (`kinds`, `animals`, `unknown`, `days` or `date_from`/`date_to`, `mode=split\|mixed`, `lang`, `cc`, `autoprint`, `photos`). |
+| `GET` | `/api/export/report` | Renders printable HTML vet report (`kinds`, `animals`, `unknown`, `days` or `date_from`/`date_to`, `mode=split\|mixed`, `lang`, `cc`, `autoprint`, `photos`). Automatically includes per-pet Vomiting & Intolerance Analysis summary when `vomit` is selected. |
 | `GET` | `/api/export/report.pdf` | Renders the vet report directly to PDF via WeasyPrint. |
 | `GET` | `/api/export/pdf` | Legacy single-kind acceptance matrix + 30-day printable HTML report. |
 | `GET` | `/api/export/csv` | Downloads semicolon-separated UTF-8 BOM CSV of feedings with 12h vomiting flags. |

@@ -43,6 +43,11 @@ try:
 except ImportError:  # Start ohne Paketstruktur
     from export_all import build_zip
 
+try:
+    from app.analytics_intolerance import compute_intolerance_analytics
+except ImportError:  # Start ohne Paketstruktur
+    from analytics_intolerance import compute_intolerance_analytics
+
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 DB_PATH = os.path.join(DATA_DIR, "tracker.db")
 router = APIRouter(prefix="/api/export")
@@ -136,6 +141,15 @@ h3{font-size:14px;margin:16px 0 8px;break-after:avoid}
 REPORT_CSS += """
 .emerg{border:2px solid var(--bad);background:var(--bads);border-radius:14px;padding:10px 14px;margin:0 0 12px;break-inside:avoid}
 .emerg h3{margin:0 0 6px;font-size:13px;color:var(--bad)}.ek{font-size:11.5px;white-space:pre-wrap;margin-top:2px}
+.intol{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 14px;margin:0 0 12px;break-inside:avoid}
+.intol h4{margin:0 0 6px;font:600 13px Fraunces,Georgia,serif}
+.intol-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;font-size:11px;margin-bottom:6px}
+.intol-blk{padding-top:4px}
+.intol-blk strong{display:block;font-size:11px;margin-bottom:3px}
+.intol-disc{font-size:10px;color:var(--mut);margin:6px 0 0}
+.intol table{margin:4px 0 0;font-size:10.5px;border-radius:8px}
+.intol th,.intol td{padding:4px 7px}
+@media (max-width:640px){.intol-grid{grid-template-columns:1fr}}
 """
 
 # --- Texte ---------------------------------------------------------------------------------
@@ -190,9 +204,21 @@ TXT = {
 
 EXTRA = {
     "de": dict(lifestyle=dict(indoor="Hauskatze", occasional="Hauskatze (gelegentlich Freigang)", outdoor="Freigänger"), emerg="Notfall-Info", allergies="Allergien / Unverträglichkeiten",
-               conditions="Chronische Diagnosen / Vorerkrankungen", permanent_meds="Dauerhafte Medikation & Hinweise", v_planned="geplant", v_noexp="kein Ablauf"),
+               conditions="Chronische Diagnosen / Vorerkrankungen", permanent_meds="Dauerhafte Medikation & Hinweise", v_planned="geplant", v_noexp="kein Ablauf",
+               intol_title="Spuck- & Unverträglichkeits-Analyse", intol_trend="Häufigkeitstrend (7 / 30 / 90 Tage)", intol_latency="Latenz Fütterung → Spucken (0–12 h)",
+               intol_fasting="Nüchtern-Erbrechen (Galle / Schaum, ≥ 10 h Pause)", intol_ing="Zutaten- & Protein-Trigger", intol_risk="Relative Spuck-Rate je Sorte",
+               intol_rate="Rate", intol_per10="je 10 Fütt.", intol_low="geringe Fallzahl", intol_median="Median", intol_fasting_hit="Nüchtern-Auffälligkeiten",
+               intol_no_prior="ohne vorherige Mahlzeit", intol_disc="Statistische Korrelationen und Raten sind Entscheidungshilfen für Haushalt und Tierarztgespräch – keine medizinische Diagnose.",
+               intol_spike="Erhöht (Sprung)", intol_elevated="Leicht erhöht", intol_normal="Normal", intol_insuff="Wenig Daten",
+               intol_d7="7 T.", intol_d30="30 T.", intol_d90="90 T.", intol_more="häufiger als in den letzten 90 Tagen"),
     "en": dict(lifestyle=dict(indoor="Indoor cat", occasional="Mostly indoor (occasional outdoor)", outdoor="Outdoor cat"), emerg="Emergency info", allergies="Allergies / intolerances",
-               conditions="Chronic diagnoses / pre-existing conditions", permanent_meds="Permanent medication & notes", v_planned="planned", v_noexp="no expiry"),
+               conditions="Chronic diagnoses / pre-existing conditions", permanent_meds="Permanent medication & notes", v_planned="planned", v_noexp="no expiry",
+               intol_title="Vomiting & Intolerance Analysis", intol_trend="Frequency trend (7 / 30 / 90 days)", intol_latency="Latency feeding → vomiting (0–12 h)",
+               intol_fasting="Fasting vomiting (bile / foam, ≥ 10 h gap)", intol_ing="Ingredient & protein triggers", intol_risk="Relative vomiting rate per variety",
+               intol_rate="Rate", intol_per10="per 10 feedings", intol_low="low sample", intol_median="Median", intol_fasting_hit="Fasting alerts",
+               intol_no_prior="no prior meal", intol_disc="Statistical correlations and rates support household and veterinary discussions – not a medical diagnosis.",
+               intol_spike="Spike", intol_elevated="Elevated", intol_normal="Normal", intol_insuff="Insufficient data",
+               intol_d7="7d", intol_d30="30d", intol_d90="90d", intol_more="more frequent than in the last 90 days"),
 }
 
 
@@ -454,6 +480,29 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
         for v in lst:
             if vtypes.get(v["vomit_type"] or "food", ("", True))[1]:
                 meals[v["id"]] = [dict(x) for x in meals_before(key, v["timestamp"])]
+
+    # Spuck- & Unverträglichkeits-Analytics je Tier (für den Tierarztbericht, sobald Spucken gewählt ist)
+    intol_by_pet = {}
+    if "vomit" in sel and pets:
+        win_from_dt = datetime.fromisoformat(start)
+        win_to_dt = datetime.fromisoformat(end)
+        anchor_day = min(now.date(), d1)
+        anchor_dt = datetime(anchor_day.year, anchor_day.month, anchor_day.day, 23, 59)
+        for p in pets:
+            res = compute_intolerance_analytics(
+                conn,
+                kind="all",
+                cat_name=p["name"],
+                hide_deleted=False,
+                include_non_relevant=False,
+                now=anchor_dt,
+                date_from=win_from_dt,
+                date_to=win_to_dt,
+            )
+            tr_pet = (res["rolling_trends"]["per_pet"] or [None])[0]
+            has_v = res["summary"]["vomit_count_all"] > 0 or (tr_pet is not None and tr_pet["count_90d"] > 0)
+            if has_v:
+                intol_by_pet[p["name"]] = res
     conn.close()
 
     # --- Rendering -------------------------------------------------------------------------
@@ -691,6 +740,71 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
                     f"<td>{det}</td><td>{esc(note or '–')}</td></tr>")
         return out + "</tbody></table>"
 
+    def intolerance_section(name):
+        res = intol_by_pet.get(name)
+        if not res:
+            return ""
+        tr_pet = (res["rolling_trends"]["per_pet"] or [None])[0]
+        lat = res["latency"]
+        fast = res["fasting"]
+        ings = [x for x in res["ingredients"]["items"] if x["vomit_count"] > 0][:5]
+        risks = [x for x in res["relative_risk"]["by_food"] if x["vomit_count"] > 0][:5]
+
+        blocks_h = []
+        if tr_pet:
+            st = tr_pet["status"]
+            st_cls = "bad" if st == "spike" else ("ok" if st == "elevated" else ("good" if st == "normal" else "neutral"))
+            st_lbl = {"spike": t["intol_spike"], "elevated": t["intol_elevated"], "normal": t["intol_normal"]}.get(st, t["intol_insuff"])
+            ratio_part = f" · ↑ {_num(tr_pet['ratio'], lang)}× {t['intol_more']}" if st in ("spike", "elevated") and tr_pet["ratio"] is not None else ""
+            blocks_h.append(
+                f"<div class='intol-blk'><strong>{esc(t['intol_trend'])}</strong>"
+                f"<span class='pill {st_cls}'>{esc(st_lbl)}</span> "
+                f"<span>{t['intol_d7']}: {tr_pet['count_7d']} · {t['intol_d30']}: {tr_pet['count_30d']} · {t['intol_d90']}: {tr_pet['count_90d']}{esc(ratio_part)}</span></div>"
+            )
+        if lat["matched_count"] > 0:
+            b_txt = " · ".join(f"{esc(b['label'])}: {b['count']} ({_num(b['share_pct'], lang)} %)" for b in lat["buckets"])
+            med_txt = f" · {t['intol_median']}: {_num(lat['median_hours'], lang)} h" if lat["median_hours"] is not None else ""
+            blocks_h.append(f"<div class='intol-blk'><strong>{esc(t['intol_latency'])}</strong><span>{b_txt}{med_txt}</span></div>")
+        if fast["total_bile_events"] > 0:
+            f_cls = "bad" if fast["alert"] else "neutral"
+            sh_txt = f" ({_num(fast['fasting_share_pct'], lang)} %)" if fast["fasting_share_pct"] is not None else ""
+            np_txt = f" · {fast['no_prior_feeding_count']}× {t['intol_no_prior']}" if fast["no_prior_feeding_count"] else ""
+            blocks_h.append(
+                f"<div class='intol-blk'><strong>{esc(t['intol_fasting'])}</strong>"
+                f"<span class='pill {f_cls}'>{fast['fasting_count']}/{fast['total_bile_events']} {esc(t['intol_fasting_hit'])}{sh_txt}</span>{esc(np_txt)}</div>"
+            )
+
+        tables_h = ""
+        if ings:
+            rows_i = "".join(
+                f"<tr><td><strong>{esc(x['label_en'] if lang == 'en' else x['label'])}</strong>"
+                f"{(' <span class=muted>(' + esc(t['intol_low']) + ')</span>') if x['low_sample'] else ''}</td>"
+                f"<td class='nw'>{x['vomit_count']}/{x['feeding_count']}</td>"
+                f"<td class='nw'>{_num(x['vomit_rate_pct'], lang) + ' %' if x['vomit_rate_pct'] is not None else '–'}</td></tr>"
+                for x in ings
+            )
+            tables_h += (
+                f"<div class='intol-blk'><strong>{esc(t['intol_ing'])}</strong>"
+                f"<table><thead><tr><th>{esc(t['category'])}</th><th style='width:90px'>{esc(t['count'])}</th><th style='width:90px'>{esc(t['intol_rate'])}</th></tr></thead>"
+                f"<tbody>{rows_i}</tbody></table></div>"
+            )
+        if risks:
+            rows_r = "".join(
+                f"<tr><td><strong>{esc(x['manufacturer_name'])}</strong> – {esc(x['food_name'])}"
+                f"{(' <span class=muted>(' + esc(t['intol_low']) + ')</span>') if x['low_sample'] else ''}</td>"
+                f"<td class='nw'>{x['vomit_count']}/{x['feeding_count']}</td>"
+                f"<td class='nw'>{_num(x['rate_per_10_feedings'], lang) + ' ' + esc(t['intol_per10']) + ' (' + _num(x['rate_pct'], lang) + ' %)' if x['rate_per_10_feedings'] is not None else '–'}</td></tr>"
+                for x in risks
+            )
+            tables_h += (
+                f"<div class='intol-blk'><strong>{esc(t['intol_risk'])}</strong>"
+                f"<table><thead><tr><th>{esc(t['item'])}</th><th style='width:90px'>{esc(t['count'])}</th><th style='width:160px'>{esc(t['intol_rate'])}</th></tr></thead>"
+                f"<tbody>{rows_r}</tbody></table></div>"
+            )
+
+        grid_h = f"<div class='intol-grid'>{''.join(blocks_h)}</div>" if blocks_h else ""
+        return f"<div class='intol'><h4>{esc(t['intol_title'])}</h4>{grid_h}{tables_h}<p class='intol-disc'>{esc(t['intol_disc'])}</p></div>"
+
     def pet_block(p):
         dog = p["species"] == "dog"
         style = f"--ib:{p['color']};--ct:{_text_color(p['color'])}"
@@ -720,12 +834,15 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
         if "finding" in sel and not tl:
             body += finding_section(p["name"])   # Auffälligkeiten stehen zwischen Behandlung und Futter
         if tl:
+            if "vomit" in sel:
+                body += intolerance_section(p["name"])
             body += timeline_section(p)
         else:
             body += "".join(food_section(p["name"], k) for k in food_kinds)
             if "meds" in sel:
                 body += med_section(p["name"])
             if "vomit" in sel:
+                body += intolerance_section(p["name"])
                 body += vomit_section(p["name"])
             if "stool" in sel:
                 body += stool_section(p["name"])

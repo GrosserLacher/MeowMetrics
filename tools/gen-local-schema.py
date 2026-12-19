@@ -74,8 +74,14 @@ def build_assets(env: dict) -> str:
             "from app.extras import EN_VOMIT\n"
             "from app.main import KIND_DE, KIND_EN\n"
             "from app.export_all import TABLES\n"
+            "from app.analytics_intolerance import (INGREDIENT_DEFINITIONS, DEFAULT_LATENCY_BUCKETS, "
+            "DEFAULT_MIN_SAMPLES, DEFAULT_FASTING_THRESHOLD_HOURS, DEFAULT_CORRELATION_WINDOW_HOURS)\n"
+            "intol = {'ingredients': [[k, de, en, list(ps)] for k, de, en, ps in INGREDIENT_DEFINITIONS], "
+            "'latencyBuckets': [[k, l, h, lo, hi] for k, l, h, lo, hi in DEFAULT_LATENCY_BUCKETS], "
+            "'minSamples': DEFAULT_MIN_SAMPLES, 'fastingHours': DEFAULT_FASTING_THRESHOLD_HOURS, "
+            "'corrHours': DEFAULT_CORRELATION_WINDOW_HOURS}\n"
             "print(json.dumps({'css': REPORT_CSS, 'fontLink': FONT_LINK, 'heroCat': HERO_CAT, 'txt': TXT, 'extra': EXTRA,"
-            " 'enVomit': EN_VOMIT, 'kindDe': KIND_DE, 'kindEn': KIND_EN, 'exportAll': TABLES}, ensure_ascii=False))\n")
+            " 'enVomit': EN_VOMIT, 'kindDe': KIND_DE, 'kindEn': KIND_EN, 'exportAll': TABLES, 'intolerance': intol}, ensure_ascii=False))\n")
     data = json.loads(run_py(code, env).strip().splitlines()[-1])
     body = json.dumps(data, ensure_ascii=False, indent=1)
     return ("/* GENERIERT von tools/gen-local-schema.py aus app/report.py und app/export_all.py – nicht von Hand ändern.\n"

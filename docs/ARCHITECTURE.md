@@ -37,8 +37,9 @@ All backend modules use Python's standard `sqlite3` directly (no ORM) and suppor
 | Module | Responsibility |
 |---|---|
 | `app/main.py` | FastAPI app setup, GZip/CORS middleware, auth/session/idempotency middleware, `/api/bootstrap`, core CRUD (`cats`, `manufacturers`, `foods`, `feedings`, `vomits`), CSV/legacy-PDF/DB exports, PWA index/manifest/SW serving. |
-| `app/analytics_behavior.py` | Pure-Python calculation engine (no FastAPI dependency) for all 6 Behavior & Acceptance Analytics modules. |
-| `app/analytics.py` | FastAPI router exposing `GET /api/analytics/behavior`. |
+| `app/analytics_behavior.py` | Pure-Python calculation engine (no FastAPI dependency) for all 6 Behavior & Acceptance Analytics modules (Block 2). |
+| `app/analytics_intolerance.py` | Pure-Python calculation engine (no FastAPI dependency) for all 5 Vomiting & Intolerance Analytics modules (Block 1: ingredient triggers, latency buckets, fasting detector, relative risk + Wilson bound, 7/30/90-day rolling trends). |
+| `app/analytics.py` | FastAPI router exposing `GET /api/analytics/behavior` and `GET /api/analytics/intolerance`. |
 | `app/inventory.py` | Pantry stock tracking in integer hundredths, 3-level default portions, atomic feeding deductions/reversals, batch purchases, dynamic shopping list, movement audit log. |
 | `app/extras.py` | Species, per-kind catalogs (`food`/`snack`/`drink`), configurable vomit categories (`relevant` flag), 2–7 rating levels, default drink. |
 | `app/cats.py` | Extended pet profile fields, numeric sort reordering, and pet photo uploads. |
@@ -48,7 +49,7 @@ All backend modules use Python's standard `sqlite3` directly (no ORM) and suppor
 | `app/vets.py` | Vet clinic address book linked from `cats.vet_clinic_id`. |
 | `app/features.py` | Per-user feature visibility toggles and onboarding wizard state (`user_features`). |
 | `app/audit.py` | Context-var creator attribution (`created_by`, `created_by_name`) written across entry tables. |
-| `app/report.py` | Multi-category vet HTML/PDF reports (WeasyPrint) and `/api/export/all.zip`. |
+| `app/report.py` | Multi-category vet HTML/PDF reports (WeasyPrint, including per-pet vomiting & intolerance analytics summary) and `/api/export/all.zip`. |
 | `app/export_all.py` | Shared SQL table definitions for `/api/export/all.zip` (also exported to local Android mode). |
 | `app/push.py` | Background VAPID Web Push scheduler (feeding windows, birthdays, vaccines, treatments, inventory alerts). |
 | `app/sync.py` | HLC sync triggers, `POST /api/sync`, `/api/sync/status`, and immutable `/api/media/*` endpoints. |
@@ -83,7 +84,7 @@ All `/api/*` and `/uploads/*` routes (except `/api/auth/status`, `/api/login`, `
 
 ## Frontend Architecture (`app/static/`)
 
-The frontend is a build-free single-page application loaded directly by `app/static/index.html` (cache-busted via `?v=19`):
+The frontend is a build-free single-page application loaded directly by `app/static/index.html` (cache-busted via `?v=20`):
 - **Data access (`api.js`):** Single `BACKEND` gateway abstracting browser cookies, Android Bearer tokens, and Local Mode (`BACKEND.local`).
 - **State (`state.js`):** Global state loaded via a single `GET /api/bootstrap` call, grouped into in-memory batches (`B0`/`B`, `V0`/`V`, `MG0`/`MG`, `FD0`/`FD`, `CATS`, `CAT`, `RL`, `INV`, `PRF`, `VAC`, `TR`, `VETS`). `applyHide()` respects the `HD` ("Hide deleted animals") toggle.
 - **Rendering (`app.js`, `views/*.js`):** Declarative HTML string rendering with delegated `click`/`input`/`change` listeners (`data-a`, `data-b`, `data-e`). Modular views: `today.js`, `history.js`, `analytics.js`, `pets.js`, `inventory.js`, `sheet.js`, `more.js`, `crop.js`, `common.js`.
@@ -92,12 +93,12 @@ The frontend is a build-free single-page application loaded directly by `app/sta
 
 ## Offline PWA Strategy
 
-1. **Service Worker (`app/static/sw.js`, cache `mm-static-v2`):**
+1. **Service Worker (`app/static/sw.js`, cache `mm-static-v3`):**
    - Navigation (`/`): network-first, falls back to cached shell when offline.
    - Static assets & fonts: stale-while-revalidate.
    - `/api/*` and `/sw.js`: never cached by the Service Worker (all data caching lives in IndexedDB).
 2. **IndexedDB (`meowmetrics`, managed by `sync.js`):**
-   - `kv` store: caches `bootstrap`, `me`, `prefs`, `lastsync`, and per-filter analytics snapshots (`an:<filterKey>`).
+   - `kv` store: caches `bootstrap`, `me`, `prefs`, `lastsync`, and per-filter analytics snapshots (`an:<filterKey>` and `an:int:<filterKey>`).
    - `outbox` store: persists offline mutations with generated UUID `X-Client-Id`, immediately merged into local views via `applyPending()` with a *"Waiting for sync"* pill, and flushed on `online`, `visibilitychange`, or every 30s.
 
 ## Deployment & Runtime
