@@ -1,8 +1,10 @@
-/* views/analytics.js – Verhaltens- & Akzeptanz-Analytics (Block 2), Offline-Cache und Erklärungs-Popups */
+/* views/analytics.js – Verhaltens- & Akzeptanz-Analytics (Block 2) + Spuck- & Unverträglichkeits-Analytics (Block 1), Offline-Cache, Minimierbarkeit und Erklärungs-Popups */
 const AN_REPO = 'https://github.com/GrosserLacher/MeowMetrics';
 const AN_DAYS = [['14', '14 T.'], ['30', '30 T.'], ['90', '90 T.'], ['365', '365 T.'], ['all', 'Alle']];
 const AN_WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const AN_SLOTS = [['night', 'Nacht', '00–05'], ['morning', 'Morgen', '06–11'], ['afternoon', 'Nachm.', '12–17'], ['evening', 'Abend', '18–23']];
+const AN_SLOT_LABELS = { night: 'Nacht (00–05)', morning: 'Morgen (06–11)', afternoon: 'Nachmittag (12–17)', evening: 'Abend (18–23)' };
+const AN_DISCLAIMER = 'Statistische Korrelationen und Raten sind Entscheidungshilfen für Haushalt und Tierarztgespräch – keine medizinische Diagnose.';
 
 const AN_INFO = {
   ranking: {
@@ -74,10 +76,56 @@ const AN_INFO = {
       'Zeigt für eine ausgewählte Sorte die Bewertung jedes einzelnen Tieres sowie 12-Stunden-Spuck-Treffer.',
       'Wenn eine Server-Verbindung besteht, werden zusätzlich Harmonie-Score und Geschmacks-Trend dieser Sorte eingeblendet.'
     ]
+  },
+  intol_trend: {
+    title: 'Spuck-Trend (Tierarzt-Frühwarnsystem)',
+    lines: [
+      'Zählt Spuck-Ereignisse je Tier in festen Fenstern von 7, 30 und 90 Tagen – unabhängig vom oben gewählten Filterzeitraum.',
+      'Die aktuelle Häufigkeit (7 bzw. 30 Tage) wird auf die eigene 90-Tage-Basis normiert: ab 1,4× gilt der Verlauf als „Erhöht“, ab 2,0× als „Sprung“ (Frühwarnhinweis für das Tierarztgespräch).',
+      AN_DISCLAIMER
+    ],
+    formula: 'Verhältnis = aktuelle Rate (Ereignisse/7 T. bzw. /30 T.) geteilt durch die eigene 90-Tage-Durchschnittsrate (erst ab ≥ 2 Ereignissen in 90 Tagen).'
+  },
+  intol_risk: {
+    title: 'Relative Spuck-Rate (Normalisiertes Risiko)',
+    lines: [
+      'Setzt korrelierte Spuck-Ereignisse (binnen 12 Stunden) ins Verhältnis zur Gesamtzahl der Fütterungen je Sorte oder Marke – so bleiben seltene und häufige Sorten fair vergleichbar.',
+      'Sorten mit weniger als 5 Fütterungen werden als „Geringe Fallzahl“ markiert, damit ein einzelner Treffer (1/1 = 100 %) nicht als gesicherter Trigger fehlinterpretiert wird.',
+      AN_DISCLAIMER
+    ],
+    formula: 'Spuck-Rate je 10 Fütterungen = (Spuck-Ereignisse / Fütterungen) × 10; zusätzlich zeigt die 95-%-Wilson-Untergrenze die konservative Risiko-Untergrenze.'
+  },
+  intol_ingredients: {
+    title: 'Zutaten- & Protein-Trigger',
+    lines: [
+      'Zerlegt Sortennamen automatisch in Zutaten- und Protein-Schlüsselwörter (z. B. Huhn, Rind, Lachs, Ente, Lamm, Känguru, Insekt). Bei Mischsorten wie „Lachs & Huhn“ zählen beide Proteine.',
+      'Für jedes Protein werden Fütterungen, korrelierte Spuck-Ereignisse (binnen 12 Stunden), die Spuck-Rate in % und der Vergleich zur Gesamt-Basisrate (Lift) berechnet.',
+      'Zutaten mit weniger als 5 Fütterungen tragen den Hinweis „Geringe Fallzahl“.',
+      AN_DISCLAIMER
+    ]
+  },
+  intol_latency: {
+    title: 'Latenz-Verteilung (Fütterung → Spucken)',
+    lines: [
+      'Misst für jedes gewertete Spuck-Ereignis die Zeitspanne zur jüngsten vorangegangenen Mahlzeit im 12-Stunden-Fenster und teilt sie in drei Zeitbereiche ein:',
+      '0–1 h deutet oft auf Schlingen, zu kaltes Futter oder akute Überladung hin; 1–4 h eher auf Magenreizung/Unverträglichkeit; 4–12 h auf verzögerte Reaktionen.',
+      'Zeitstempel-Inkonsistenzen (negative Zeitdifferenzen) fließen nicht in die Buckets ein, sondern werden separat als Datenqualitäts-Hinweis gezählt.',
+      AN_DISCLAIMER
+    ]
+  },
+  intol_fasting: {
+    title: 'Nüchtern-Erbrechen-Detektor (Galle & Schaum)',
+    lines: [
+      'Wertet gezielt Spuck-Ereignisse vom Typ „Galle / Schaum / Gras“ (bile_grass) aus – unabhängig vom Schalter für nicht-futterrelevante Kategorien.',
+      'Prüft je Ereignis den Abstand zur letzten vorhergehenden Hauptmahlzeit (Futter): Pausen ab 10 Stunden werden als Nüchtern-Auffälligkeit markiert.',
+      'Ereignisse ohne dokumentierte vorherige Mahlzeit werden sauber als „ohne vorherige Mahlzeit“ ausgewiesen und nicht als lange Pause verfälscht.',
+      AN_DISCLAIMER
+    ]
   }
 };
 
 const AN = { mem: {}, inflight: {} };
+const AN_INT = { mem: {}, inflight: {} };
 
 const anClientTz = () => {
   try {
@@ -95,6 +143,11 @@ function anKey(opts) {
   return `${k}|${aid}|${d}|${hd}`;
 }
 
+function anIntKey(opts) {
+  const inr = opts.includeNonRelevant ? '1' : '0';
+  return `${anKey(opts)}|${inr}`;
+}
+
 function anCurrentOpts() {
   const c = S.an.cat && S.an.cat !== 'all' ? catByName(S.an.cat) : null;
   return {
@@ -102,6 +155,7 @@ function anCurrentOpts() {
     animalId: c ? c.id : null,
     days: S.an.days || '30',
     hideDeleted: !!HD,
+    includeNonRelevant: !!S.an.incNonRel,
   };
 }
 
@@ -169,6 +223,56 @@ async function anFetch(opts, force) {
   return p;
 }
 
+async function anIntFetch(opts, force) {
+  if (BACKEND.local || !ME || !ft('vomit')) return null;
+  const key = anIntKey(opts);
+  const existing = AN_INT.mem[key];
+  if (!force && existing && !existing.stale && !existing.loading) return existing;
+  if (AN_INT.inflight[key]) return AN_INT.inflight[key];
+
+  AN_INT.mem[key] = { ...(existing || {}), loading: true };
+  const q = new URLSearchParams({
+    kind: opts.kind || 'food',
+    days: opts.days || 'all',
+    hide_deleted: opts.hideDeleted ? 'true' : 'false',
+    include_non_relevant: opts.includeNonRelevant ? 'true' : 'false',
+    tz: anClientTz(),
+  });
+  if (opts.animalId != null) q.set('animal_id', String(opts.animalId));
+
+  const p = (async () => {
+    try {
+      const data = await API('GET', '/api/analytics/intolerance?' + q.toString());
+      const entry = { data, offline: false, cachedAt: Date.now(), stale: false, loading: false, missingCache: false };
+      AN_INT.mem[key] = entry;
+      anWriteIdb('int:' + key, data);
+      return entry;
+    } catch (e) {
+      if (e && e.offline) {
+        const hit = await anReadIdb('int:' + key);
+        if (hit && hit.data) {
+          const entry = { data: hit.data, offline: true, cachedAt: hit.cachedAt || Date.now(), stale: false, loading: false, missingCache: false };
+          AN_INT.mem[key] = entry;
+          return entry;
+        }
+        const entry = { data: null, offline: true, cachedAt: 0, stale: false, loading: false, missingCache: true };
+        AN_INT.mem[key] = entry;
+        return entry;
+      }
+      const entry = { ...(existing || {}), loading: false, stale: false, error: (e && e.message) || 'Fehler' };
+      AN_INT.mem[key] = entry;
+      return entry;
+    } finally {
+      delete AN_INT.inflight[key];
+      if (ME && S.tab === 'hist' && S.hist === 'stats') {
+        render();
+      }
+    }
+  })();
+  AN_INT.inflight[key] = p;
+  return p;
+}
+
 function anGet(opts) {
   if (BACKEND.local) return { localOnly: true };
   const key = anKey(opts);
@@ -179,19 +283,36 @@ function anGet(opts) {
   return AN.mem[key] || { loading: true };
 }
 
+function anIntGet(opts) {
+  if (BACKEND.local) return { localOnly: true };
+  if (!ft('vomit')) return null;
+  const key = anIntKey(opts);
+  const entry = AN_INT.mem[key];
+  if (!entry || (entry.stale && !entry.loading)) {
+    anIntFetch(opts, false);
+  }
+  return AN_INT.mem[key] || { loading: true };
+}
+
 function anInvalidate(isOnline) {
   Object.values(AN.mem).forEach(x => { if (x) x.stale = true; });
+  Object.values(AN_INT.mem).forEach(x => { if (x) x.stale = true; });
   if (BACKEND.local || !ME) return;
   if (isOnline && S.tab === 'hist' && S.hist === 'stats') {
-    anFetch(anCurrentOpts(), true);
+    const opts = anCurrentOpts();
+    anFetch(opts, true);
+    if (ft('vomit')) anIntFetch(opts, true);
   }
 }
 
 function anReconnect() {
   Object.values(AN.mem).forEach(x => { if (x) x.stale = true; });
+  Object.values(AN_INT.mem).forEach(x => { if (x) x.stale = true; });
   if (BACKEND.local || !ME) return;
   if (S.tab === 'hist' && S.hist === 'stats') {
-    anFetch(anCurrentOpts(), true);
+    const opts = anCurrentOpts();
+    anFetch(opts, true);
+    if (ft('vomit')) anIntFetch(opts, true);
   }
 }
 
@@ -211,13 +332,33 @@ function anOverdueForFeed(kind) {
   return list.filter(x => x.in_catalog && x.manufacturer_id && x.food_id && x.vomit_hits === 0).slice(0, 3);
 }
 
-/* ---------- UI-Bausteine ---------- */
+/* ---------- UI-Bausteine (inkl. einheitlichem Minimier-Pattern) ---------- */
 const anInfoBtn = (key, title) => `<button type="button" class="ib info-btn" data-a="aninfo" data-k="${key}" aria-label="Erklärung: ${esc(title)}" title="Erklärung anzeigen">${ico('info', 16)}</button>`;
-const cardInfo = (title, infoKey, body, cls = '', id = '') =>
-  `<section class="card ${cls}"${id ? ` id="${id}"` : ''}><div class="row between nowrap an-head"><h2>${title}</h2>${anInfoBtn(infoKey, title)}</div>${body}</section>`;
+const anIsOpen = key => !!(S.an && S.an.open && S.an.open[key]);
+
+function cardInfo(title, infoKey, body, cls = '', id = '', meta = '', collapsible = true) {
+  if (!collapsible) {
+    return `<section class="card ${cls}"${id ? ` id="${id}"` : ''}><div class="row between nowrap an-head" style="margin-bottom:10px"><h2>${title}</h2>${anInfoBtn(infoKey, title)}</div>${body}</section>`;
+  }
+  const open = anIsOpen(infoKey);
+  const secId = id || ('an-card-' + infoKey);
+  const bodyId = 'an-body-' + infoKey;
+  return `<section class="card an-card ${cls}${open ? ' is-open' : ''}" id="${secId}">
+    <div class="row between nowrap an-head">
+      <button type="button" class="row nowrap grow an-coll-tog" data-a="ancoll" data-k="${infoKey}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="${bodyId}">
+        <span class="ib sm">${ico(open ? 'back' : 'chev', 15)}</span>
+        <span class="an-coll-title"><h2>${title}</h2>${meta ? `<span class="an-coll-meta">${meta}</span>` : ''}</span>
+      </button>
+      ${anInfoBtn(infoKey, title)}
+    </div>
+    ${open ? `<div class="an-coll-body" id="${bodyId}">${body}</div>` : ''}
+  </section>`;
+}
 
 const anPct = v => v == null ? '–' : Math.round(v * 100) + ' %';
+const anPctDirect = v => v == null ? '–' : nf(Math.round(v * 10) / 10) + ' %';
 const anCls = norm => norm == null ? 'neutral' : norm >= 0.72 ? 'good' : norm >= 0.42 ? 'ok' : 'bad';
+const anRiskCls = pct => pct == null ? 'neutral' : pct >= 25 ? 'bad' : pct >= 10 ? 'ok' : 'good';
 const anFmtStamp = iso => {
   if (!iso) return '–';
   const d = new Date(iso);
@@ -236,16 +377,18 @@ function anTrendPill(tr) {
 }
 
 function anLocalOnlyCard() {
-  return card('Verhaltens-Analytics',
-    `<p class="muted">Die erweiterten Verhaltens- und Akzeptanz-Auswertungen (Heatmap, Ermüdungseffekt, Harmonie-Score, Marken-Benchmark, Geschmacks-Trend und Rotations-Index) stehen nur mit einer Server-Verbindung zur Verfügung.</p>
-    <p class="muted fine" style="margin-top:6px">Verbinde die App mit einem MeowMetrics-Server oder nutze die Web-App (PWA), um alle 6 Module inklusive Offline-Zwischenspeicher zu verwenden.</p>
+  return card('Erweiterte Server-Analytics',
+    `<p class="muted">Die erweiterten Verhaltens-, Akzeptanz- sowie Spuck- &amp; Unverträglichkeits-Auswertungen (Heatmap, Ermüdungseffekt, Harmonie-Score, Marken-Benchmark, Protein-Trigger, Latenz-Verteilung, Nüchtern-Erbrechen-Detektor, Relative Spuck-Rate und 7/30/90-Tage-Trend) stehen nur mit einer Server-Verbindung zur Verfügung.</p>
+    <p class="muted fine" style="margin-top:6px">Verbinde die App mit einem MeowMetrics-Server oder nutze die Web-App (PWA), um alle Module inklusive Offline-Zwischenspeicher zu verwenden.</p>
     <div style="margin-top:12px"><a class="btn sm primary" href="${AN_REPO}" target="_blank" rel="noopener">MeowMetrics auf GitHub öffnen</a></div>`);
 }
 
-function anOfflineBanner(entry) {
-  if (!entry || !entry.offline) return '';
-  if (entry.data) {
-    const stamp = anFmtStamp(entry.data.generated_at || entry.cachedAt);
+function anOfflineBanner(entry, intEntry) {
+  const anyOff = (entry && entry.offline) || (intEntry && intEntry.offline);
+  if (!anyOff) return '';
+  const cached = (entry && entry.offline && entry.data) ? entry : (intEntry && intEntry.offline && intEntry.data ? intEntry : null);
+  if (cached) {
+    const stamp = anFmtStamp(cached.data.generated_at || cached.cachedAt);
     return `<div class="an-offline-badge" role="status">${ico('clock', 15)}<span><b>Offline-Stand</b> (vom ${esc(stamp)})</span></div>`;
   }
   return `<div class="infobox an-offline-miss" role="status">Keine Server-Verbindung – für diese Filterkombination liegt noch kein Offline-Stand vor. Sobald du wieder online bist, wird die Auswertung automatisch geladen.</div>`;
@@ -297,6 +440,190 @@ function statsFoodCatalog(kind) {
     .sort((a, b) => alpha(a.name, b.name));
 }
 
+/* ---------- 5 Block-1-Module (Spuck- & Unverträglichkeits-Analytics) ---------- */
+function vAnIntolTrend(id) {
+  const rt = id.rolling_trends || {};
+  const pets = rt.per_pet || [];
+  const stMap = {
+    spike: ['Sprung', 'bad'],
+    elevated: ['Erhöht', 'ok'],
+    normal: ['Normal', 'good'],
+    insufficient_data: ['Wenig Daten', 'neutral'],
+  };
+  const topSt = pets.some(p => p.status === 'spike') ? 'spike'
+    : pets.some(p => p.status === 'elevated') ? 'elevated'
+    : pets.some(p => p.status === 'normal') ? 'normal' : 'insufficient_data';
+  const [mLbl, mCls] = stMap[topSt];
+  const meta = pets.length ? pill(mLbl, mCls) : '';
+
+  let body = '';
+  if (!pets.length) {
+    body = '<p class="muted">Noch keine Tiere oder Spuck-Ereignisse für den Trendvergleich vorhanden.</p>';
+  } else {
+    body = pets.map(p => {
+      const [lbl, cls] = stMap[p.status] || stMap.insufficient_data;
+      const sumTxt = LANG === 'en' && p.summary_text_en ? p.summary_text_en : p.summary_text;
+      const catObj = catByName(p.cat_name) || { name: p.cat_name };
+      const allExtra = !id.filters.include_non_relevant && p.all && p.all.count_90d > p.count_90d
+        ? ` · gesamt (inkl. nicht-relevant): ${p.all.count_7d}/${p.all.count_30d}/${p.all.count_90d}` : '';
+      return `<div class="an-int-row">
+        <div class="row between top nowrap">
+          <span class="row nowrap grow">${av(catObj)}<span class="grow"><b>${esc(p.cat_name)}</b><div class="muted fine" style="margin:2px 0 0">${esc(sumTxt)}</div></span></span>
+          ${pill(lbl, cls)}
+        </div>
+        <div class="an-trend-meta">
+          <span>7 T.: <b>${p.count_7d}</b> (${nf(p.rate_7d_per_30d)}/30 T.)</span>
+          <span>30 T.: <b>${p.count_30d}</b></span>
+          <span>90 T.: <b>${p.count_90d}</b> (Ø ${nf(p.rate_90d_per_30d)}/30 T.)</span>
+        </div>
+        ${allExtra ? `<div class="muted fine" style="margin-top:3px">${esc(allExtra.slice(3))}</div>` : ''}
+      </div>`;
+    }).join('');
+  }
+  return cardInfo('Spuck-Trend (Frühwarnsystem)', 'intol_trend', body, '', 'an-intol-trend', meta);
+}
+
+function vAnIntolRisk(id) {
+  const rr = id.relative_risk || {};
+  const view = S.an.riskView === 'brand' ? 'brand' : 'food';
+  const list = view === 'brand' ? (rr.by_brand || []) : (rr.by_food || []);
+  const hits = (rr.by_food || []).filter(x => x.vomit_count > 0);
+  const meta = hits.length ? pill(`${hits.length} auffällig`, 'bad') : pill('0 Treffer', 'good');
+  const minS = rr.min_samples || 5;
+
+  let body = `<div class="an-sort-row">${seg([['food', 'Nach Sorte', 'bowl'], ['brand', 'Nach Marke', 'book']], view, 'anriskv')}</div>`;
+  if (!list.length) {
+    body += '<p class="muted">Keine Fütterungen im gewählten Zeitraum für die relative Spuck-Rate.</p>';
+  } else {
+    body += list.slice(0, 20).map(x => {
+      const cls = x.vomit_count === 0 ? 'good' : anRiskCls(x.rate_pct);
+      const title = view === 'brand'
+        ? `<b>${esc(x.manufacturer_name)}</b>`
+        : `<b>${esc(x.food_name)}</b><div class="muted fine" style="margin:2px 0 0">${esc(x.manufacturer_name)}${id.filters && id.filters.kind === 'all' ? ' · ' + esc(KL[x.kind] || x.kind) : ''}</div>`;
+      const rateBadge = x.rate_per_10_feedings != null
+        ? pill(`${nf(x.rate_per_10_feedings)} / 10 Fütt.`, cls)
+        : pill('–', 'neutral');
+      const barW = x.rate_pct != null ? Math.max(4, Math.min(100, x.rate_pct)) : 0;
+      return `<div class="an-int-row">
+        <div class="row between top">
+          <div class="grow">${title}</div>
+          <div class="row an-pills">${rateBadge}${x.low_sample ? pill(`Geringe Fallzahl (< ${minS})`, 'neutral') : ''}</div>
+        </div>
+        ${x.rate_pct != null ? `<div class="bar"><i style="width:${barW.toFixed(1)}%;background:var(--${cls})"></i></div>` : ''}
+        <div class="muted fine" style="margin-top:4px">${x.vomit_count}× Spucken / ${x.feeding_count} Fütterungen (${anPctDirect(x.rate_pct)})${x.vomit_count > 0 ? ` · Wilson-Untergrenze: ${anPctDirect(x.wilson_lower_pct)}` : ''}</div>
+      </div>`;
+    }).join('');
+  }
+  return cardInfo('Relative Spuck-Rate (Normalisiertes Risiko)', 'intol_risk', body, '', 'an-intol-risk', meta);
+}
+
+function vAnIntolIngredients(id) {
+  const ing = id.ingredients || {};
+  const items = ing.items || [];
+  const minS = ing.min_samples || 5;
+  const hitItems = items.filter(x => x.vomit_count > 0);
+  const meta = hitItems.length ? pill(`${hitItems.length} Treffer`, 'ok') : '';
+
+  let body = '';
+  if (ing.baseline_rate_pct != null) {
+    body += `<div class="infobox an-hint">Gesamt-Basisrate im Zeitraum: <b>${anPctDirect(ing.baseline_rate_pct)}</b> (${ing.total_correlated_vomits} korrelierte Ereignisse / ${ing.total_feedings} Fütterungen).</div>`;
+  }
+  if (!items.length) {
+    body += '<p class="muted">Keine erkennbaren Zutaten- oder Protein-Tokens im gewählten Zeitraum.</p>';
+  } else {
+    body += items.slice(0, 18).map(x => {
+      const cls = x.vomit_count === 0 ? 'good' : anRiskCls(x.vomit_rate_pct);
+      const lbl = LANG === 'en' && x.label_en ? x.label_en : x.label;
+      const liftPill = x.lift != null && x.vomit_count > 0 ? pill(`${nf(x.lift)}× Basis`, x.lift >= 1.5 ? 'bad' : 'neutral') : '';
+      const barW = x.vomit_rate_pct != null ? Math.max(4, Math.min(100, x.vomit_rate_pct)) : 0;
+      return `<div class="an-int-row">
+        <div class="row between top">
+          <div class="grow"><b>${esc(lbl)}</b>${x.food_examples && x.food_examples.length ? `<div class="muted fine" style="margin:2px 0 0">${esc(x.food_examples.join(', '))}</div>` : ''}</div>
+          <div class="row an-pills">${pill(anPctDirect(x.vomit_rate_pct), cls)}${liftPill}${x.low_sample ? pill(`Geringe Fallzahl (< ${minS})`, 'neutral') : ''}</div>
+        </div>
+        ${x.vomit_rate_pct != null ? `<div class="bar"><i style="width:${barW.toFixed(1)}%;background:var(--${cls})"></i></div>` : ''}
+        <div class="muted fine" style="margin-top:4px">${x.vomit_count}× Spucken / ${x.feeding_count} Fütterungen</div>
+      </div>`;
+    }).join('');
+  }
+  if (ing.unmatched_feeding_count > 0) {
+    body += `<p class="muted fine" style="margin-top:8px">${ing.unmatched_feeding_count} Fütterungen ohne zugeordnetes Protein-Schlüsselwort wurden herausgefiltert.</p>`;
+  }
+  return cardInfo('Zutaten- & Protein-Trigger', 'intol_ingredients', body, '', 'an-intol-ingredients', meta);
+}
+
+function vAnIntolLatency(id) {
+  const lat = id.latency || {};
+  const buckets = lat.buckets || [];
+  const meta = lat.matched_count > 0 && lat.median_hours != null ? pill(`Median ${nf(lat.median_hours)} h`, 'ok') : '';
+
+  let body = '';
+  if (!lat.matched_count) {
+    body += '<p class="muted">Keine korrelierten Spuck-Ereignisse mit vorangegangener Mahlzeit (0–12 h) im gewählten Zeitraum.</p>';
+  } else {
+    body += `<div class="kpis an-kpis">
+      <div class="card flat"><b>${lat.matched_count}</b><span class="muted">Zugeordnet</span></div>
+      <div class="card flat"><b>${lat.median_hours != null ? nf(lat.median_hours) + ' h' : '–'}</b><span class="muted">Median</span></div>
+      <div class="card flat"><b>${lat.avg_hours != null ? nf(lat.avg_hours) + ' h' : '–'}</b><span class="muted">Ø Latenz</span></div>
+    </div>`;
+    body += buckets.map(b => {
+      const c = b.key === lat.dominant_bucket && b.count > 0 ? 'bad' : 'ok';
+      return `<div class="rk">
+        <div class="row between"><b>${esc(b.label)}</b>${pill(`${b.count}× (${anPctDirect(b.share_pct)})`, b.count ? c : 'neutral')}</div>
+        <div class="bar"><i style="width:${Math.max(b.count ? 4 : 0, Math.min(100, b.share_pct)).toFixed(1)}%;background:var(--${b.count ? c : 'line'})"></i></div>
+        <div class="an-lat-hint">${esc(b.hint)}</div>
+      </div>`;
+    }).join('');
+  }
+  if (lat.negative_delta_count > 0) {
+    body += `<div class="infobox" style="margin-top:10px">Datenqualitäts-Hinweis: ${lat.negative_delta_count} Spuck-Ereignis(se) hatten eine negative Zeitdifferenz zur Mahlzeit und wurden ausgeschlossen.</div>`;
+  }
+  if (lat.excluded_non_relevant_count > 0) {
+    body += `<p class="muted fine" style="margin-top:6px">${lat.excluded_non_relevant_count} nicht-futterrelevante Spuck-Ereignisse ausgeblendet.</p>`;
+  }
+  return cardInfo('Latenz-Verteilung (Fütterung → Spucken)', 'intol_latency', body, '', 'an-intol-latency', meta);
+}
+
+function vAnIntolFasting(id) {
+  const f = id.fasting || {};
+  const thr = f.threshold_hours != null ? nf(f.threshold_hours) : '10';
+  const meta = f.alert ? pill(`${f.fasting_count}× Nüchtern`, 'bad')
+    : (f.fasting_count > 0 ? pill(`${f.fasting_count}/${f.total_bile_events}`, 'ok') : '');
+
+  let body = '';
+  if (!f.total_bile_events) {
+    body += '<p class="muted">Keine „Galle / Schaum / Gras“-Ereignisse im gewählten Zeitraum.</p>';
+  } else {
+    body += `<div class="kpis an-kpis">
+      <div class="card flat"><b>${f.fasting_count}</b><span class="muted">Nüchtern (≥ ${esc(thr)} h)</span></div>
+      <div class="card flat"><b>${anPctDirect(f.fasting_share_pct)}</b><span class="muted">Anteil an Galle</span></div>
+      <div class="card flat"><b>${f.avg_gap_hours != null ? nf(f.avg_gap_hours) + ' h' : '–'}</b><span class="muted">Ø Pause</span></div>
+    </div>`;
+    if (f.alert && f.hint) {
+      body += `<div class="warnbox" style="margin-top:10px">${esc(f.hint)}</div>`;
+    }
+    const hrs = (f.typical_hours || []).map(x => `${String(x.hour).padStart(2, '0')} Uhr (${x.count}×)`);
+    const wds = (f.typical_weekdays || []).map(x => `${AN_WD[x.weekday] || x.weekday} (${x.count}×)`);
+    if (hrs.length || wds.length) {
+      body += `<div class="muted fine" style="margin-top:8px">${hrs.length ? `Typische Uhrzeiten: <b>${esc(hrs.join(', '))}</b>` : ''}${hrs.length && wds.length ? ' · ' : ''}${wds.length ? `Wochentage: <b>${esc(wds.join(', '))}</b>` : ''}</div>`;
+    }
+    if (f.no_prior_feeding_count > 0) {
+      body += `<p class="muted fine" style="margin-top:6px">${f.no_prior_feeding_count} Ereignis(se) ohne vorherige Hauptmahlzeit (nicht als ≥ ${esc(thr)} h gewertet).</p>`;
+    }
+    if (f.events && f.events.length) {
+      body += `<div class="rows" style="margin-top:8px">${f.events.slice(0, 6).map(ev => {
+        const badge = ev.status === 'no_prior_feeding'
+          ? pill('ohne vorherige Mahlzeit', 'neutral')
+          : ev.is_fasting
+            ? pill(`${nf(ev.hours_since_last_feeding)} h Pause`, 'bad')
+            : pill(`${nf(ev.hours_since_last_feeding)} h`, 'good');
+        return `<div class="li"><span class="grow"><b>${esc(ev.cat_name)}</b><small class="muted">${esc(anFmtStamp(ev.timestamp))}</small></span>${badge}</div>`;
+      }).join('')}</div>`;
+    }
+  }
+  return cardInfo('Nüchtern-Erbrechen-Detektor (Galle & Schaum)', 'intol_fasting', body, '', 'an-intol-fasting', meta);
+}
+
 /* ---------- 6 Block-2-Module rendern ---------- */
 function vAnRanking(d) {
   const sort = S.an.sort === 'harmony' ? 'harmony' : 'avg';
@@ -306,6 +633,7 @@ function vAnRanking(d) {
       ? (b.harmony_score - a.harmony_score || b.avg_norm - a.avg_norm || b.feeding_count - a.feeding_count)
       : (b.avg_norm - a.avg_norm || b.harmony_score - a.harmony_score || b.feeding_count - a.feeding_count)
   );
+  const meta = list.length ? pill(`${list.length} Sorten`, 'neutral') : '';
 
   let body = `<div class="an-sort-row">${seg([['avg', 'Ø-Score', 'star'], ['harmony', 'Harmonie-Score', 'paw']], sort, 'ansort')}</div>`;
   if (sort === 'harmony') {
@@ -334,13 +662,14 @@ function vAnRanking(d) {
       </div>`;
     }).join('');
   }
-  return cardInfo('Sorten-Ranking & Harmonie', 'ranking', body);
+  return cardInfo('Sorten-Ranking & Harmonie', 'ranking', body, '', '', meta);
 }
 
 function vAnHeatmap(d) {
   const hm = d.heatmap;
+  const meta = hm && hm.total_count ? pill(`${hm.total_count}×`, 'neutral') : '';
   if (!hm || !hm.total_count) {
-    return cardInfo('Tageszeit- & Wochentags-Heatmap', 'heatmap', '<p class="muted">Noch keine Fütterungen mit gültigem Zeitstempel im Zeitraum.</p>');
+    return cardInfo('Tageszeit- & Wochentags-Heatmap', 'heatmap', '<p class="muted">Noch keine Fütterungen mit gültigem Zeitstempel im Zeitraum.</p>', '', '', meta);
   }
   const byKey = {};
   (hm.cells || []).forEach(c => { byKey[`${c.weekday}|${c.slot}`] = c; });
@@ -379,7 +708,7 @@ function vAnHeatmap(d) {
   } else {
     detail = '<p class="muted fine">Tippe auf eine Zelle für Details. Gestrichelte Zellen mit „·“ haben weniger als 3 Einträge.</p>';
   }
-  return cardInfo('Tageszeit- & Wochentags-Heatmap', 'heatmap', grid + detail);
+  return cardInfo('Tageszeit- & Wochentags-Heatmap', 'heatmap', grid + detail, '', '', meta);
 }
 
 function vAnFatigue(d) {
@@ -389,13 +718,16 @@ function vAnFatigue(d) {
   }
   const maxS = d.scale ? d.scale.max_score : NR();
   let body = '';
+  let meta = '';
   if (f.insufficient_data) {
     body += `<div class="infobox">Noch zu wenig direkte Wiederholungen für eine belastbare Auswertung (${f.repeat_sample_size} Folgemahlzeiten von ${f.sample_size} gesamt; mind. ${f.min_sample} Erst- und ${f.min_sample} Folgemahlzeiten nötig).</div>`;
+    meta = pill('wenig Daten', 'neutral');
   } else {
     const dn = f.fatigue_delta_norm || 0;
     const ds = f.fatigue_delta || 0;
     const sign = ds > 0 ? '+' : '';
     const verdict = dn <= -0.05 ? ['Abwechslung lohnt sich', 'bad'] : dn >= 0.05 ? ['Wiederholung kommt gut an', 'good'] : ['Kaum Ermüdungseffekt', 'ok'];
+    meta = pill(`${sign}${ds.toFixed(2)}`, verdict[1]);
     body += `<div class="row between an-fat-head">
       <div><b class="big">${sign}${ds.toFixed(2)} Punkte</b><div class="muted fine" style="margin:2px 0 0">Wiederholung (2+×) vs. frisch (1×) · ${f.sample_size} Einträge</div></div>
       ${pill(verdict[0], verdict[1])}
@@ -415,13 +747,14 @@ function vAnFatigue(d) {
     const bs = f.by_brand.fatigue_delta;
     body += `<p class="muted fine">Marken-Wiederholung: ${bs > 0 ? '+' : ''}${bs.toFixed(2)} Punkte (${f.by_brand.repeat_sample_size} Folgemahlzeiten derselben Marke).</p>`;
   }
-  return cardInfo('Ermüdungseffekt / Abwechslung', 'fatigue', body);
+  return cardInfo('Ermüdungseffekt / Abwechslung', 'fatigue', body, '', '', meta);
 }
 
 function vAnBrands(d) {
   const list = d.brands || [];
   const maxS = d.scale ? d.scale.max_score : NR();
   const consLabel = { high: ['sehr konstant', 'good'], medium: ['mittel', 'ok'], low: ['schwankend', 'bad'], insufficient: ['wenig Daten', 'neutral'] };
+  const meta = list.length ? pill(`${list.length} Marken`, 'neutral') : '';
   const body = !list.length
     ? '<p class="muted">Noch keine Marken-Daten im gewählten Zeitraum.</p>'
     : list.map(b => {
@@ -435,7 +768,7 @@ function vAnBrands(d) {
         <div class="muted fine" style="margin-top:4px">Streuung ±${b.std_dev_score.toFixed(2)} · Verweigerung ${anPct(b.refusal_rate)}${ft('vomit') && b.vomit_hits ? ` · <span class="neg">${b.vomit_hits}× Spucken (12 h)</span>` : ''}</div>
       </div>`;
     }).join('');
-  return cardInfo('Hersteller- & Marken-Benchmark', 'brands', body, '', 'an-brands');
+  return cardInfo('Hersteller- & Marken-Benchmark', 'brands', body, '', 'an-brands', meta);
 }
 
 function vAnRotation(d) {
@@ -445,6 +778,7 @@ function vAnRotation(d) {
   const vi = rot.variety_index;
   const cov = rot.coverage_ratio != null ? `${rot.catalog_foods_used}/${rot.total_catalog_foods}` : '–';
   const covPct = rot.coverage_ratio != null ? anPct(rot.coverage_ratio) : '–';
+  const meta = vi != null ? pill(`Index ${Math.round(vi)}`, 'neutral') : '';
 
   let body = `<div class="kpis an-kpis">
     <div class="card flat"><b>${vi != null ? Math.round(vi) : '–'}</b><span class="muted">Abwechslungs-Index</span></div>
@@ -465,7 +799,7 @@ function vAnRotation(d) {
   } else {
     body += `<p class="muted fine">Aktuell keine überfälligen Sorten (Schwelle: ${rot.overdue_days} Tage).</p>`;
   }
-  return cardInfo('Rotations-Compliance & Abwechslung', 'rotation', body);
+  return cardInfo('Rotations-Compliance & Abwechslung', 'rotation', body, '', '', meta);
 }
 
 /* ---------- Sorten-Detailansicht (Modus "Futter") ---------- */
@@ -545,11 +879,11 @@ function vStatsFood(behaviorEntry) {
     </div>`;
   }).join('') : '<p class="muted">Noch keine Tiere angelegt.</p>');
 
-  o += cardInfo(`Akzeptanz: ${esc(m.name)} – ${esc(f.name)}`, 'fooddetail', body);
+  o += cardInfo(`Akzeptanz: ${esc(m.name)} – ${esc(f.name)}`, 'fooddetail', body, '', '', '', false);
   return o;
 }
 
-/* ---------- Bestehende Matrix & Radar ---------- */
+/* ---------- Bestehende Matrix & Radar (getrennt von Relativer Spuck-Rate, beide minimierbar) ---------- */
 function vAnMatrixAndRadar() {
   let o = '';
   const filteredB = anFilterBatches();
@@ -561,7 +895,8 @@ function vAnMatrixAndRadar() {
   }));
   const rows = Object.entries(mx).sort((x, y) => avgOf(Object.values(y[1]).flat()) - avgOf(Object.values(x[1]).flat()));
   o += cardInfo('Akzeptanz-Matrix (Wer frisst was?)', 'matrix',
-    `<p class="muted">Durchschnittliche Bewertung pro Tier. Markiert = futterrelevantes Spucken binnen 12 h.</p>${rows.length ? `<div class="scrollx"><table class="tbl"><thead><tr><th>Sorte</th>${cs.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(([k, m]) => `<tr><td><b>${esc(k)}</b></td>${cs.map(c => m[c] ? `<td>${pill('Ø ' + avgOf(m[c]).toFixed(1) + ' (' + m[c].length + '×)' + (pair.has(k + '|' + c) ? ' !' : ''), 'r' + rc(Math.round(avgOf(m[c]))))}</td>` : '<td class="muted">–</td>').join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Noch keine Daten.</p>'}`);
+    `<p class="muted">Durchschnittliche Bewertung pro Tier. Markiert = futterrelevantes Spucken binnen 12 h.</p>${rows.length ? `<div class="scrollx"><table class="tbl"><thead><tr><th>Sorte</th>${cs.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(([k, m]) => `<tr><td><b>${esc(k)}</b></td>${cs.map(c => m[c] ? `<td>${pill('Ø ' + avgOf(m[c]).toFixed(1) + ' (' + m[c].length + '×)' + (pair.has(k + '|' + c) ? ' !' : ''), 'r' + rc(Math.round(avgOf(m[c]))))}</td>` : '<td class="muted">–</td>').join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Noch keine Daten.</p>'}`,
+    '', '', rows.length ? pill(`${rows.length} Sorten`, 'neutral') : '');
 
   if (ft('vomit')) {
     const tc = {};
@@ -572,12 +907,15 @@ function vAnMatrixAndRadar() {
     );
     const tr = Object.entries(tc).sort((x, y) => y[1] - x[1]);
     o += cardInfo('Unverträglichkeits-Radar', 'radar',
-      `<p class="muted">Was lag in den 12 h vor futterrelevantem Spucken im Napf? Haarballen und Galle/Gras werden herausgefiltert.</p>${tr.length ? tr.map(([k, n]) => `<div class="warnbox row between"><span>${esc(k)}</span><b>${n}× vor Spucken gefüttert</b></div>`).join('') : '<p class="muted">Bisher wurde keine Sorte vor futterrelevantem Spucken gefunden.</p>'}`);
+      `<p class="muted">Was lag in den 12 h vor futterrelevantem Spucken im Napf? Haarballen und Galle/Gras werden herausgefiltert.</p>${tr.length ? tr.map(([k, n]) => `<div class="warnbox row between"><span>${esc(k)}</span><b>${n}× vor Spucken gefüttert</b></div>`).join('') : '<p class="muted">Bisher wurde keine Sorte vor futterrelevantem Spucken gefunden.</p>'}`,
+      '', '', tr.length ? pill(`${tr.length} Sorten`, 'bad') : '');
   }
   return o;
 }
 
 /* ---------- Hauptansicht Auswertung ---------- */
+const AN_ALL_KEYS = ['intol_trend', 'intol_risk', 'intol_ingredients', 'intol_latency', 'intol_fasting', 'ranking', 'heatmap', 'fatigue', 'brands', 'rotation', 'matrix', 'radar'];
+
 function vStats() {
   const baseKs = ['food', 'snack', 'drink'].filter(ft);
   const ks = baseKs.length > 1 ? [...baseKs, 'all'] : baseKs;
@@ -590,17 +928,24 @@ function vStats() {
     <div class="chips scroll">${ks.map(k => chip('ank', k, S.an.kind === k, KN[k])).join('')}</div>
     <div class="chips scroll">${AN_DAYS.map(([v, l]) => chip('andays', v, (S.an.days || '30') === v, l)).join('')}</div>
     ${mode === 'pet' ? `<div class="chips scroll">${chip('anc', 'all', S.an.cat === 'all', 'Alle Tiere')}${CATS.map(c => achip(c.name, S.an.cat === c.name, 'anc')).join('')}</div>` : ''}
+    ${mode === 'pet' && ft('vomit') && !BACKEND.local ? `<div class="an-inr-row">${sw('an.incNonRel', 'Auch nicht-futterrelevante Spuck-Typen einbeziehen', true)}</div>` : ''}
     ${HD ? '<p class="muted fine" style="margin:2px 0 0">Gelöschte Tiere sind ausgeblendet (einstellbar im Verlauf).</p>' : ''}
   </div>`;
 
-  const entry = anGet(anCurrentOpts());
+  const opts = anCurrentOpts();
+  const entry = anGet(opts);
+  const intEntry = mode === 'pet' && ft('vomit') ? anIntGet(opts) : null;
+
   if (entry && entry.localOnly) {
     o += anLocalOnlyCard();
   } else {
-    o += anOfflineBanner(entry);
+    o += anOfflineBanner(entry, intEntry);
   }
 
   if (mode === 'food') return o + vStatsFood(entry);
+
+  const anyOpen = AN_ALL_KEYS.some(k => anIsOpen(k));
+  const toggleAllBtn = `<button type="button" class="chip sm" data-a="ancollall" data-v="${anyOpen ? 'close' : 'open'}">${anyOpen ? 'Alle zuklappen' : 'Alle aufklappen'}</button>`;
 
   if (entry && entry.data) {
     const d = entry.data;
@@ -618,6 +963,24 @@ function vStats() {
       <div class="card"><div class="row between nowrap" style="justify-content:center;gap:4px"><b>${esc(trendVal)}</b>${anInfoBtn('trend', 'Geschmacks-Trend')}</div><span class="muted">Trend (${d.trends ? d.trends.window_days : 30} T.)</span></div>
     </div>`;
 
+    if (ft('vomit')) {
+      o += `<div class="an-sec-head"><h3>Spuck- &amp; Unverträglichkeits-Analytics</h3>${toggleAllBtn}</div>`;
+      if (intEntry && intEntry.data) {
+        const id = intEntry.data;
+        o += vAnIntolTrend(id);
+        o += vAnIntolRisk(id);
+        o += vAnIntolIngredients(id);
+        o += vAnIntolLatency(id);
+        o += vAnIntolFasting(id);
+        o += `<p class="an-disc">${esc(id.disclaimer || AN_DISCLAIMER)}</p>`;
+      } else if (intEntry && intEntry.loading) {
+        o += card('Spuck- & Unverträglichkeits-Analytics', '<p class="muted">Spuck-Auswertung wird geladen …</p>');
+      }
+      o += `<div class="an-sec-head"><h3>Verhaltens- &amp; Akzeptanz-Analytics</h3></div>`;
+    } else {
+      o += `<div class="an-sec-head"><h3>Verhaltens- &amp; Akzeptanz-Analytics</h3>${toggleAllBtn}</div>`;
+    }
+
     o += vAnRanking(d);
     o += vAnHeatmap(d);
     o += vAnFatigue(d);
@@ -626,13 +989,14 @@ function vStats() {
   } else if (entry && entry.loading && !entry.localOnly) {
     o += card('Verhaltens-Analytics', '<p class="muted">Auswertung wird geladen …</p>');
   } else {
-    // Basis-Auswertung (Lokalmodus oder offline ohne gecachten Behavior-Stand)
+    // Basis-Auswertung (Lokalmodus oder offline ohne gecachten Stand)
     const Q = rankLocal(), n = Q.reduce((a, x) => a + x.n, 0), avg = n ? Q.reduce((a, x) => a + x.s, 0) / n : 0;
     o += `<div class="kpis"><div class="card"><b>${n}</b><span class="muted">Mahlzeiten</span></div><div class="card"><b>${avg.toFixed(1)}</b><span class="muted">Ø von ${NR()}</span></div>${ft('vomit') ? `<div class="card"><b>${V.filter(rel).length}/${V.length}</b><span class="muted">Futter-Spucken</span></div>` : ''}</div>`;
-    o += card('Ranking der Sorten', Q.map((x, i) => {
+    o += `<div class="an-sec-head"><h3>Basis-Auswertung</h3>${toggleAllBtn}</div>`;
+    o += cardInfo('Ranking der Sorten', 'ranking', Q.map((x, i) => {
       const c = x.avg >= NR() * 0.83 ? 'good' : x.avg >= NR() * 0.6 ? 'ok' : 'bad';
       return `<div class="rk"><div class="row between"><b>${i + 1}. ${esc(x.k)}</b>${pill('Ø ' + x.avg.toFixed(1), c)}</div><div class="bar"><i style="width:${x.avg / NR() * 100}%;background:var(--${c})"></i></div><span class="muted">${x.n}× gefüttert${x.h ? ` · <span class="neg">${x.h}× Spucken binnen 12 h</span>` : ''}</span></div>`;
-    }).join('') || '<p class="muted">Keine Daten.</p>');
+    }).join('') || '<p class="muted">Keine Daten.</p>', '', '', Q.length ? pill(`${Q.length} Sorten`, 'neutral') : '');
   }
 
   o += vAnMatrixAndRadar();
@@ -645,6 +1009,13 @@ A.ank = d => { S.an.kind = d.v; S.an.man = ''; S.an.food = ''; S.an.hmCell = nul
 A.anc = d => { S.an.cat = d.v; S.an.hmCell = null; };
 A.andays = d => { S.an.days = d.v; S.an.hmCell = null; };
 A.ansort = d => { S.an.sort = d.v; };
+A.anriskv = d => { S.an.riskView = d.v; };
+A.ancoll = d => { S.an.open = S.an.open || {}; S.an.open[d.k] = !S.an.open[d.k]; };
+A.ancollall = d => {
+  const on = d.v === 'open';
+  S.an.open = {};
+  if (on) AN_ALL_KEYS.forEach(k => { S.an.open[k] = true; });
+};
 A.anman = v => { S.an.man = v; S.an.food = ''; };
 A.anfood = () => {};
 A.hmcell = d => { S.an.hmCell = S.an.hmCell === d.v ? null : d.v; };
@@ -658,6 +1029,7 @@ A.anbrands = d => {
   S.tab = 'hist';
   S.hist = 'stats';
   S.an.mode = 'pet';
+  S.an.open = { ...(S.an.open || {}), brands: true };
   if (d && d.kind) S.an.kind = d.kind;
   S.more = '';
   setTimeout(() => {

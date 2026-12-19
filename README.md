@@ -91,8 +91,17 @@ Run it as a lightweight **self-hosted Docker web app / PWA**, or install the **A
   - **Batch Purchase Booking, Movement Log & Dynamic Shopping List:** Book multiple purchased items at once, view automatic stock deductions/reversals on feeding edits or deletes, get low/empty stock alerts on the Today screen, and receive Web Push / local Android stock notifications.
 - **Non-Destructive Master Data:** Renaming pets, manufacturers, or varieties updates historical records; deleting them removes them from active selection while keeping historical logs intact (optionally hidden via *"Hide deleted animals"*).
 
-### Behavior & Acceptance Analytics
-Calculated centrally on the server via `GET /api/analytics/behavior` (encapsulated in `app/analytics_behavior.py` and `app/analytics.py`) with unified filters (`kind`: `food` | `snack` | `drink` | `all`, `animal_id`, `days`: `14` | `30` | `90` | `365` | `all`, `hide_deleted`, `overdue_days`, and client timezone `tz`). Every analytics card includes an accessible **`i` info popup** explaining the metric in plain language (including the formula for the Harmony Score).
+### Behavior, Acceptance & Intolerance Analytics
+Calculated centrally on the server via `GET /api/analytics/behavior` (`app/analytics_behavior.py`) and `GET /api/analytics/intolerance` (`app/analytics_intolerance.py`) through `app/analytics.py`, with unified filters (`kind`: `food` | `snack` | `drink` | `all`, `animal_id` / `cat_name`, `days`: `14` | `30` | `90` | `365` | `all`, `hide_deleted`, `include_non_relevant`, `overdue_days`, and client timezone `tz`). Every analytics card under *History → Analytics* is **collapsible (default collapsed)** with compact summary badges and an accessible **`i` info popup** explaining the metric, formula, and non-diagnostic disclaimer.
+
+**Vomiting & Intolerance Analytics (Block 1):**
+1. **Rolling-Window Trend (Vet Early-Warning System):** Counts vomiting events per pet across fixed **7-, 30-, and 90-day** windows (independent of the filter period), comparing recent frequency against the pet's own 90-day baseline (`spike` ≥ 2×, `elevated` ≥ 1.4×, `normal`, `insufficient_data`).
+2. **Relative Vomiting Rate (Normalized Risk):** Computes `rate_per_feeding`, `rate_per_10_feedings`, `rate_pct`, and the 95% **Wilson lower bound** per variety and brand so rare and frequent foods stay comparable; samples below `min_samples` (default `5`) are flagged as low-sample. Shown separately from the classic 12h *Intolerance Radar*.
+3. **Ingredient & Protein Trigger Analysis:** Normalizes variety names (`food_name`) into protein/ingredient tokens (e.g., *chicken, beef, salmon, duck, lamb, kangaroo, insect*; multi-matches like *"Lachs & Huhn"* count for both) and reports exposure count, correlated vomiting rate, and lift vs. baseline.
+4. **Latency Distribution (Feeding → Vomiting):** Measures elapsed time from the most recent correlated meal within 12 hours across `0–1 h` (gulping / cold food), `1–4 h` (stomach irritation / intolerance), and `4–12 h` (delayed reaction), including median/average latency and negative-delta data-quality tracking.
+5. **Fasting Vomiting Detector (`bile_grass`):** Evaluates *Bile / Foam / Grass* events against the last prior primary meal (`kind = 'food'`), flagging gaps `≥ 10 h` (configurable), typical hours/weekdays, and explicitly separating events with no prior meal.
+
+**Behavior & Acceptance Analytics (Block 2):**
 
 1. **Time-of-Day & Weekday Heatmap:** 7 weekdays (Mon–Sun) × 4 time blocks (`00–05`, `06–11`, `12–17`, `18–23`) evaluated in local time, showing entry count, normalized/scaled average, refusal rate, interactive cell details, and dashed low-sample markers (`< 3` entries).
 2. **Fatigue / Variety Streak Score:** Tracks consecutive feedings of the same variety (and brand) per pet and category (`1×`, `2×`, `3×`, `4+×`), computing `fatigue_delta` between fresh servings and repeats while flagging `insufficient_data` on small samples.
@@ -113,7 +122,7 @@ Additional built-in analytics views:
 | Hairball | No |
 | Custom categories | Configurable per category |
 
-> **Local-only Android mode:** Basic on-device analytics (variety ranking, acceptance matrix, intolerance radar, variety view) run locally without a server. The 6 server-computed Behavior Analytics modules display an informational card with a link to the GitHub repository when running without a server connection.
+> **Local-only Android mode:** Basic on-device analytics (variety ranking, acceptance matrix, intolerance radar, variety view) and the vet HTML report intolerance summary run locally without a server. The server-computed Behavior and Intolerance Analytics modules display an informational card with a link to the GitHub repository when running without a server connection.
 
 ### Pet Health, Incidents & Post-Op Care
 - **Rich Pet Profiles (Cats & Dogs):** Species, breed, indoor/outdoor lifestyle, birthday & automatic age, sex/neutering status, markings, microchip details, custom avatar colors, and cropped pet photos.
@@ -125,15 +134,15 @@ Additional built-in analytics views:
 - **Treatments & Post-Op Care Mode:** Dedicated care phases with configurable check-in intervals (2–168 hours), live countdown banners, structured care logs (*Medication*, *Wound check*, *Food intake*, *General condition*), and archiving.
 
 ### Reports, Export & Open Data
-- **Vet-Ready PDF & Print Reports (`/api/export/report`, `/api/export/report.pdf`):** Choose categories, pets, date range (preset or custom), and split vs. chronological layout. Download as PDF via WeasyPrint, print directly, or share/email to the pet's assigned vet clinic. Legacy quick acceptance PDF/HTML export remains available at `/api/export/pdf`.
+- **Vet-Ready PDF & Print Reports (`/api/export/report`, `/api/export/report.pdf`):** Choose categories, pets, date range (preset or custom), and split vs. chronological layout. When *Vomiting* is selected, each affected pet automatically includes a concise **Vomiting & Intolerance Analysis** summary (7/30/90-day trend, latency distribution, fasting alerts, protein triggers, relative vomiting rates, and disclaimer). Download as PDF via WeasyPrint, print directly, or share/email to the pet's assigned vet clinic. Legacy quick acceptance PDF/HTML export remains available at `/api/export/pdf`.
 - **Spreadsheet-Ready CSV (`/api/export/csv`):** Semicolon-separated UTF-8 with BOM (opens directly in Excel), including 12h vomiting correlation and author column.
 - **Full CSV-ZIP Bundle (`/api/export/all.zip`):** Exports every domain table (pets, feedings, vomits, stool/findings, medications, health values, vaccinations, treatments, treatment logs) as separate CSV files inside one ZIP archive (available both on the server and in local Android mode).
 - **Database Backup (`/api/export/db`):** Consistent online SQLite backup (`sqlite3.Connection.backup`) for server administrators; verified full ZIP backup (JSON + photos) with merge and restore in local Android mode.
 
 ### Offline-First PWA, Reminders & Android Sync
-- **PWA App Shell & Service Worker (`app/static/sw.js`):** Caches static assets (`mm-static-v2`, network-first for `/`, stale-while-revalidate for assets) while keeping API data exclusively in IndexedDB (`meowmetrics`).
+- **PWA App Shell & Service Worker (`app/static/sw.js`):** Caches static assets (`mm-static-v3`, network-first for `/`, stale-while-revalidate for assets) while keeping API data exclusively in IndexedDB (`meowmetrics`).
 - **Offline Queue & Idempotent Re-Sync (`app/static/sync.js`):** New entries (feedings, meds, incidents, measurements, treatment logs) are queued in IndexedDB `outbox` with a unique `X-Client-Id` (deduplicated against `sync_ops` on the server) and synced automatically on `online`, `visibilitychange`, or every 30 seconds.
-- **Offline Analytics Snapshot Cache:** Behavior Analytics responses (`GET /api/analytics/behavior`) are cached per filter key in IndexedDB (`kv` store) together with `generated_at`. Without server connectivity, cached views render cleanly with an **`Offline-Stand (vom …)`** badge instead of an error screen, uncached filter combinations show a calm notice, and reconnecting automatically refreshes live data.
+- **Offline Analytics Snapshot Cache:** Behavior (`GET /api/analytics/behavior`) and Intolerance (`GET /api/analytics/intolerance`) responses are cached per filter key in IndexedDB (`kv` store) together with `generated_at`. Without server connectivity, cached views render cleanly with an **`Offline-Stand (vom …)`** badge instead of an error screen, uncached filter combinations show a calm notice, and reconnecting automatically refreshes live data.
 - **Adaptive Reminders:** Server Web Push (VAPID via `pywebpush`) and native Android `@capacitor/local-notifications` (zero Firebase/Google Play Services) covering adaptive feeding windows, birthdays, vaccination expiry/plans, treatment intervals, and low-stock inventory alerts.
 - **Bidirectional HLC Sync (`/api/sync`, `/api/media/*`):** Link a local Android SQLite database to a MeowMetrics server (*Merge*, *Upload local*, or *Download server*) using field-level Hybrid Logical Clock (HLC) conflict resolution and Wi-Fi-aware immutable photo transfer.
 
@@ -265,17 +274,18 @@ Technical documentation ([full index in `docs/README.md`](docs/README.md)):
 |---|---|
 | **Backend** | Python 3.12, FastAPI, Pydantic, Uvicorn, SQLite (WAL mode) |
 | **Exports & Push** | WeasyPrint (PDF reports), `pywebpush` (VAPID Web Push) |
-| **Frontend (PWA)** | Vanilla JavaScript, CSS custom properties, Service Worker (`mm-static-v2`), IndexedDB |
+| **Frontend (PWA)** | Vanilla JavaScript, CSS custom properties, Service Worker (`mm-static-v3`), IndexedDB |
 | **Mobile (Android)** | Capacitor, `@capacitor-community/sqlite`, `@capacitor/local-notifications` |
 
-Interactive Swagger UI is available on any running instance at `/docs` (covering `/api/bootstrap`, `/api/analytics/behavior`, `/api/cats`, `/api/animals/*`, `/api/feedings`, `/api/vomits`, `/api/findings`, `/api/meds`, `/api/health/*`, `/api/inventory/*`, `/api/export/*`, `/api/push/*`, and `/api/sync`).
+Interactive Swagger UI is available on any running instance at `/docs` (covering `/api/bootstrap`, `/api/analytics/behavior`, `/api/analytics/intolerance`, `/api/cats`, `/api/animals/*`, `/api/feedings`, `/api/vomits`, `/api/findings`, `/api/meds`, `/api/health/*`, `/api/inventory/*`, `/api/export/*`, `/api/push/*`, and `/api/sync`).
 
 ```text
 MeowMetrics/
 ├── app/
 │   ├── main.py                # FastAPI app, auth/sessions, bootstrap, feedings, vomits, CSV/PDF/DB export
-│   ├── analytics.py           # FastAPI router: GET /api/analytics/behavior
+│   ├── analytics.py           # FastAPI router: GET /api/analytics/behavior & /api/analytics/intolerance
 │   ├── analytics_behavior.py  # Pure calculation engine for all 6 Behavior & Acceptance Analytics modules
+│   ├── analytics_intolerance.py # Pure calculation engine for all 5 Vomiting & Intolerance Analytics modules
 │   ├── inventory.py           # Pantry stock management, 3-level defaults, batch purchases, shopping list
 │   ├── cats.py                # Extended pet profiles, sorting & photo uploads
 │   ├── extras.py              # Species, catalogs, vomit categories, rating levels (2–7), default drink
@@ -297,7 +307,8 @@ MeowMetrics/
 ├── mobile/                    # Capacitor Android shell & build scripts (build-www.mjs)
 ├── docs/                      # Technical documentation & screenshots
 ├── tests/
-│   ├── test_analytics_behavior.py  # Unit & HTTP tests for all 6 analytics modules, scales, timezones, filters
+│   ├── test_analytics_behavior.py    # Unit & HTTP tests for all 6 Block-2 analytics modules, scales, timezones, filters
+│   ├── test_analytics_intolerance.py # Unit, HTTP & vet-report tests for all 5 Block-1 vomiting & intolerance modules
 │   ├── test_inventory.py      # Inventory decimals, capping, inheritance & notifications tests
 │   ├── test_api.py            # Core API, auth, Bearer token & media tests
 │   ├── test_sync_*.py         # HLC sync convergence, purge & randomized fuzz tests
