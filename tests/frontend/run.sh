@@ -29,6 +29,10 @@ node appshell.js
 node bundled.js
 stop_server
 
+start_server
+node analytics-test.js
+stop_server
+
 node db-test.js
 node zip-test.js
 node merge-test.js

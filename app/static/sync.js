@@ -54,7 +54,7 @@ async function syncOutbox(manual){
   else if(manual&&OFFLINE)toast('Keine Verbindung zum Server – es wird später erneut versucht')}
 A.syncnow=()=>{syncOutbox(true);return false};
 A.opdel=d=>{ask('Ausstehenden Eintrag verwerfen?','Dieser Eintrag wurde noch nicht an den Server übertragen und geht dann verloren.',async()=>{await IDB.del(+d.id);await refreshPending();try{await load()}catch(e){}render();toast('Verworfen')},'Verwerfen');return false};
-window.addEventListener('online',()=>{OFFLINE=false;render();Promise.resolve(syncOutbox()).then(()=>{if(BACKEND.bundled&&!PENDING&&typeof refreshOnline=='function')refreshOnline(true)})});
+window.addEventListener('online',()=>{OFFLINE=false;render();Promise.resolve(syncOutbox()).then(()=>{if(typeof anReconnect=='function')anReconnect();if(BACKEND.bundled&&!PENDING&&typeof refreshOnline=='function')refreshOnline(true)})});
 window.addEventListener('offline',()=>{OFFLINE=true;render()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncOutbox();if(BACKEND.bundled&&!OFFLINE&&typeof refreshOnline=='function')refreshOnline()}});
 setInterval(()=>{if(PENDING>0&&!SYNCING)syncOutbox()},30000);

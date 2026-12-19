@@ -1,6 +1,6 @@
 /* sw.js – Service Worker: Offline-Start der App (Oberfläche aus dem Cache) und Push-Erinnerungen.
    Daten laufen nie über den Cache des Service Workers, sie liegen in der App (IndexedDB). */
-const CACHE='mm-static-v1';
+const CACHE='mm-static-v2';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('mm-static-') && k !== CACHE) await caches.delete(k);
