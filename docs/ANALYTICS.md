@@ -1,6 +1,80 @@
-# Behavior & Acceptance Analytics (Block 2)
+# Analytics (Behavior Block 2 & Vomiting/Intolerance Block 1)
 
-Technical specification for `app/analytics_behavior.py`, `app/analytics.py`, and `app/static/views/analytics.js`.
+Technical specification for `app/analytics_behavior.py`, `app/analytics_intolerance.py`, `app/analytics.py`, `app/report.py`, and `app/static/views/analytics.js`.
+
+> **Disclaimer:** Statistical correlations and vomiting rates are decision aids for household tracking and veterinary discussions — not a medical diagnosis.
+
+---
+
+## Part A: Vomiting & Intolerance Analytics (Block 1)
+
+### Endpoint & Query Model
+
+All 5 vomiting & intolerance modules are computed in a single server call:
+
+```http
+GET /api/analytics/intolerance?kind=food&animal_id=1&days=30&hide_deleted=false&include_non_relevant=false&min_samples=5&fasting_threshold_hours=10&correlation_window_hours=12&tz=Europe/Berlin
+```
+
+| Parameter | Values / Default | Behavior |
+|---|---|---|
+| `kind` | `food` \| `snack` \| `drink` \| `all` (default: `food`) | Filters feedings (`400` on invalid value). When `kind=all`, drinks are excluded from food-vomit correlation so plain water does not pollute triggers. |
+| `animal_id` | Optional integer (`cats.id`) | Filters to a single active animal (`404` if not found). |
+| `cat_name` | Optional string | Filters by exact `cat_name` (supports historical/deleted animals when `animal_id` is omitted). |
+| `days` | `1..3650` or `all` (default: `all`) | Filters Modules 1–4 to `[now - days, now]`. Module 5 (Rolling-Window Trend) always evaluates fixed 7/30/90-day windows on full history. |
+| `hide_deleted` | `true` \| `false` (default: `false`) | Excludes historical entries of pets no longer in `cats` (mirrors `PREFS.hd`) when no single pet filter is active. |
+| `include_non_relevant` | `true` \| `false` (default: `false`) | When `false`, Modules 1, 2, and 4 include only `vomit_types.relevant = 1` categories (exposed as a UI toggle in *Analytics → Analytics*). Module 3 (Fasting Detector) always evaluates `bile_grass`. |
+| `min_samples` | `1..1000` (default: `5`) | Feedings below `min_samples` are flagged `low_sample: true` (*"Geringe Fallzahl"*) in Modules 1 and 4. |
+| `fasting_threshold_hours` | `1..72` (default: `10.0`) | Minimum hours since the last primary meal (`kind = 'food'`) for flagging a `bile_grass` incident as fasting vomiting. |
+| `correlation_window_hours` | `1..48` (default: `12.0`) | Maximum lookback window $\Delta t = t_{\text{vomit}} - t_{\text{feeding}}$ for feeding-to-vomit correlation. |
+| `tz` | Optional IANA name or minute offset (`-720..840`) | Controls local wall-time boundaries and converts offset-aware ISO timestamps (`400` on invalid value). |
+
+### Module Specifications (Block 1)
+
+#### 1. Ingredient & Protein Trigger Analysis (`ingredients`)
+- Normalizes `food_name` (lowercase, German umlaut/ß normalization `ä→ae`, `ö→oe`, `ü→ue`, `ß→ss`, punctuation stripped) and matches against an extensible canonical protein/ingredient dictionary (`INGREDIENT_DEFINITIONS`, optional `custom_synonyms`).
+- Multi-protein names (e.g. `"Lachs & Huhn"`) count for **every** matched token. Unmapped/empty names are filtered and counted in `unmatched_feeding_count`.
+- Deduplicates correlated vomiting events per `(vomit_id, token)` within `0..correlation_window_hours`.
+- Computes `feeding_count`, `vomit_count`, `vomit_rate_pct = vomit_count / feeding_count * 100`, household `baseline_rate_pct`, `lift = vomit_rate_pct / baseline_rate_pct`, 95% Wilson lower bound (`wilson_lower_pct`), and `low_sample = feeding_count < min_samples`.
+
+#### 2. Latency Distribution (`latency`)
+- For each evaluated vomiting event, finds the **most recent** preceding correlated feeding (smallest $\Delta t \ge 0$ within `0..correlation_window_hours`, matching `cat_name` or `Unbekannt`/`Unknown`).
+- Groups deltas into configurable buckets (default):
+  - `0_1h` (`0.0 <= Δt <= 1.0 h`): gulping / too cold / acute overload
+  - `1_4h` (`1.0 < Δt <= 4.0 h`): stomach irritation / intolerance
+  - `4_12h` (`4.0 < Δt <= 12.0 h`): delayed reaction
+- Reports per-bucket `count` and `share_pct`, `median_hours`, `avg_hours`, `dominant_bucket`, `excluded_non_relevant_count`, and `negative_delta_count` (data-quality counter for negative timestamp deltas within `-1 h <= Δt < 0` with no prior feeding; never included in buckets).
+
+#### 3. Fasting Vomiting Detector (`fasting`)
+- Evaluates vomiting events of type `bile_grass` (configurable via `fasting_keys`), independent of `include_non_relevant`.
+- Computes $\Delta t_{\text{last}}$ against the most recent prior **primary meal** (`kind = 'food'`, full history) for the matching pet.
+- Events with no prior meal are explicitly recorded as `status: "no_prior_feeding"` (`hours_since_last_feeding: null`) and never misclassified as fasting.
+- Events with $\Delta t_{\text{last}} \ge \text{fasting\_threshold\_hours}$ (default `10 h`) increment `fasting_count`; reports `fasting_share_pct`, `avg_gap_hours`, `median_gap_hours`, `typical_hours`, `typical_weekdays`, `typical_slots`, and raises `alert: true` + `hint` when `fasting_count >= 2` and evaluated share `>= 40%`.
+
+#### 4. Relative Risk / Normalized Vomiting Rate (`relative_risk`)
+- Computes normalized rates per variety (`by_food`) and per manufacturer (`by_brand`), guarded against division by zero (`null` rates when `feeding_count == 0`):
+  - `rate_per_feeding = vomit_count / feeding_count`
+  - `rate_per_10_feedings = (vomit_count / feeding_count) * 10`
+  - `rate_pct = (vomit_count / feeding_count) * 100`
+  - `wilson_lower_pct`: 95% confidence Wilson lower bound (`z = 1.96`), preventing `1/1 = 100%` from being mistaken for a confirmed trigger.
+  - `low_sample = feeding_count < min_samples` (`reliability: "low_sample" | "sufficient"`).
+- Displayed as its own collapsible card in *Analytics → Analytics*, separate from the client-side *Intolerance Radar* raw-count card.
+
+#### 5. Rolling-Window Trend / Vet Early-Warning System (`rolling_trends`)
+- Evaluates per pet (`per_pet`) and household (`overall`) on full history anchored at local `now` across fixed **7-day**, **30-day**, and **90-day** windows (normalized to both per-7d and per-30d rates).
+- Exposes both `relevant` (food-relevant) and `all` (all vomiting types) sub-objects; top-level active fields follow `include_non_relevant`.
+- Classifies against the pet's own 90-day baseline (`ratio_7d_vs_90d` / `ratio_30d_vs_90d`):
+  - `spike`: (`count_7d >= 2` and `ratio >= 2.0`) or (`count_30d >= 3` and `ratio >= 2.0`)
+  - `elevated`: (`count_7d >= 2` and `ratio >= 1.4`) or (`count_30d >= 2` and `ratio >= 1.4`)
+  - `normal`: `count_90d >= 2` below thresholds, or `count_90d == 0` with feeding history
+  - `insufficient_data`: empty history or single isolated event (`count_90d == 1`)
+
+### Vet Report Export Integration (`app/report.py` & `app/static/local/report.js`)
+- Whenever `vomit` is included in `/api/export/report` or `/api/export/report.pdf` (both `split` and `mixed` modes, DE and EN, server and local Android mode), each pet with vomiting events in the report period or 90-day rolling window gets a compact **Vomiting & Intolerance Analysis** card summarizing the 7/30/90-day trend, latency distribution, fasting vomiting alerts, top protein/ingredient triggers, top relative vomiting rates, and medical disclaimer.
+
+---
+
+## Part B: Behavior & Acceptance Analytics (Block 2)
 
 ## Endpoint & Query Model
 
@@ -86,11 +160,13 @@ Evaluated per meal round (`batch_id`, falling back to `single_<id>`). Let $n_1 \
 
 ---
 
-## Offline PWA Caching, UI Integration & Local Mode
+## Collapsible UI, Offline PWA Caching & Local Mode
 
-- **IndexedDB snapshot cache (`views/analytics.js`):** Each successful response is cached in IndexedDB (`kv` store) under key `an:<kind>|<animalId>|<days>|<hideDeleted>` with `generated_at` and `cachedAt`. When offline, cached filter views render normally with an **`Offline-Stand (vom …)`** status banner; uncached filter combinations display a non-crashing info notice. On `online` reconnect or after new data saves (`anInvalidate` / `anReconnect`), live data is refreshed automatically.
-- **Accessible `i` Info Popups:** Every analytics card includes a circular `i` button (`data-a="aninfo"`) opening a localized DE/EN explanation dialog (`showInfo` in `views/common.js`), including the Harmony Score formula.
-- **Cross-view integrations:**
+- **Collapsible Cards (Default Collapsed):** Every analytics card under *History → Analytics → Analytics* (all 5 Block-1 cards, all 6 Block-2 cards, Acceptance Matrix, and Intolerance Radar) is individually collapsible via a keyboard-accessible header toggle (`button.an-coll-tog`, `aria-expanded`, `aria-controls`) styled with the app's Dark/Light CSS tokens and accompanied by compact header summary pills. All cards default to **collapsed** on load, with an *Expand all / Collapse all* toggle in the section header.
+- **Non-Relevant Vomiting Toggle:** When vomiting tracking is enabled in server mode, a filter toggle (*"Auch nicht-futterrelevante Spuck-Typen einbeziehen"*) controls `include_non_relevant` directly from the UI (default `false`).
+- **IndexedDB Snapshot Cache (`views/analytics.js`):** Successful responses from both `/api/analytics/behavior` (`an:<filterKey>`) and `/api/analytics/intolerance` (`an:int:<filterKey>`) are cached in IndexedDB (`kv` store) with `generated_at` and `cachedAt`. Offline views render cached snapshots with an **`Offline-Stand (vom …)`** status banner; uncached filter combinations display a non-crashing notice; reconnect or data mutations trigger automatic refresh (`anInvalidate` / `anReconnect`).
+- **Accessible `i` Info Popups:** Every analytics card (Block 1, Block 2, Matrix, Radar, Variety Detail) includes a circular `i` button (`data-a="aninfo"`) opening a localized DE/EN explanation dialog (`showInfo` in `views/common.js`), including formulas and the non-diagnostic disclaimer.
+- **Cross-View Integrations:**
   - **Feeding Sheet (`views/sheet.js`):** Collapsible (default closed) **Rotation Impulse** box listing up to 3 overdue, tolerated, in-catalog varieties; updates `#feed-rot-box` in place without disturbing sheet animations or input focus, and pre-selects manufacturer + variety on tap.
-  - **Catalog (`views/more.js`):** Read-only manufacturer summary bar (`Ø`, refusal %, rating count) sourced from the cached brand benchmark plus a jump button to `#an-brands` in Analytics.
-- **Android Local Mode (`BACKEND.local`):** Server-only design avoids duplicating analytics formulas across Python and JS. Local mode displays a clear server-required notice with a link to `https://github.com/GrosserLacher/MeowMetrics` while keeping local basic analytics (variety ranking, acceptance matrix, intolerance radar, variety detail view) functional.
+  - **Catalog (`views/more.js`):** Read-only manufacturer summary bar (`Ø`, refusal %, rating count) sourced from the cached brand benchmark plus a jump button that navigates to `#an-brands` and expands the Brand Benchmark card automatically.
+- **Android Local Mode (`BACKEND.local`):** Server-only analytics (Block 1 and Block 2) display a clear server-required notice with a link to `https://github.com/GrosserLacher/MeowMetrics` while keeping local basic analytics (variety ranking, acceptance matrix, intolerance radar, variety detail view) and the vet HTML report intolerance summary functional.

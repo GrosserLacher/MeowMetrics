@@ -5,7 +5,7 @@ let VTYPES=[],CATS=[],CAT={food:[],snack:[],drink:[]},B0=[],B=[],V0=[],V=[],MG0=
 let INV={settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_food:1,default_amount_snacks:1,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
 const KL={food:'Futter',snack:'Snack',drink:'Getränk'};
 const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
-  fl:{cat:'all',kind:'all',n:60},an:{mode:'pet',kind:'food',cat:'all',days:'30',sort:'avg',man:'',food:'',hmCell:null},hv:{f:null,r:180},
+  fl:{cat:'all',kind:'all',n:60},an:{mode:'pet',kind:'food',cat:'all',days:'30',sort:'avg',man:'',food:'',hmCell:null,incNonRel:false,riskView:'food',open:{}},hv:{f:null,r:180},
   invTab:'stock',invFl:{kind:'all',status:'all',q:''},invEdit:null,invManEdit:null,invCo:{},invGDef:{food:'',snack:''},invMov:{},invHomeExp:false,
   vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null};
 
