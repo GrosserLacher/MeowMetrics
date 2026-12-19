@@ -273,6 +273,11 @@ async function anIntFetch(opts, force) {
   return p;
 }
 
+const AN_INTOL_FKEYS = ['an_intol_trend', 'an_intol_risk', 'an_intol_ingredients', 'an_intol_latency', 'an_intol_fasting'];
+const AN_BEH_FKEYS = ['an_ranking', 'an_heatmap', 'an_fatigue', 'an_brands', 'an_rotation'];
+const anAnyIntolOn = () => ft('vomit') && AN_INTOL_FKEYS.some(ft);
+const anAnyBehOn = () => AN_BEH_FKEYS.some(ft);
+
 function anGet(opts) {
   if (BACKEND.local) return { localOnly: true };
   const key = anKey(opts);
@@ -285,7 +290,7 @@ function anGet(opts) {
 
 function anIntGet(opts) {
   if (BACKEND.local) return { localOnly: true };
-  if (!ft('vomit')) return null;
+  if (!anAnyIntolOn()) return null;
   const key = anIntKey(opts);
   const entry = AN_INT.mem[key];
   if (!entry || (entry.stale && !entry.loading)) {
@@ -301,7 +306,7 @@ function anInvalidate(isOnline) {
   if (isOnline && S.tab === 'hist' && S.hist === 'stats') {
     const opts = anCurrentOpts();
     anFetch(opts, true);
-    if (ft('vomit')) anIntFetch(opts, true);
+    if (anAnyIntolOn()) anIntFetch(opts, true);
   }
 }
 
@@ -312,12 +317,12 @@ function anReconnect() {
   if (S.tab === 'hist' && S.hist === 'stats') {
     const opts = anCurrentOpts();
     anFetch(opts, true);
-    if (ft('vomit')) anIntFetch(opts, true);
+    if (anAnyIntolOn()) anIntFetch(opts, true);
   }
 }
 
 function anBrandMap(kind) {
-  if (BACKEND.local || !ME) return {};
+  if (BACKEND.local || !ME || !ft('stats') || !ft('an_brands')) return {};
   const entry = anGet({ kind, animalId: null, days: 'all', hideDeleted: !!HD });
   const list = (entry && entry.data && entry.data.brands) || [];
   const out = {};
@@ -326,7 +331,7 @@ function anBrandMap(kind) {
 }
 
 function anOverdueForFeed(kind) {
-  if (BACKEND.local || !ME || !['food', 'snack', 'drink'].includes(kind)) return [];
+  if (BACKEND.local || !ME || !ft('stats') || !ft('an_rotation') || !['food', 'snack', 'drink'].includes(kind)) return [];
   const entry = anGet({ kind, animalId: null, days: 'all', hideDeleted: !!HD });
   const list = (entry && entry.data && entry.data.rotation && entry.data.rotation.overdue_foods) || [];
   return list.filter(x => x.in_catalog && x.manufacturer_id && x.food_id && x.vomit_hits === 0).slice(0, 3);
@@ -886,19 +891,21 @@ function vStatsFood(behaviorEntry) {
 /* ---------- Bestehende Matrix & Radar (getrennt von Relativer Spuck-Rate, beide minimierbar) ---------- */
 function vAnMatrixAndRadar() {
   let o = '';
-  const filteredB = anFilterBatches();
-  const mx = {}, pair = new Set(), cs = CATS.map(c => c.name);
-  filteredB.forEach(b => Object.entries(b.cats).forEach(([c, r]) => { const m = mx[b.food] = mx[b.food] || {}; (m[c] = m[c] || []).push(r); }));
-  V.filter(rel).forEach(v => lk(v).forEach(b => {
-    if (S.an.kind !== 'all' && b.kind !== S.an.kind) return;
-    Object.keys(b.cats).forEach(c => { if (v.cat === c || v.cat === 'Unbekannt') pair.add(b.food + '|' + c); });
-  }));
-  const rows = Object.entries(mx).sort((x, y) => avgOf(Object.values(y[1]).flat()) - avgOf(Object.values(x[1]).flat()));
-  o += cardInfo('Akzeptanz-Matrix (Wer frisst was?)', 'matrix',
-    `<p class="muted">Durchschnittliche Bewertung pro Tier. Markiert = futterrelevantes Spucken binnen 12 h.</p>${rows.length ? `<div class="scrollx"><table class="tbl"><thead><tr><th>Sorte</th>${cs.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(([k, m]) => `<tr><td><b>${esc(k)}</b></td>${cs.map(c => m[c] ? `<td>${pill('Ø ' + avgOf(m[c]).toFixed(1) + ' (' + m[c].length + '×)' + (pair.has(k + '|' + c) ? ' !' : ''), 'r' + rc(Math.round(avgOf(m[c]))))}</td>` : '<td class="muted">–</td>').join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Noch keine Daten.</p>'}`,
-    '', '', rows.length ? pill(`${rows.length} Sorten`, 'neutral') : '');
+  if (ft('an_matrix')) {
+    const filteredB = anFilterBatches();
+    const mx = {}, pair = new Set(), cs = CATS.map(c => c.name);
+    filteredB.forEach(b => Object.entries(b.cats).forEach(([c, r]) => { const m = mx[b.food] = mx[b.food] || {}; (m[c] = m[c] || []).push(r); }));
+    V.filter(rel).forEach(v => lk(v).forEach(b => {
+      if (S.an.kind !== 'all' && b.kind !== S.an.kind) return;
+      Object.keys(b.cats).forEach(c => { if (v.cat === c || v.cat === 'Unbekannt') pair.add(b.food + '|' + c); });
+    }));
+    const rows = Object.entries(mx).sort((x, y) => avgOf(Object.values(y[1]).flat()) - avgOf(Object.values(x[1]).flat()));
+    o += cardInfo('Akzeptanz-Matrix (Wer frisst was?)', 'matrix',
+      `<p class="muted">Durchschnittliche Bewertung pro Tier. Markiert = futterrelevantes Spucken binnen 12 h.</p>${rows.length ? `<div class="scrollx"><table class="tbl"><thead><tr><th>Sorte</th>${cs.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(([k, m]) => `<tr><td><b>${esc(k)}</b></td>${cs.map(c => m[c] ? `<td>${pill('Ø ' + avgOf(m[c]).toFixed(1) + ' (' + m[c].length + '×)' + (pair.has(k + '|' + c) ? ' !' : ''), 'r' + rc(Math.round(avgOf(m[c]))))}</td>` : '<td class="muted">–</td>').join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Noch keine Daten.</p>'}`,
+      '', '', rows.length ? pill(`${rows.length} Sorten`, 'neutral') : '');
+  }
 
-  if (ft('vomit')) {
+  if (ft('vomit') && ft('an_radar')) {
     const tc = {};
     const days = S.an.days || 'all';
     const cutoff = days !== 'all' ? Date.now() - Number(days) * 864e5 : 0;
@@ -922,22 +929,24 @@ function vStats() {
   if (ks.length && !ks.includes(S.an.kind)) S.an.kind = ks[0];
   const mode = S.an.mode === 'food' ? 'food' : 'pet';
   const KN = { food: 'Futter', snack: 'Snacks', drink: 'Getränke', all: 'Alle' };
+  const intolOn = anAnyIntolOn();
+  const behOn = anAnyBehOn();
 
   let o = seg([['pet', 'Auswertung', 'chart'], ['food', 'Sorte', 'bowl']], mode, 'anm');
   o += `<div class="filters an-filters">
     <div class="chips scroll">${ks.map(k => chip('ank', k, S.an.kind === k, KN[k])).join('')}</div>
     <div class="chips scroll">${AN_DAYS.map(([v, l]) => chip('andays', v, (S.an.days || '30') === v, l)).join('')}</div>
     ${mode === 'pet' ? `<div class="chips scroll">${chip('anc', 'all', S.an.cat === 'all', 'Alle Tiere')}${CATS.map(c => achip(c.name, S.an.cat === c.name, 'anc')).join('')}</div>` : ''}
-    ${mode === 'pet' && ft('vomit') && !BACKEND.local ? `<div class="an-inr-row">${sw('an.incNonRel', 'Auch nicht-futterrelevante Spuck-Typen einbeziehen', true)}</div>` : ''}
+    ${mode === 'pet' && intolOn && !BACKEND.local ? `<div class="an-inr-row">${sw('an.incNonRel', 'Auch nicht-futterrelevante Spuck-Typen einbeziehen', true)}</div>` : ''}
     ${HD ? '<p class="muted fine" style="margin:2px 0 0">Gelöschte Tiere sind ausgeblendet (einstellbar im Verlauf).</p>' : ''}
   </div>`;
 
   const opts = anCurrentOpts();
   const entry = anGet(opts);
-  const intEntry = mode === 'pet' && ft('vomit') ? anIntGet(opts) : null;
+  const intEntry = mode === 'pet' && intolOn ? anIntGet(opts) : null;
 
   if (entry && entry.localOnly) {
-    o += anLocalOnlyCard();
+    if (intolOn || behOn) o += anLocalOnlyCard();
   } else {
     o += anOfflineBanner(entry, intEntry);
   }
@@ -946,6 +955,12 @@ function vStats() {
 
   const anyOpen = AN_ALL_KEYS.some(k => anIsOpen(k));
   const toggleAllBtn = `<button type="button" class="chip sm" data-a="ancollall" data-v="${anyOpen ? 'close' : 'open'}">${anyOpen ? 'Alle zuklappen' : 'Alle aufklappen'}</button>`;
+  let togglePlaced = false;
+  const secHead = title => {
+    const btn = togglePlaced ? '' : toggleAllBtn;
+    togglePlaced = true;
+    return `<div class="an-sec-head"><h3>${title}</h3>${btn}</div>`;
+  };
 
   if (entry && entry.data) {
     const d = entry.data;
@@ -963,43 +978,49 @@ function vStats() {
       <div class="card"><div class="row between nowrap" style="justify-content:center;gap:4px"><b>${esc(trendVal)}</b>${anInfoBtn('trend', 'Geschmacks-Trend')}</div><span class="muted">Trend (${d.trends ? d.trends.window_days : 30} T.)</span></div>
     </div>`;
 
-    if (ft('vomit')) {
-      o += `<div class="an-sec-head"><h3>Spuck- &amp; Unverträglichkeits-Analytics</h3>${toggleAllBtn}</div>`;
+    if (intolOn) {
+      o += secHead('Spuck- &amp; Unverträglichkeits-Analytics');
       if (intEntry && intEntry.data) {
         const id = intEntry.data;
-        o += vAnIntolTrend(id);
-        o += vAnIntolRisk(id);
-        o += vAnIntolIngredients(id);
-        o += vAnIntolLatency(id);
-        o += vAnIntolFasting(id);
+        if (ft('an_intol_trend')) o += vAnIntolTrend(id);
+        if (ft('an_intol_risk')) o += vAnIntolRisk(id);
+        if (ft('an_intol_ingredients')) o += vAnIntolIngredients(id);
+        if (ft('an_intol_latency')) o += vAnIntolLatency(id);
+        if (ft('an_intol_fasting')) o += vAnIntolFasting(id);
         o += `<p class="an-disc">${esc(id.disclaimer || AN_DISCLAIMER)}</p>`;
       } else if (intEntry && intEntry.loading) {
         o += card('Spuck- & Unverträglichkeits-Analytics', '<p class="muted">Spuck-Auswertung wird geladen …</p>');
       }
-      o += `<div class="an-sec-head"><h3>Verhaltens- &amp; Akzeptanz-Analytics</h3></div>`;
-    } else {
-      o += `<div class="an-sec-head"><h3>Verhaltens- &amp; Akzeptanz-Analytics</h3>${toggleAllBtn}</div>`;
     }
 
-    o += vAnRanking(d);
-    o += vAnHeatmap(d);
-    o += vAnFatigue(d);
-    o += vAnBrands(d);
-    o += vAnRotation(d);
+    if (behOn) {
+      o += secHead('Verhaltens- &amp; Akzeptanz-Analytics');
+      if (ft('an_ranking')) o += vAnRanking(d);
+      if (ft('an_heatmap')) o += vAnHeatmap(d);
+      if (ft('an_fatigue')) o += vAnFatigue(d);
+      if (ft('an_brands')) o += vAnBrands(d);
+      if (ft('an_rotation')) o += vAnRotation(d);
+    }
   } else if (entry && entry.loading && !entry.localOnly) {
     o += card('Verhaltens-Analytics', '<p class="muted">Auswertung wird geladen …</p>');
   } else {
     // Basis-Auswertung (Lokalmodus oder offline ohne gecachten Stand)
     const Q = rankLocal(), n = Q.reduce((a, x) => a + x.n, 0), avg = n ? Q.reduce((a, x) => a + x.s, 0) / n : 0;
     o += `<div class="kpis"><div class="card"><b>${n}</b><span class="muted">Mahlzeiten</span></div><div class="card"><b>${avg.toFixed(1)}</b><span class="muted">Ø von ${NR()}</span></div>${ft('vomit') ? `<div class="card"><b>${V.filter(rel).length}/${V.length}</b><span class="muted">Futter-Spucken</span></div>` : ''}</div>`;
-    o += `<div class="an-sec-head"><h3>Basis-Auswertung</h3>${toggleAllBtn}</div>`;
-    o += cardInfo('Ranking der Sorten', 'ranking', Q.map((x, i) => {
-      const c = x.avg >= NR() * 0.83 ? 'good' : x.avg >= NR() * 0.6 ? 'ok' : 'bad';
-      return `<div class="rk"><div class="row between"><b>${i + 1}. ${esc(x.k)}</b>${pill('Ø ' + x.avg.toFixed(1), c)}</div><div class="bar"><i style="width:${x.avg / NR() * 100}%;background:var(--${c})"></i></div><span class="muted">${x.n}× gefüttert${x.h ? ` · <span class="neg">${x.h}× Spucken binnen 12 h</span>` : ''}</span></div>`;
-    }).join('') || '<p class="muted">Keine Daten.</p>', '', '', Q.length ? pill(`${Q.length} Sorten`, 'neutral') : '');
+    if (ft('an_ranking') || ft('an_matrix') || (ft('vomit') && ft('an_radar'))) {
+      o += secHead('Basis-Auswertung');
+    }
+    if (ft('an_ranking')) {
+      o += cardInfo('Ranking der Sorten', 'ranking', Q.map((x, i) => {
+        const c = x.avg >= NR() * 0.83 ? 'good' : x.avg >= NR() * 0.6 ? 'ok' : 'bad';
+        return `<div class="rk"><div class="row between"><b>${i + 1}. ${esc(x.k)}</b>${pill('Ø ' + x.avg.toFixed(1), c)}</div><div class="bar"><i style="width:${x.avg / NR() * 100}%;background:var(--${c})"></i></div><span class="muted">${x.n}× gefüttert${x.h ? ` · <span class="neg">${x.h}× Spucken binnen 12 h</span>` : ''}</span></div>`;
+      }).join('') || '<p class="muted">Keine Daten.</p>', '', '', Q.length ? pill(`${Q.length} Sorten`, 'neutral') : '');
+    }
   }
 
-  o += vAnMatrixAndRadar();
+  const mr = vAnMatrixAndRadar();
+  if (mr && !togglePlaced) o += secHead('Basis-Auswertung');
+  o += mr;
   return o;
 }
 

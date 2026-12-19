@@ -20,12 +20,21 @@ function invGlobalDefaultCard(){
   return card('Übergeordnete Standardmenge je Fütterung',inner);
 }
 
-function invSettingsCard(){
+function invSettingsCard(open=false){
   const st=INV.settings||{};
-  return card('Bestandsverwaltung (Haushalt)',
-    `<p class="muted">Aktiviere die Bestandsverwaltung unabhängig für Futter und Snacks. Beim Deaktivieren bleiben alle gespeicherten Bestände, Mindestbestände und Standardmengen in der Datenbank erhalten.</p>`+
-    swc('data-e="invtog" data-k="inventory_enabled_food"','Bestandsverwaltung für Futter',!!st.inventory_enabled_food,'Bestand, automatische Abbuchung und Einkaufsliste für Futter')+
-    swc('data-e="invtog" data-k="inventory_enabled_snacks"','Bestandsverwaltung für Snacks',!!st.inventory_enabled_snacks,'Bestand, automatische Abbuchung und Einkaufsliste für Snacks'));
+  const items=[
+    ['inventory_enabled_food','Bestandsverwaltung für Futter','Bestand, automatische Abbuchung und Einkaufsliste für Futter'],
+    ['inventory_enabled_snacks','Bestandsverwaltung für Snacks','Bestand, automatische Abbuchung und Einkaufsliste für Snacks']
+  ];
+  const body=`<p class="muted">Aktiviere die Bestandsverwaltung unabhängig für Futter und Snacks. Beim Deaktivieren bleiben alle gespeicherten Bestände, Mindestbestände und Standardmengen in der Datenbank erhalten.</p>`+
+    items.map(([k,l,d])=>swc(`data-e="invtog" data-k="${k}"`,l,!!st[k],d)).join('');
+  if(typeof ftGroupCard=='function'){
+    return ftGroupCard({
+      id:'inv',title:'Bestandsverwaltung (Haushalt)',icon:'box',items,isOnFn:([k])=>!!st[k],
+      bodyHtml:body,open,collAction:'ftcoll',masterAttr:'data-e="invtogall"'
+    });
+  }
+  return card('Bestandsverwaltung (Haushalt)',body);
 }
 
 function vInventory(){
@@ -339,5 +348,10 @@ Object.assign(E,{
     const k=t.dataset.k,on=!!t.checked;
     await API('PUT','/api/inventory/settings',{[k]:on});
     return()=>toast(on?'Bestandsverwaltung aktiviert':'Bestandsverwaltung deaktiviert (Bestände bleiben erhalten)');
+  }),
+  invtogall:T(async t=>{
+    const on=!!t.checked;
+    await API('PUT','/api/inventory/settings',{inventory_enabled_food:on,inventory_enabled_snacks:on});
+    return()=>toast(on?'Bestandsverwaltung für Futter und Snacks aktiviert':'Bestandsverwaltung deaktiviert (Bestände bleiben erhalten)');
   })
 });
