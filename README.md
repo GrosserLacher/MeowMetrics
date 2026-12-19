@@ -244,13 +244,13 @@ npm run sync
 cd android && ./gradlew assembleDebug
 ```
 
-Technical documentation (German):
+Technical documentation:
 - [docs/APP.md](docs/APP.md) — Android app architecture & server setup
 - [docs/LOCAL.md](docs/LOCAL.md) — On-device SQLite local mode, ZIP backups & server linking
 - [docs/SYNC.md](docs/SYNC.md) — Bidirectional HLC sync protocol & conflict resolution
 - [docs/REMINDERS.md](docs/REMINDERS.md) — Local reminder engine & Android notifications
 - [docs/FDROID.md](docs/FDROID.md) — F-Droid packaging & reproducible build notes
-- [mobile/README.md](mobile/README.md) — Capacitor build & release signing instructions
+- [mobile/README.md](mobile/README.md) — Capacitor build & release signing instructions (German)
 
 ---
 

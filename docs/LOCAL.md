@@ -1,36 +1,22 @@
-# Lokaler Modus
+# Local Mode
 
-Die Android-App kann ohne Server laufen („Lokal auf diesem Gerät“). Die Daten liegen in einer SQLite-Datenbank
-(`@capacitor-community/sqlite`) im geschützten App-Speicher, Fotos als Dateien unter `uploads/`.
+The Android app can run without a server ("Local on this device"). All data is stored in an on-device SQLite database (`@capacitor-community/sqlite`) in private app storage, with photos saved as files under `uploads/`.
 
-## Aufbau
-- `app/static/local/schema.js` und `report-assets.js` werden aus dem Server-Code erzeugt: `python tools/gen-local-schema.py`
-  (`--check` prüft, ob sie aktuell sind; der pytest-Test `tests/test_local_schema.py` macht das automatisch).
-  Nach jeder Änderung am Server-Schema oder an `report.py` neu erzeugen.
-- `local/db.js` Adapter (Reihenfolge-Sperre, Transaktionen, Fehlercodes), `local/localapi.js` die Server-API in JavaScript,
-  `local/report.js` Bericht und CSV, `local/zip.js` ZIP, `local/boot.js` Start und Selbsttest.
-- Der Paritätstest `tests/frontend/local-parity.js` führt denselben Ablauf gegen den Python-Server und die lokale Variante aus
-  und vergleicht Antworten, Bericht-HTML, CSV, Dateien und die Wiederherstellung.
+## Architecture
+- `app/static/local/schema.js`, `report-assets.js`, and `reminders-assets.js` are generated from the server code via `python tools/gen-local-schema.py` (`--check` verifies they are up to date; `tests/test_local_schema.py` enforces this automatically). Regenerate them after any change to the server schema, `report.py`, or `push.py`.
+- `local/db.js` provides the SQLite adapter (serialization lock, transactions, error codes), `local/localapi.js` implements the server REST API in JavaScript, `local/report.js` generates reports and CSVs, `local/zip.js` handles ZIP archives, and `local/boot.js` handles startup and self-tests.
+- The parity test `tests/frontend/local-parity.js` runs the same sequence of operations against both the Python server and the local JavaScript implementation, comparing API responses, report HTML, CSV output, files, and backup restoration.
 
-## Sicherung
-*Mehr → Daten & Backup → Sicherung erstellen* liefert eine ZIP-Datei: `meowmetrics.json` (alle Tabellen) und `uploads/<Foto>`.
-Ohne Server ist sie die einzige Kopie der Daten, deshalb regelmäßig außerhalb des Geräts ablegen.
-*Wiederherstellen* ersetzt alle lokalen Daten. Die Datei wird vollständig geprüft (Prüfsummen), bevor etwas geändert wird;
-die Datenbank wird in einer Transaktion ersetzt. Das Gerät bekommt dabei eine neue Knoten-ID (wichtig für den späteren Abgleich).
+## Backup & Restore
+*More → Data & backup → Create backup* produces a ZIP file containing `meowmetrics.json` (all tables) and `uploads/<photo>`. Without a server, this archive is the sole copy of your data, so store it safely outside the device regularly.
+*Restore* replaces all local data. Before anything is modified, the archive is fully validated (checksums), a safety backup of the current state is exported via the share dialog, and the database is replaced inside a single transaction. The device receives a fresh node ID upon restore (important for subsequent synchronization).
 
-## Bericht, CSV und Gesamtexport
-Der Bericht ist eine HTML-Datei ohne Fotos. Er wird über den Teilen-Dialog gespeichert oder versendet und im Browser als PDF gedruckt.
-Die CSV enthält wie am Server alle Fütterungen. *Alles als CSV-ZIP exportieren* liefert eine CSV je Bereich (Tiere, Fütterungen,
-Spucken, Kot/Befunde, Präparate, Messwerte, Impfungen, Behandlungen, Behandlungs-Einträge). Die Abfragen stehen in `app/export_all.py`
-und werden mit dem Generator in die App übernommen; der Export gibt es am Server unter `/api/export/all.zip`.
-Vor dem Wiederherstellen wird der aktuelle Stand automatisch über den Teilen-Dialog gesichert.
+## Reports, CSV & Full Export
+Reports are generated as standalone HTML files without photos, exported via the Android share dialog, and can be printed to PDF from a browser.
+The standard CSV export contains all feedings, matching the server format. *Export all as CSV-ZIP* produces one CSV file per domain (pets, feedings, vomits, stool/findings, medications, health values, vaccinations, treatments, treatment logs). The underlying SQL queries live in `app/export_all.py` and are bundled into the app by the generator; on the server, the same export is served at `/api/export/all.zip`.
 
-## Noch offen
-Abgleich mit einem Server (MS5), Android-Benachrichtigungen (MS6).
+## Server Linking
+*More → Data & backup → Server connection* links a local database to a MeowMetrics server (HTTPS, `CORS_ORIGINS=https://localhost`).
+On initial link, you choose between *Merge* (bidirectional), *Upload local data* (does not pull server data), or *Download server data* (replaces local data after creating a backup). Synchronization runs via `/api/sync` using the same merge core as ZIP backups (`local/synccore.js`), while photos sync over `/api/media/*` (Wi-Fi only by default, up to 100 uploads and 100 downloads per run). Sync runs on app launch, when returning to the app, every 5 minutes, and on demand — only while the app is open.
 
-## Server-Verbindung
-*Mehr → Daten & Backup → Server-Verbindung* verbindet die lokale Datenbank mit einem MeowMetrics-Server (HTTPS, `CORS_ORIGINS=https://localhost`).
-Bei der ersten Verbindung wählst du: *Zusammenführen* (beide Richtungen), *Lokale Daten hochladen* (Serverbestand wird nicht geladen)
-oder *Serverdaten herunterladen* (lokale Daten werden ersetzt, vorher Sicherung). Abgleich über `/api/sync` mit demselben Kern wie die Sicherung
-(`local/synccore.js`), Fotos über `/api/media/*` (standardmäßig nur im WLAN, je Lauf höchstens 100 hoch und 100 herunter).
-Er läuft beim Start, beim Zurückkehren in die App, alle 5 Minuten und per Knopf – nur bei geöffneter App.
+> **Note on Behavior Analytics:** Basic on-device analytics (variety ranking, acceptance matrix, intolerance radar, variety detail view) work locally. The 6 server-side Behavior & Acceptance Analytics modules (`GET /api/analytics/behavior`) require a server connection.
