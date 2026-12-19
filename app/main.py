@@ -42,6 +42,7 @@ try:
     from app.push import router as push_router, start_scheduler
     from app.sync import router as sync_router, migrate_sync
     from app.report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
+    from app.analytics import router as analytics_router
 except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from extras import (router as extras_router, migrate, vomit_keys, relevant_keys,
                         vomit_label, rating_labels, max_score)
@@ -57,6 +58,7 @@ except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from push import router as push_router, start_scheduler
     from sync import router as sync_router, migrate_sync
     from report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
+    from analytics import router as analytics_router
 
 app = FastAPI(title=APP_NAME)
 
@@ -237,6 +239,7 @@ def bootstrap(request: Request):
     }
 app.include_router(push_router)  # Push-Erinnerung (braucht das Paket "pywebpush")
 app.include_router(report_router)  # Bericht-Export mit Mehrfachauswahl (Futter, Snacks, Getränke, Spucken, Gesundheit)
+app.include_router(analytics_router)  # Verhaltens- & Akzeptanz-Analytics (Block 2)
 
 
 @app.on_event("startup")
