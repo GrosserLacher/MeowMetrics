@@ -19,10 +19,17 @@ const empty=(ic,t,sub,btn)=>`<div class="empty">${ico(ic,34)}<b>${t}</b>${sub?`<
 const pill=(t,c='neutral')=>`<span class="pill ${c}">${t}</span>`;
 const iconBtn=(a,i,l,x='')=>`<button type="button" class="ib" data-a="${a}" aria-label="${l}" title="${l}" ${x}>${ico(i,18)}</button>`;
 
-/* Bestätigungsdialog */
+/* Bestätigungs- & Info-Dialog */
 function ask(title,msg,fn,ok='Ja, löschen',danger=true){S.dlg={title,msg,fn,ok,danger};renderDlg()}
+function showInfo(title,lines,formula=''){S.dlg={title,lines:Array.isArray(lines)?lines:[lines],formula,infoOnly:true};renderDlg()}
 function renderDlg(){const el=$('#dlg'),d=S.dlg;if(!d){el.innerHTML='';el.hidden=true;return}el.hidden=false;
-  el.innerHTML=`<div class="box" role="alertdialog" aria-modal="true"><h3>${esc(d.title)}</h3><p>${esc(d.msg)}</p><div class="row nowrap"><button class="btn ghost" data-a="dno">Abbrechen</button><button class="btn ${d.danger?'danger':'primary'}" data-a="dyes">${esc(d.ok)}</button></div></div>`;
+  if(d.infoOnly){
+    const ps=(d.lines||[]).map(t=>`<p>${esc(t)}</p>`).join('');
+    const fm=d.formula?`<div class="infobox an-formula">${esc(d.formula)}</div>`:'';
+    el.innerHTML=`<div class="box" role="dialog" aria-modal="true"><h3>${esc(d.title)}</h3>${ps}${fm}<div class="row nowrap" style="margin-top:14px"><button class="btn primary block" data-a="dno">Schließen</button></div></div>`;
+  }else{
+    el.innerHTML=`<div class="box" role="alertdialog" aria-modal="true"><h3>${esc(d.title)}</h3><p>${esc(d.msg)}</p><div class="row nowrap"><button class="btn ghost" data-a="dno">Abbrechen</button><button class="btn ${d.danger?'danger':'primary'}" data-a="dyes">${esc(d.ok)}</button></div></div>`;
+  }
   const b=el.querySelector('[data-a=dno]');if(b)b.focus()}
 A.dno=()=>{S.dlg=null;renderDlg();return false};
 A.dyes=()=>{const d=S.dlg;S.dlg=null;renderDlg();if(d&&d.fn)d.fn();return false};
