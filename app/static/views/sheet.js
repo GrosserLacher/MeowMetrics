@@ -35,7 +35,7 @@ function sortedFeedCatalog(kind){
 }
 const feedInit=kind=>{const ks=['food','snack','drink'].filter(ft);kind=kind||ks[0]||'food';const ms=sortedFeedCatalog(kind);let m=ms[0],f=m&&m.foods[0];
   if(kind=='drink'){const x=ms.find(q=>q.foods.some(z=>z.name==DD));if(x){m=x;f=x.foods.find(z=>z.name==DD)}}
-  return{t:'feed',kind,sel:selAll(),man:m?m.id:'',food:f?f.id:'',catPortions:{},ts:nowIso(),note:'',dm:false,ms:{},saving:false}};
+  return{t:'feed',kind,sel:selAll(),man:m?m.id:'',food:f?f.id:'',catPortions:{},ts:nowIso(),note:'',dm:false,ms:{},rotOpen:false,saving:false}};
 const purchaseInit=onlyLow=>({t:'purchase',q:'',kind:'all',onlyLow:!!onlyLow,qty:{},co:{},note:'',saving:false});
 const medsInit=()=>({t:'meds',sel:selAll()&&Object.fromEntries(Object.keys(selAll()).map(k=>[k,1])),med:MEDS[0]?MEDS[0].id:'',dose:MEDS[0]?MEDS[0].dose:'',wf:false,ts:nowIso(),note:''});
 const incInit=()=>{const ty=incTypes()[0];return{t:'inc',ty:ty?ty[0]:'vomit',cat:CATS[0]?CATS[0].name:'Unbekannt',vtype:'food',bristol:null,flags:{},fkind:'skin',loc:'',note:'',ts:nowIso(),files:[],pv:[]}};
@@ -137,6 +137,15 @@ const medPicker=s=>{
   const rows=Object.keys(s.ms).map(id=>{const m=MEDS.find(x=>x.id==id);return m?`<div class="medrow"><b>${esc(m.name)}</b><div class="inl"><input type="text" inputmode="decimal" data-b="sh.ms.${id}" value="${esc(s.ms[id])}" placeholder="Menge"><span class="unit">${esc(m.unit)}</span></div></div>`:''}).join('');
   return`<div class="row">${chips}${chip('nmedtog','',s.nmed,ico('plus',14)+' Neu','data-x')}</div>${s.nmed?newMedForm():''}${rows}${MEDS.length||s.nmed?'':'<p class="muted">Noch kein Präparat angelegt.</p>'}`};
 const newMedForm=()=>`<div class="inl wrap">${inp('sh.nmn',{ph:'Name des Präparats'})}${inp('sh.nmd',{ph:'Menge, z. B. 1 oder 20'})}<input type="text" list="ulist" data-b="sh.nmu" value="${esc(S.sh.nmu||'')}" placeholder="Einheit, z. B. Tablette, mg">${unitList()}<button type="button" class="btn sm primary" data-a="newmed">OK</button></div>`;
+function feedRotationInner(s){
+  if(s.edit||typeof anOverdueForFeed!='function')return'';
+  const ov=anOverdueForFeed(s.kind);
+  if(!ov.length)return'';
+  const open=!!s.rotOpen;
+  return`<div class="rot-box"><button type="button" class="rot-tog" data-a="frottog" aria-expanded="${open?'true':'false'}"><span class="row nowrap" style="gap:6px">${ico('repeat',15)}<b>Rotations-Impuls</b>${pill(ov.length+' überfällig','ok')}</span>${ico(open?'back':'chev',16)}</button>
+  ${open?`<div class="rot-list"><p class="muted fine" style="margin:0 0 2px">Gut bewertete, verträgliche Sorten, die länger nicht im Napf waren – ein Tipp wählt sie direkt aus:</p>${ov.map(x=>`<button type="button" class="rot-pick" data-a="frotpick" data-m="${x.manufacturer_id}" data-f="${x.food_id}"><span><b>${esc(x.food_name)}</b><small class="muted">${esc(x.manufacturer_name)} · vor ${x.days_since_last_fed} Tagen</small></span>${pill('Ø '+x.avg_score.toFixed(1),'good')}</button>`).join('')}</div>`:''}</div>`;
+}
+const feedRotationBox=s=>s.edit?'':`<div id="feed-rot-box">${feedRotationInner(s)}</div>`;
 SH.feed=s=>{
   const ks=['food','snack','drink'].filter(ft),KN={food:'Futter',snack:'Snacks',drink:'Getränke'},useInv=invOn(s.kind),ms=sortedFeedCatalog(s.kind),m=ms.find(x=>x.id==s.man),fs=m?m.foods:[];
   const names=[...new Set([...CATS.map(c=>c.name),...Object.keys(s.sel)])];
@@ -144,6 +153,7 @@ SH.feed=s=>{
   if(!s.edit&&ks.length>1)b+=seg(ks.map(k=>[k,KN[k],k=='food'?'bowl':k=='snack'?'cookie':'glass']),s.kind,'fkind');
   if(!CATS.length)return[s.edit?'Fütterung bearbeiten':'Füttern',empty('paw','Noch kein Tier','Lege zuerst ein Tier an.',`<button class="btn primary" data-a="newpet">Tier anlegen</button>`),''];
   b+=sect('Wer hat gefressen?',`<div class="chips">${names.map(n=>achip(n,n in s.sel,'fcat')).join('')}</div>${groupBtns('fgrp')}`);
+  b+=feedRotationBox(s);
   b+=sect(s.kind=='snack'?'Welcher Snack?':s.kind=='drink'?'Welches Getränk?':'Welches Futter?',
     `<select data-b="sh.man" data-ch="fman">${renderManOptions(ms,s.man,useInv)}<option value="new" ${s.man=='new'?'selected':''}>+ Neuen Hersteller anlegen …</option></select>`+
     (s.man=='new'||!ms.length?`<div class="inl">${inp('sh.nn',{ph:'Name des Herstellers'})}<button type="button" class="btn sm primary" data-a="fnewman">OK</button></div>`:'')+
@@ -163,6 +173,8 @@ A.frate=d=>{S.sh.sel[d.c]=+d.v};
 A.ftracknow=()=>{if(S.sh){S.sh.trackNow=true;S.sh.catPortions={}}};
 A.fman=v=>{const s=S.sh,m=sortedFeedCatalog(s.kind).find(x=>x.id==v);s.food=m&&m.foods[0]?m.foods[0].id:'';if(!s.edit)s.catPortions={}};
 A.ffood=()=>{if(S.sh&&!S.sh.edit)S.sh.catPortions={}};
+A.frottog=()=>{if(S.sh)S.sh.rotOpen=!S.sh.rotOpen};
+A.frotpick=d=>{if(!S.sh)return;S.sh.man=ID(d.m);S.sh.food=ID(d.f);S.sh.catPortions={};S.sh.rotOpen=false};
 A.fnewman=T(async()=>{const s=S.sh,n=(s.nn||'').trim();if(!n)return;const r=await API('POST','/api/catalog/manufacturers',{name:n,kind:s.kind});return()=>{s.man=r.id;s.food='';s.nn=''}});
 A.fnewfood=T(async()=>{const s=S.sh,n=(s.nfn||'').trim();if(!n||!s.man)return;const r=await API('POST','/api/foods',{manufacturer_id:ID(s.man),name:n});return()=>{s.food=r.id;s.nfn=''}});
 A.fmed=d=>{const s=S.sh;if(d.v in s.ms)delete s.ms[d.v];else{const m=MEDS.find(x=>x.id==d.v);s.ms[d.v]=m?m.dose:''}};
