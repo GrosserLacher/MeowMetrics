@@ -574,3 +574,91 @@ def test_per_pet_individual_portions_deduct_edit_and_delete(client):
     assert client.delete(f"/api/feedings/batch/{bid}").status_code == 200
     assert _stock(client, fid)["current_stock"] == 5.0
     assert client.put("/api/inventory/settings", json={"default_amount_per_pet": 1.0}).status_code == 200
+
+
+def test_put_aliases_and_legacy_not_null_default_amount_migration(client, tmp_path):
+    """PUT-Aliase funktionieren identisch zu PATCH und entfernen altes NOT NULL auf foods.default_amount_h."""
+    assert client.put("/api/inventory/settings", json={"inventory_enabled_food": True}).status_code == 200
+    mid, fid = _make_item(client, "PutAliasMan", "PutAliasSorte", "food")
+
+    # PUT auf Hersteller und Sorte (inkl. Zurücksetzen auf Standard = null)
+    r_man = client.put(f"/api/inventory/manufacturers/{mid}", json={"default_amount_per_pet": 0.5})
+    assert r_man.status_code == 200
+    assert r_man.json()["manufacturer"]["default_amount_per_pet"] == 0.5
+
+    r_item = client.put(f"/api/inventory/{fid}", json={"default_amount_per_pet": 0.25, "min_stock": 2})
+    assert r_item.status_code == 200
+    assert r_item.json()["item"]["default_amount_per_pet"] == 0.25
+    assert r_item.json()["item"]["default_amount_source"] == "food"
+
+    r_clr = client.put(f"/api/inventory/{fid}", json={"default_amount_per_pet": None, "min_stock": 2})
+    assert r_clr.status_code == 200
+    assert r_clr.json()["item"]["explicit_default_amount_per_pet"] is None
+    assert r_clr.json()["item"]["default_amount_per_pet"] == 0.5
+    assert r_clr.json()["item"]["default_amount_source"] == "manufacturer"
+
+    # Isolierte Legacy-DB (Schema aus v0.8.0-beta mit NOT NULL DEFAULT 100 + Sync-Spalten/Indizes/Triggern)
+    legacy_db = tmp_path / "legacy_v080_beta.db"
+    conn = sqlite3.connect(str(legacy_db))
+    conn.row_factory = sqlite3.Row
+    conn.executescript("""
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE manufacturers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            kind TEXT DEFAULT 'food',
+            default_amount_h INTEGER,
+            uid TEXT,
+            fts TEXT,
+            UNIQUE (name, kind)
+        );
+        CREATE TABLE foods (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            manufacturer_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            stock_h INTEGER NOT NULL DEFAULT 0,
+            min_stock_h INTEGER,
+            default_amount_h INTEGER NOT NULL DEFAULT 100,
+            inventory_updated_at TEXT,
+            uid TEXT,
+            fts TEXT,
+            FOREIGN KEY (manufacturer_id) REFERENCES manufacturers (id) ON DELETE CASCADE,
+            UNIQUE(manufacturer_id, name)
+        );
+        CREATE UNIQUE INDEX ux_foods_uid ON foods(uid) WHERE uid IS NOT NULL;
+        CREATE TABLE sync_ctx (active INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO sync_ctx (active) VALUES (0);
+        CREATE TABLE sync_log (id INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT, uid TEXT, node TEXT);
+        CREATE TRIGGER sync_foods_au AFTER UPDATE ON foods WHEN (SELECT active FROM sync_ctx) = 0
+        BEGIN INSERT INTO sync_log (tbl, uid, node) VALUES ('foods', NEW.uid, 'srv'); END;
+        INSERT INTO manufacturers (id, name, kind, default_amount_h, uid) VALUES (1, 'LegacyMan', 'food', 50, 'man:1');
+        INSERT INTO foods (id, manufacturer_id, name, stock_h, min_stock_h, default_amount_h, uid, fts)
+        VALUES (10, 1, 'LegacyHuhn', 300, 100, 100, 'food:10', '{"name":"t1"}');
+    """)
+    conn.commit()
+
+    # Vor Migration schlägt NULL-Setzen fehl
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE foods SET default_amount_h = NULL WHERE id = 10")
+    conn.rollback()
+
+    # Migration ausführen (idempotent)
+    assert inv._ensure_foods_default_amount_nullable(conn) is True
+    assert inv._ensure_foods_default_amount_nullable(conn) is False
+
+    # Spalte ist jetzt nullable, Daten, Index & Trigger blieben erhalten, sync_log wurde beim Umbau nicht zugemüllt
+    info = {r["name"]: r for r in conn.execute("PRAGMA table_info(foods)").fetchall()}
+    assert int(info["default_amount_h"]["notnull"]) == 0
+    row = conn.execute("SELECT * FROM foods WHERE id = 10").fetchone()
+    assert row["name"] == "LegacyHuhn" and row["stock_h"] == 300 and row["min_stock_h"] == 100
+    assert row["default_amount_h"] == 100 and row["uid"] == "food:10" and row["fts"] == '{"name":"t1"}'
+    assert conn.execute("SELECT COUNT(*) FROM sync_log").fetchone()[0] == 0
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='ux_foods_uid'").fetchone()
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='sync_foods_au'").fetchone()
+
+    # Nach Migration funktioniert Zurücksetzen auf Standard (NULL) inkl. Sync-Trigger
+    conn.execute("UPDATE foods SET default_amount_h = NULL WHERE id = 10")
+    conn.commit()
+    assert conn.execute("SELECT default_amount_h FROM foods WHERE id = 10").fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM sync_log").fetchone()[0] == 1
+    conn.close()
