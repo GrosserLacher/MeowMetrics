@@ -117,7 +117,10 @@ const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } else
   await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { default_amount_per_pet: 0.25 } });
   cur = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
   ok(cur.default_amount_per_pet === 0.25 && cur.default_amount_source === 'food', 'Expliziter Sortenwert (0,25) überschreibt Hersteller');
-  await api.request('PATCH', `/api/inventory/${f1.id}`, { json: { default_amount_per_pet: null } });
+  await api.request('PUT', `/api/inventory/${f1.id}`, { json: { default_amount_per_pet: null } });
+  cur = (await api.request('GET', '/api/inventory', {})).items.find((x) => x.food_id === f1.id);
+  ok(cur.default_amount_per_pet === 0.75 && cur.default_amount_source === 'manufacturer', 'PUT auf /api/inventory/{id} setzt Sortenwert sauber auf Hersteller-Standard zurück');
+  await api.request('PUT', `/api/inventory/manufacturers/${man.id}`, { json: { default_amount_per_pet: 0.75 } });
 
   // Individuelle Mengen je Tier: Luna 1,25 + Milo leer (= 0,75) = exakt 2,0 Stk. (6 -> 4)
   const rInd = await api.request('POST', '/api/feedings', {
@@ -125,6 +128,31 @@ const ok = (c, m) => { n++; if (!c) { fails++; console.log(' FEHL ' + m); } else
   });
   ok(rInd.inventory.actual_deducted === 2 && rInd.inventory.new_stock === 4 && rInd.inventory.cat_portions.Luna === 1.25 && rInd.inventory.cat_portions.Milo === 0.75,
     'Individuelle Tiermengen (Luna 1,25 + Milo Standard 0,75 = 2,0 Stk.)');
+
+  // Legacy-Migration im lokalen Modus: altes NOT NULL auf foods.default_amount_h wird bei init() entfernt
+  const legDb = createDB(nodeDriver());
+  await legDb.exec(`
+    CREATE TABLE cats (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL);
+    CREATE TABLE manufacturers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, kind TEXT DEFAULT 'food', default_amount_h INTEGER, UNIQUE (name, kind));
+    CREATE TABLE foods (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      manufacturer_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      stock_h INTEGER NOT NULL DEFAULT 0,
+      min_stock_h INTEGER,
+      default_amount_h INTEGER NOT NULL DEFAULT 100,
+      inventory_updated_at TEXT,
+      FOREIGN KEY (manufacturer_id) REFERENCES manufacturers (id) ON DELETE CASCADE,
+      UNIQUE(manufacturer_id, name)
+    );
+    INSERT INTO manufacturers (id, name, kind, default_amount_h) VALUES (1, 'OldMan', 'food', 50);
+    INSERT INTO foods (id, manufacturer_id, name, stock_h, default_amount_h) VALUES (1, 1, 'OldSorte', 200, 100);
+  `);
+  const legApi = LocalAPI.create(legDb, window.LOCAL_SCHEMA, null);
+  await legApi.init();
+  await legDb.run('UPDATE foods SET default_amount_h = NULL WHERE id = 1');
+  const legRow = await legDb.get('SELECT default_amount_h, stock_h FROM foods WHERE id = 1');
+  ok(legRow && legRow.default_amount_h === null && legRow.stock_h === 200, 'Lokale Legacy-Migration erlaubt NULL in foods.default_amount_h');
 
   console.log(fails ? `\n${fails} von ${n} Prüfungen FEHLGESCHLAGEN` : `\nalles ok (${n} Prüfungen)`);
   process.exit(fails ? 1 : 0);

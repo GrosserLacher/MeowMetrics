@@ -280,7 +280,7 @@ A.invmsave=T(async()=>{
   }
   ed.busy=true;render();
   try{
-    await API('PATCH','/api/inventory/manufacturers/'+ed.id,{default_amount_per_pet:val});
+    await API('PUT','/api/inventory/manufacturers/'+ed.id,{default_amount_per_pet:val});
     S.invManEdit=null;
     return()=>toast(val==null?'Hersteller nutzt wieder den globalen Standard':'Hersteller-Standardmenge gespeichert');
   }finally{if(S.invManEdit&&S.invManEdit.id==ed.id)S.invManEdit.busy=false}
@@ -321,7 +321,7 @@ A.invsavecfg=T(async()=>{
   }
   ed.busy=true;render();
   try{
-    await API('PATCH','/api/inventory/'+ed.id,{default_amount_per_pet:defVal,min_stock:minVal});
+    await API('PUT','/api/inventory/'+ed.id,{default_amount_per_pet:defVal,min_stock:minVal});
     return()=>{if(S.invEdit&&S.invEdit.id==ed.id)S.invEdit.busy=false;toast('Konfiguration gespeichert')};
   }finally{if(S.invEdit&&S.invEdit.id==ed.id)S.invEdit.busy=false}
 });
@@ -334,7 +334,7 @@ A.invsavecorr=T(async()=>{
   else{if(corrH<0){toast('Zielbestand darf nicht negativ sein');return}body.target_stock=corrH/100}
   ed.busy=true;render();
   try{
-    const r=await API('PATCH','/api/inventory/'+ed.id,body);
+    const r=await API('PUT','/api/inventory/'+ed.id,body);
     ed.corr='';ed.note='';
     if(ed.showMov){try{S.invMov[ed.id]=await API('GET','/api/inventory/'+ed.id+'/movements')}catch(_){}}
     return()=>{
