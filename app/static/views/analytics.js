@@ -334,7 +334,15 @@ function anOverdueForFeed(kind) {
   if (BACKEND.local || !ME || !ft('stats') || !ft('an_rotation') || !['food', 'snack', 'drink'].includes(kind)) return [];
   const entry = anGet({ kind, animalId: null, days: 'all', hideDeleted: !!HD });
   const list = (entry && entry.data && entry.data.rotation && entry.data.rotation.overdue_foods) || [];
-  return list.filter(x => x.in_catalog && x.manufacturer_id && x.food_id && x.vomit_hits === 0).slice(0, 3);
+  const useInv = typeof invOn === 'function' && invOn(kind);
+  return list.filter(x => {
+    if (!x.in_catalog || !x.manufacturer_id || !x.food_id || x.vomit_hits !== 0) return false;
+    if (useInv) {
+      const it = typeof invItem === 'function' ? invItem(x.food_id) : null;
+      if (!it || !(Number(it.current_stock) > 0)) return false;
+    }
+    return true;
+  }).slice(0, 3);
 }
 
 /* ---------- UI-Bausteine (inkl. einheitlichem Minimier-Pattern) ---------- */

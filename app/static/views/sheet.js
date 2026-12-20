@@ -141,9 +141,9 @@ function feedRotationInner(s){
   if(s.edit||typeof anOverdueForFeed!='function')return'';
   const ov=anOverdueForFeed(s.kind);
   if(!ov.length)return'';
-  const open=!!s.rotOpen;
+  const open=!!s.rotOpen,useInv=invOn(s.kind);
   return`<div class="rot-box"><button type="button" class="rot-tog" data-a="frottog" aria-expanded="${open?'true':'false'}"><span class="row nowrap" style="gap:6px">${ico('repeat',15)}<b>Rotations-Impuls</b>${pill(ov.length+' überfällig','ok')}</span>${ico(open?'back':'chev',16)}</button>
-  ${open?`<div class="rot-list"><p class="muted fine" style="margin:0 0 2px">Gut bewertete, verträgliche Sorten, die länger nicht im Napf waren – ein Tipp wählt sie direkt aus:</p>${ov.map(x=>`<button type="button" class="rot-pick" data-a="frotpick" data-m="${x.manufacturer_id}" data-f="${x.food_id}"><span><b>${esc(x.food_name)}</b><small class="muted">${esc(x.manufacturer_name)} · vor ${x.days_since_last_fed} Tagen</small></span>${pill('Ø '+x.avg_score.toFixed(1),'good')}</button>`).join('')}</div>`:''}</div>`;
+  ${open?`<div class="rot-list"><p class="muted fine" style="margin:0 0 2px">Gut bewertete, verträgliche Sorten, die länger nicht im Napf waren – ein Tipp wählt sie direkt aus:</p>${ov.map(x=>{const it=useInv?invItem(x.food_id):null;const stTxt=it?` · ${fmtStk(it.current_stock)}`:'';return`<button type="button" class="rot-pick" data-a="frotpick" data-m="${x.manufacturer_id}" data-f="${x.food_id}"><span><b>${esc(x.food_name)}</b><small class="muted">${esc(x.manufacturer_name)} · vor ${x.days_since_last_fed} Tagen${esc(stTxt)}</small></span>${pill('Ø '+x.avg_score.toFixed(1),'good')}</button>`}).join('')}</div>`:''}</div>`;
 }
 const feedRotationBox=s=>s.edit?'':`<div id="feed-rot-box">${feedRotationInner(s)}</div>`;
 SH.feed=s=>{
