@@ -697,10 +697,47 @@
   }
   const jsonList = (a) => '[' + a.map((s) => JSON.stringify(s)).join(', ') + ']';   // wie json.dumps in Python
 
+  async function ensureFoodsDefaultNullable(db) {
+    const info = await db.all('PRAGMA table_info(foods)');
+    const col = info.find((r) => r.name === 'default_amount_h');
+    if (!col || !Number(col.notnull)) return false;
+    const indexes = (await db.all("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'foods' AND sql IS NOT NULL")).map((r) => r.sql);
+    const triggers = (await db.all("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'foods' AND sql IS NOT NULL")).map((r) => r.sql);
+    const hasSyncCtx = !!(await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'sync_ctx'"));
+    const colNames = info.map((r) => r.name);
+    const colDefs = info.map((r) => {
+      if (r.name === 'id' && Number(r.pk) === 1) return 'id INTEGER PRIMARY KEY AUTOINCREMENT';
+      if (r.name === 'default_amount_h') return 'default_amount_h INTEGER';
+      const parts = [`"${r.name}"`];
+      if (r.type) parts.push(r.type);
+      if (Number(r.notnull)) parts.push('NOT NULL');
+      if (r.dflt_value !== null && r.dflt_value !== undefined) parts.push(`DEFAULT ${r.dflt_value}`);
+      return parts.join(' ');
+    });
+    colDefs.push('FOREIGN KEY (manufacturer_id) REFERENCES manufacturers (id) ON DELETE CASCADE');
+    colDefs.push('UNIQUE(manufacturer_id, name)');
+    const colsCsv = colNames.map((n) => `"${n}"`).join(', ');
+    await db.tx(async (t) => {
+      if (hasSyncCtx) await t.run('UPDATE sync_ctx SET active = 1');
+      await t.exec('DROP TABLE IF EXISTS foods__mig');
+      await t.exec(`CREATE TABLE foods__mig (${colDefs.join(', ')})`);
+      await t.run(`INSERT INTO foods__mig (${colsCsv}) SELECT ${colsCsv} FROM foods`);
+      await t.exec('DROP TABLE foods');
+      await t.exec('ALTER TABLE foods__mig RENAME TO foods');
+      for (const sql of indexes) await t.exec(sql);
+      for (const sql of triggers) await t.exec(sql);
+      if (hasSyncCtx) await t.run('UPDATE sync_ctx SET active = 0');
+    });
+    return true;
+  }
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
-    if (await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'cats'")) return false;
+    if (await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'cats'")) {
+      await ensureFoodsDefaultNullable(db);
+      return false;
+    }
     const rnd = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
     await db.tx(async (t) => {
       for (const sql of schema.ddl) await t.exec(sql);
@@ -1399,7 +1436,7 @@
       return { active: sl.length > 0, total_count: sl.length, empty_count: emptyCount, low_count: sl.length - emptyCount, items: sl, settings };
     });
 
-    add('PATCH', /^\/api\/inventory\/manufacturers\/(\d+)$/, async ({ json, match }) => {
+    const patchInvMan = async ({ json, match }) => {
       const mid = +match[1], j = body(json);
       return db.tx(async (t) => {
         const row = await t.get("SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers WHERE id = ?", [mid]);
@@ -1412,9 +1449,11 @@
         const upd = await t.get("SELECT id, name, COALESCE(kind, 'food') AS kind, default_amount_h FROM manufacturers WHERE id = ?", [mid]);
         return { status: 'ok', manufacturer: serializeInvMan(upd, await getGlobalDefsH(t)) };
       });
-    });
+    };
+    add('PATCH', /^\/api\/inventory\/manufacturers\/(\d+)$/, patchInvMan);
+    add('PUT', /^\/api\/inventory\/manufacturers\/(\d+)$/, patchInvMan);
 
-    add('PATCH', /^\/api\/inventory\/(\d+)$/, async ({ json, match }) => {
+    const patchInvItem = async ({ json, match }) => {
       const fid = +match[1], j = body(json);
       if ('target_stock' in j && 'delta' in j && j.target_stock !== null && j.delta !== null) {
         throw new HttpError(400, 'Bitte entweder Zielbestand oder Korrektur-Delta angeben, nicht beides');
@@ -1477,7 +1516,9 @@
       });
       const alerts = await buildInvAlerts(db, events);
       return { status: 'ok', item, capped, alert: alerts[0] || null };
-    });
+    };
+    add('PATCH', /^\/api\/inventory\/(\d+)$/, patchInvItem);
+    add('PUT', /^\/api\/inventory\/(\d+)$/, patchInvItem);
 
     add('POST', /^\/api\/inventory\/purchases$/, async ({ json }) => {
       const j = body(json);

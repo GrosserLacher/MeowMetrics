@@ -175,6 +175,83 @@ def _now_iso() -> str:
     return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def _ensure_foods_default_amount_nullable(conn) -> bool:
+    """Entfernt ein altes NOT NULL auf foods.default_amount_h (aus v0.8.0-beta), damit Vererbung (NULL) funktioniert."""
+    c = conn.cursor()
+    info = c.execute("PRAGMA table_info(foods)").fetchall()
+    col = next((r for r in info if r["name"] == "default_amount_h"), None)
+    if not col or not int(col["notnull"] or 0):
+        return False
+
+    indexes = [
+        r["sql"]
+        for r in c.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'foods' AND sql IS NOT NULL"
+        ).fetchall()
+    ]
+    triggers = [
+        r["sql"]
+        for r in c.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'foods' AND sql IS NOT NULL"
+        ).fetchall()
+    ]
+
+    col_defs: List[str] = []
+    col_names: List[str] = []
+    for r in info:
+        name = r["name"]
+        col_names.append(name)
+        if name == "id" and int(r["pk"] or 0) == 1:
+            col_defs.append("id INTEGER PRIMARY KEY AUTOINCREMENT")
+        elif name == "default_amount_h":
+            col_defs.append("default_amount_h INTEGER")
+        else:
+            ctype = (r["type"] or "").strip()
+            parts = [f'"{name}"']
+            if ctype:
+                parts.append(ctype)
+            if int(r["notnull"] or 0):
+                parts.append("NOT NULL")
+            if r["dflt_value"] is not None:
+                parts.append(f"DEFAULT {r['dflt_value']}")
+            col_defs.append(" ".join(parts))
+
+    col_defs.append("FOREIGN KEY (manufacturer_id) REFERENCES manufacturers (id) ON DELETE CASCADE")
+    col_defs.append("UNIQUE(manufacturer_id, name)")
+    cols_csv = ", ".join(f'"{n}"' for n in col_names)
+
+    has_sync_ctx = bool(
+        c.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_ctx'").fetchone()
+    )
+    prev_fk = int(c.execute("PRAGMA foreign_keys").fetchone()[0])
+    conn.commit()
+    if prev_fk:
+        conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        if has_sync_ctx:
+            c.execute("UPDATE sync_ctx SET active = 1")
+        c.execute("DROP TABLE IF EXISTS foods__mig")
+        c.execute(f"CREATE TABLE foods__mig ({', '.join(col_defs)})")
+        c.execute(f"INSERT INTO foods__mig ({cols_csv}) SELECT {cols_csv} FROM foods")
+        c.execute("DROP TABLE foods")
+        c.execute("ALTER TABLE foods__mig RENAME TO foods")
+        for sql in indexes:
+            c.execute(sql)
+        for sql in triggers:
+            c.execute(sql)
+        if has_sync_ctx:
+            c.execute("UPDATE sync_ctx SET active = 0")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        if prev_fk:
+            conn.execute("PRAGMA foreign_keys = ON")
+    return True
+
+
 def migrate_inventory():
     """Legt Bestands-Spalten, Vererbungsfelder, Bewegungstabelle und Standard-Einstellungen idempotent an."""
     conn = _db()
@@ -188,6 +265,7 @@ def migrate_inventory():
     _add_col(c, "foods", "default_amount_h", "INTEGER")
     _add_col(c, "foods", "inventory_updated_at", "TEXT")
     c.execute("UPDATE foods SET stock_h = 0 WHERE stock_h IS NULL OR stock_h < 0")
+    _ensure_foods_default_amount_nullable(conn)
 
     # Fütterungseinträge (feedings): verwendete Portion je Tier, angeforderte & tatsächlich abgebuchte Menge, Tracking-Flag
     _add_col(c, "feedings", "portion_per_pet_h", "INTEGER")
@@ -1011,6 +1089,7 @@ def api_get_alerts_summary():
 
 
 @router.patch("/inventory/manufacturers/{man_id}")
+@router.put("/inventory/manufacturers/{man_id}")
 def api_patch_inventory_manufacturer(man_id: int, data: ManufacturerInventoryPatchIn):
     fields = getattr(data, "model_fields_set", None)
     if fields is None:
@@ -1035,6 +1114,7 @@ def api_patch_inventory_manufacturer(man_id: int, data: ManufacturerInventoryPat
 
 
 @router.patch("/inventory/{food_id}")
+@router.put("/inventory/{food_id}")
 def api_patch_inventory_item(food_id: int, data: InventoryPatchIn):
     fields = getattr(data, "model_fields_set", None)
     if fields is None:
