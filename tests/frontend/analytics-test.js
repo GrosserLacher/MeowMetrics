@@ -121,7 +121,7 @@ const ok = (c, m) => { console.log((c ? '  OK  ' : ' FEHL ') + m); if (!c) fails
   $('[data-a="ancoll"][data-k="intol_risk"]').click();
   await wait(50);
   const riskBody = $('#an-body-intol_risk');
-  ok(!!riskBody && riskBody.textContent.includes('Lachs & Huhn') && riskBody.textContent.includes('/ 10 Fütt.'), 'Relative Spuck-Rate zeigt normalisierte Rate pro 10 Fütterungen');
+  ok(!!riskBody && riskBody.textContent.includes('Lachs & Huhn') && riskBody.textContent.includes('Spucken von') && riskBody.textContent.includes('je 10 Fütterungen'), 'Relative Spuck-Rate zeigt \"x× Spucken von y Fütt.\" und Rate je 10 Fütterungen');
   $('[data-a="anriskv"][data-v="brand"]').click();
   await wait(50);
   ok($('#an-body-intol_risk').textContent.includes('TestMarke'), 'Relative Spuck-Rate wechselt sauber auf Marken-Ansicht');

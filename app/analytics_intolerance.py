@@ -269,6 +269,7 @@ def compute_intolerance_analytics(
     days: Optional[Any] = None,
     hide_deleted: bool = False,
     include_non_relevant: bool = False,
+    include_unknown: bool = False,
     min_samples: int = DEFAULT_MIN_SAMPLES,
     fasting_threshold_hours: float = DEFAULT_FASTING_THRESHOLD_HOURS,
     correlation_window_hours: float = DEFAULT_CORRELATION_WINDOW_HOURS,
@@ -371,9 +372,14 @@ def compute_intolerance_analytics(
     ).fetchall()
 
     all_vomits: List[Dict[str, Any]] = []
+    unknown_excluded = 0
     for vr in v_rows:
         vcat = vr["cat_name"] or ""
         is_unknown = vcat in UNKNOWN_CATS
+        if is_unknown and not include_unknown:
+            # Ohne Tierzuordnung: würde sonst bei JEDEM Tier als Treffer zählen -> standardmäßig ausgeschlossen
+            unknown_excluded += 1
+            continue
         if not is_unknown:
             if target_cat_name is not None and vcat != target_cat_name:
                 continue
@@ -870,6 +876,7 @@ def compute_intolerance_analytics(
             "days": window_days if window_days is not None else "all",
             "hide_deleted": bool(hide_deleted),
             "include_non_relevant": bool(include_non_relevant),
+            "include_unknown": bool(include_unknown),
             "min_samples": min_samples,
             "fasting_threshold_hours": fasting_threshold_hours,
             "correlation_window_hours": correlation_window_hours,
@@ -877,6 +884,7 @@ def compute_intolerance_analytics(
         },
         "summary": {
             "feeding_count": total_window_feedings,
+            "unknown_vomit_excluded": unknown_excluded,
             "vomit_count_all": len(window_vomits_all),
             "vomit_count_evaluated": len(analysis_vomits),
             "vomit_count_correlated": total_correlated_vomits,
