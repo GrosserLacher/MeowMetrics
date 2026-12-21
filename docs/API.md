@@ -76,16 +76,26 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 | `PUT` | `/api/feedings/batch/{batch_id}` | Edits a feeding round in place (preserving row `uid`s for sync) and atomically reconciles stock deductions. |
 | `DELETE` | `/api/feedings/batch/{batch_id}` | Deletes a feeding round and reverses any tracked inventory deductions. |
 | `GET` | `/api/vomits?limit=200` | Lists vomiting incidents enriched with `recent_feedings` from the preceding 12 hours. |
-| `POST` | `/api/vomits` | Logs a vomiting event (`multipart/form-data`: `cat_name`, `vomit_type`, `timestamp?`, `notes?`, `image?`). |
-| `PUT` | `/api/vomits/{vomit_id}` | Updates a vomiting event (supports replacing or removing the photo via `remove_image=1`). |
-| `DELETE` | `/api/vomits/{vomit_id}` | Deletes a vomiting event and its uploaded photo. |
+| `POST` | `/api/vomits` | Logs a vomiting event (`multipart/form-data`: `cat_name`, `vomit_type`, `timestamp?`, `notes?`, optional `volume`: `small`\|`medium`\|`large`, `consistency`: `liquid`\|`foamy`\|`mushy`\|`solid`, `has_hair`, `has_food_pieces`, `has_blood`, `has_foreign_body`, `image?` validated by magic bytes, max 12 MB). |
+| `PUT` | `/api/vomits/{vomit_id}` | Updates a vomiting event and its optional metadata (supports replacing or removing the photo via `remove_image=1`). |
+| `DELETE` | `/api/vomits/{vomit_id}` | Deletes a vomiting event and safely removes its uploaded photo from disk (path-traversal guarded). |
+
+## Context Events & Photo Comparison Gallery (`app/events.py`, `app/gallery.py`)
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/events` | Lists context events (`context_events`), filterable by `animal_id`, `event_type` (`medication`\|`deworming`\|`vaccination`\|`food_change`\|`stress`\|`vet_visit`\|`other`), `days`/`date_from`/`date_to`, `include_household` (default `true`), `include_health` (default `false`; merges read-only `vaccinations` & `treatments` markers). |
+| `POST` | `/api/events` | Creates a context event (`{animal_id?, event_type, title, notes?, timestamp?}`). |
+| `PUT` / `DELETE` | `/api/events/{eid}` | Updates or deletes a context event (`400`/`404` on invalid input or missing entry). |
+| `GET` | `/api/gallery` | Chronological photo timeline across `vomits` and `findings`. Query params: `animal` / `animal_id`, `type` (`default` = vomit+stool \| `all` \| `vomit` \| `stool` \| `finding`), `relevant` (`all` \| `1` \| `0`), `days`/`date_from`/`date_to`, `limit`. Reports `exists_on_disk` and structured metadata chips. |
 
 ## Analytics (`app/analytics.py`)
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/analytics/behavior` | Computes all 6 Block-2 Behavior & Acceptance Analytics modules. Query params: `kind` (`food`\|`snack`\|`drink`\|`all`, default `food`), `animal_id` (optional int, `404` if unknown), `days` (`1..3650` or `all`), `hide_deleted` (bool, default `false`), `overdue_days` (`1..3650`, default `14`), `tz` (IANA timezone e.g. `Europe/Berlin` or offset minutes `-720..840`). See [ANALYTICS.md](ANALYTICS.md). |
-| `GET` | `/api/analytics/intolerance` | Computes all 5 Block-1 Vomiting & Intolerance Analytics modules (ingredient/protein triggers, latency buckets, `bile_grass` fasting detector, relative risk rates + Wilson lower bound, 7/30/90-day rolling trends + medical disclaimer). Query params: `kind` (`food`\|`snack`\|`drink`\|`all`, default `food`), `animal_id` (optional int, `404` if unknown), `cat_name` (optional string, supports historical/deleted pets), `days` (`1..3650` or `all`), `hide_deleted` (bool, default `false`), `include_non_relevant` (bool, default `false`), `min_samples` (`1..1000`, default `5`), `fasting_threshold_hours` (`1..72`, default `10.0`), `correlation_window_hours` (`1..48`, default `12.0`), `tz` (IANA timezone or offset minutes `-720..840`). See [ANALYTICS.md](ANALYTICS.md). |
+| `GET` | `/api/analytics/intolerance` | Computes all 5 Block-1 Vomiting & Intolerance Analytics modules plus 3-tier `confidence` (`low`/`medium`/`high`) and top-level `data_quality` flags. Query params: `kind` (`food`\|`snack`\|`drink`\|`all`, default `food`), `animal_id` (optional int, `404` if unknown), `cat_name` (optional string, supports historical/deleted pets), `days` (`1..3650` or `all`), `hide_deleted` (bool, default `false`), `include_non_relevant` (bool, default `false`), `include_unknown` (bool, default `false`), `min_samples` (`1..1000`, default `5`), `fasting_threshold_hours` (`1..72`, default `10.0`), `correlation_window_hours` (`1..48`, default `12.0`), `tz` (IANA timezone or offset minutes `-720..840`). See [ANALYTICS.md](ANALYTICS.md). |
+| `GET` | `/api/analytics/health-signals` | Computes deterministic Red-Flag alerts, per-pet `hours_since_last_stool` metrics, `data_quality` flags, and overlay `events` (including read-only vaccinations & treatments). Query params: `animal_id?`, `days` (default `30`), `vomit_24h_threshold` (default `3`), `refusal_hours` (default `24`), `stool_hours` (default `48`), `blood_days` (default `7`), `include_health_events` (default `true`), `tz?`. |
 
 ## Pantry Inventory (`app/inventory.py`)
 
@@ -118,6 +128,8 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 | `POST` / `PUT` / `DELETE` | `/api/vets`, `/api/vets/{vid}` | Creates, updates, or deletes vet clinics in the shared directory (read via `/api/bootstrap`). |
 
 ## Exports, Push & Sync (`app/main.py`, `app/report.py`, `app/push.py`, `app/sync.py`)
+
+- **1-Page Vet Summary (`GET /api/export/vet-summary`, `GET /api/export/vet-summary.pdf`):** A4 portrait 1-page-per-pet briefing (`animal_id?`, `days=30|90`, `lang?`, `cc?`, `autoprint=1|0`). Omits embedded photos (shows photo count only) and includes confidence badges, weight delta, active meds/vaccines, Top-3 suspects, red-flags, and context events.
 
 | Method | Path | Description |
 |---|---|---|

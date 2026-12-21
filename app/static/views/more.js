@@ -2,13 +2,16 @@
 const FG=[
 ['Füttern','bowl',[['food','Futter','Fütterungen mit Bewertung je Tier'],['snack','Snacks','Leckerlis separat festhalten'],['drink','Getränke','Getränke und Standardgetränk'],['meds','Präparate','Medikamente, Pasten, Pulver und Supplemente mit Dosis']]],
 ['Vorfall','drop',[['vomit','Spucken','Spuck-Ereignisse mit Foto und Zuordnung zum Futter der letzten 12 Std.'],['stool','Kot','Kotbeschaffenheit mit Bristol-Skala und Fotos'],['finding','Auffälligkeiten','Haut, Wunden und Ohren mit Fotos']]],
-['Gesundheit','pulse',[['medical','Medizin & Notfall-Info','Allergien, Vorerkrankungen und Dauermedikation'],['vaccination','Impfpass','Impfungen mit Ablaufdatum und Erinnerung'],['values','Messwerte & Trend','Gewicht, Größe, Temperatur und eigene Werte mit Verlaufskurve'],['treatment','Behandlungen','Post-OP- und Behandlungsphasen mit Protokoll und Erinnerungen'],['petinfo','Tierinfo im Eintragen-Menü','Stammdaten, Impfstatus, Notfall-Info und Tierarzt direkt abrufen (nur lesend)']]],
+['Gesundheit','pulse',[['medical','Medizin & Notfall-Info','Allergien, Vorerkrankungen und Dauermedikation'],['vaccination','Impfpass','Impfungen mit Ablaufdatum und Erinnerung'],['values','Messwerte & Trend','Gewicht, Größe, Temperatur und eigene Werte mit Verlaufskurve'],['treatment','Behandlungen','Post-OP- und Behandlungsphasen mit Protokoll und Erinnerungen'],['events','Kontext-Ereignisse','Futterwechsel, Wurmkur, Stress-Events und Tierarztbesuche im Zeitstrahl'],['gallery','Foto-Vergleichs-Timeline','Chronologische Spuck- & Kot-Foto-Galerie mit Side-by-Side-Vergleich'],['petinfo','Tierinfo im Eintragen-Menü','Stammdaten, Impfstatus, Notfall-Info und Tierarzt direkt abrufen (nur lesend)']]],
 ['Spuck- & Unverträglichkeits-Analytics','drop',[
   ['an_intol_trend','Spuck-Trend (Frühwarnsystem)','7-, 30- und 90-Tage-Verlauf je Tier im Vergleich zur eigenen Basis'],
   ['an_intol_risk','Relative Spuck-Rate','Normalisierte Spuck-Rate pro 10 Fütterungen je Sorte und Marke'],
   ['an_intol_ingredients','Zutaten- & Protein-Trigger','Automatische Erkennung wiederkehrender Proteine und Zutaten'],
   ['an_intol_latency','Latenz-Verteilung','Zeitspanne zwischen Mahlzeit und Spucken (0–1 h, 1–4 h, 4–12 h)'],
-  ['an_intol_fasting','Nüchtern-Erbrechen-Detektor','Erkennung langer Futterpausen (≥ 10 h) bei Galle/Schaum']
+  ['an_intol_fasting','Nüchtern-Erbrechen-Detektor','Erkennung langer Futterpausen (≥ 10 h) bei Galle/Schaum'],
+  ['an_redflags','Red-Flag-Checkliste & Kot-Abstand','Regelbasierte Warnsignale und Stunden seit letztem Kotabsatz'],
+  ['an_quality','Datenqualitäts- & Konfidenz-Ampel','Stichproben-Konfidenz, Anteil Unbekannt und Zeitstempel-Checks'],
+  ['an_events','Event-Overlays im Zeitstrahl','Kontext-Ereignisse, Impfungen und Behandlungen in der Auswertung']
 ]],
 ['Verhaltens- & Akzeptanz-Analytics','chart',[
   ['an_ranking','Sorten-Ranking, Harmonie & Trend','Ranking nach Ø-Score oder Gruppen-Harmonie inkl. Geschmacks-Trend'],
