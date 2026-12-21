@@ -271,7 +271,7 @@
                 const pAllF = allF.filter((f) => f.cat_name === pname);
                 const pCorrF = pAllF.filter((f) => f.kind !== 'drink');
                 const pMeals = pAllF.filter((f) => f.kind === 'food');
-                const pAllV = allV.filter((v) => v.cat_name === pname || isUnk(v.cat_name));
+                const pAllV = allV.filter((v) => v.cat_name === pname);
                 const winF = pCorrF.filter((f) => f.p.ms >= winFromMs && f.p.ms <= winToMs);
                 const winVAll = pAllV.filter((v) => v.p.ms >= winFromMs && v.p.ms <= winToMs);
                 const winVRel = winVAll.filter((v) => v.relevant);

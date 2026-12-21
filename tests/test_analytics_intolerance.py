@@ -349,6 +349,31 @@ def test_relative_risk_rates_and_division_by_zero_guard():
 
 # ---------- 6. Rolling-Window-Trends (7 / 30 / 90 Tage) ----------
 
+def test_unknown_vomits_not_attributed_to_every_pet_by_default():
+    conn = _make_memory_db()
+    try:
+        _seed_cat(conn, "Mia")
+        _seed_cat(conn, "Leo")
+        now = datetime(2026, 6, 20, 18, 0)
+        t = now - timedelta(days=2, hours=5)
+        for name in ("Mia", "Leo"):
+            _seed_feeding(conn, name, "M", "Huhn pur", t)
+        _seed_vomit(conn, "Unbekannt", t + timedelta(hours=2), "food")
+
+        res = compute_intolerance_analytics(conn, days="30", now=now)
+        assert res["relative_risk"]["by_food"][0]["vomit_count"] == 0
+        assert res["summary"]["unknown_vomit_excluded"] == 1
+        assert res["summary"]["vomit_count_evaluated"] == 0
+
+        res_inc = compute_intolerance_analytics(conn, days="30", include_unknown=True, now=now)
+        assert res_inc["relative_risk"]["by_food"][0]["vomit_count"] == 1
+        assert res_inc["filters"]["include_unknown"] is True
+    finally:
+        conn.close()
+
+
+# ---------- 6b. Rolling-Window-Trends (7 / 30 / 90 Tage) ----------
+
 def test_rolling_window_trends_empty_single_and_multi_pet():
     conn = _make_memory_db()
     try:
