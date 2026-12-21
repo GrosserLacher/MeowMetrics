@@ -45,7 +45,7 @@ const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg'
   if(!loginShown){srv.close();process.exit(1)}
   ok(!!w.document.querySelector('#lno'),'Anmeldung hat einen Abbrechen-Knopf (App)');
   w.document.querySelector('#lu').value='admin';w.document.querySelector('#lp').value='geheim1234';w.document.querySelector('#lb').click();
-  ok(await until(()=>w.eval('typeof CATS!="undefined"&&CATS.length>0')),'Anmeldung klappt, Daten sind geladen');
+  ok(await until(()=>w.eval('typeof CATS!="undefined"&&CATS.length>0')&&w.document.querySelector('#top').innerHTML.length>0&&text(w).includes('Mia')),'Anmeldung klappt, Daten sind geladen');
   const cfg=w.localStorage.getItem('mm_cfg'),c=JSON.parse(cfg);
   ok(c.server==SERVER&&c.token.length>20&&c.key.length>=20,'Server, Token und Foto-Schlüssel gespeichert');
   ok(w.eval('MU("/uploads/a.png")').startsWith(SERVER+'/uploads/a.png?k='),'Foto-Adressen zeigen auf den Server und tragen den Schlüssel');
