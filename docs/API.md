@@ -121,7 +121,7 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/export/report` | Renders printable HTML vet report (`kinds`, `animals`, `unknown`, `days` or `date_from`/`date_to`, `mode=split\|mixed`, `lang`, `cc`, `autoprint`, `photos`). Automatically includes per-pet Vomiting & Intolerance Analysis summary when `vomit` is selected. |
+| `GET` | `/api/export/report` | Renders printable HTML vet report (`kinds`, `animals`, `unknown`, `days` or `date_from`/`date_to`, `mode=split\|mixed`, `lang`, `cc`, `autoprint`, `photos`, `analyses=trend,latency,fasting,ingredients,risk`). When `vomit` is selected, includes the chosen per-pet Vomiting & Intolerance Analysis modules with concise 1–2 line explanations. |
 | `GET` | `/api/export/report.pdf` | Renders the vet report directly to PDF via WeasyPrint. |
 | `GET` | `/api/export/pdf` | Legacy single-kind acceptance matrix + 30-day printable HTML report. |
 | `GET` | `/api/export/csv` | Downloads semicolon-separated UTF-8 BOM CSV of feedings with 12h vomiting flags. |

@@ -1010,6 +1010,8 @@ window.I18N = {
     'Prüft je Ereignis den Abstand zur letzten vorhergehenden Hauptmahlzeit (Futter): Pausen ab 10 Stunden werden als Nüchtern-Auffälligkeit markiert.': 'Checks the gap since the last preceding main meal (food) for each event: gaps of 10 hours or longer are flagged as fasting vomiting.',
     'Ereignisse ohne dokumentierte vorherige Mahlzeit werden sauber als „ohne vorherige Mahlzeit“ ausgewiesen und nicht als lange Pause verfälscht.': 'Events without a documented prior meal are explicitly marked “no prior meal” and not misclassified as a long gap.',
     /* Funktionen-Kategorien (Minimierbarkeit & Alles an / Individuell) */
+    'Ereignisse ohne Tierzuordnung („Unbekannt“) einbeziehen': 'Include events without animal assignment (“Unknown”)',
+    'Keine Auffälligkeiten': 'No findings',
     'Alles an': 'All on',
     'Individuell': 'Custom',
     'An': 'On',
@@ -1035,7 +1037,11 @@ window.I18N = {
     'Marken-Ø, Konstanz, Verweigerung und Katalog-Badge': 'Brand avg, consistency, refusal rate, and catalog badge',
     'Rotations-Compliance & Impuls': 'Rotation compliance & impulse',
     'Abwechslungs-Index, Katalog-Abdeckung und überfällige Sorten im Füttern-Blatt': 'Variety index, catalog coverage, and overdue varieties in the feeding sheet',
-    'Bestandsverwaltung für Futter und Snacks aktiviert': 'Inventory tracking enabled for food and snacks'
+    'Bestandsverwaltung für Futter und Snacks aktiviert': 'Inventory tracking enabled for food and snacks',
+    'Auswertungen im Bericht (Spucken)': 'Analytics included in report (Vomiting)',
+    'Häufigkeitstrend (7/30/90 T.)': 'Frequency trend (7/30/90d)',
+    'Latenz (Fütterung → Spucken)': 'Latency (Feeding → Vomiting)',
+    'Nüchtern-Erbrechen (Galle)': 'Fasting vomiting (Bile)'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */

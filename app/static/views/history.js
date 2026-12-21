@@ -36,17 +36,21 @@ function histItem(i){const x=i.x;
 /* ---------- Bericht ---------- */
 const RPK=[['food','Futter'],['snack','Snacks'],['drink','Getränke'],['meds','Präparate'],['vomit','Spucken'],['stool','Kot'],['finding','Auffälligkeiten'],['health','Messwerte'],['hgraph','Gesundheitsgraphen'],['vacc','Impfstatus'],['treat','Behandlungen']];
 const RFT={health:'values',hgraph:'values',vacc:'vaccination',treat:'treatment'},RPKA=()=>RPK.filter(([k])=>ft(RFT[k]||k));
+const RPAN=[['trend','Häufigkeitstrend (7/30/90 T.)','an_intol_trend'],['latency','Latenz (Fütterung → Spucken)','an_intol_latency'],['fasting','Nüchtern-Erbrechen (Galle)','an_intol_fasting'],['ingredients','Zutaten- & Protein-Trigger','an_intol_ingredients'],['risk','Relative Spuck-Rate','an_intol_risk']];
+const RPANA=()=>RPAN.filter(([,,fk])=>ft(fk));
 const hasUnk=()=>V0.some(v=>v.cat=='Unbekannt')||FD0.some(f=>f.cat=='Unbekannt');
-function rpInit(){if(!S.rp)S.rp={k:Object.fromEntries(RPK.map(([k])=>[k,1])),x:{},u:1,days:30,cust:0,from:'',to:'',mix:0}}
-function vReport(){rpInit();const r=S.rp,td=nowIso().slice(0,10),all=CATS.every(c=>!r.x[c.id]);
+function rpInit(){if(!S.rp)S.rp={k:Object.fromEntries(RPK.map(([k])=>[k,1])),an:Object.fromEntries(RPAN.map(([k])=>[k,1])),x:{},u:1,days:30,cust:0,from:'',to:'',mix:0};if(!S.rp.an)S.rp.an=Object.fromEntries(RPAN.map(([k])=>[k,1]))}
+function vReport(){rpInit();const r=S.rp,td=nowIso().slice(0,10),all=CATS.every(c=>!r.x[c.id]),anList=r.k.vomit&&ft('vomit')?RPANA():[];
   return card('Bericht zusammenstellen',`<p class="muted">Wähle Kategorien, Tiere und Zeitraum. Der Bericht kann als PDF gespeichert, gedruckt oder per E-Mail an die Praxis gesendet werden. Das Alter eines Tieres steht einmal im Tierkopf (Stand: heute).</p>
   <div class="lbl">Kategorien</div><div class="chips">${RPKA().map(([k,l])=>chip('rpk',k,r.k[k],l)).join('')}</div>
+  ${anList.length?`<div class="lbl" style="margin-top:14px">Auswertungen im Bericht (Spucken)</div><div class="chips">${anList.map(([k,l])=>chip('rpan',k,r.an[k],l)).join('')}</div>`:''}
   <div class="lbl" style="margin-top:14px">Tiere</div><div class="chips">${chip('rpall','',all,'Alle Tiere')}${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}</div>
   <div class="lbl" style="margin-top:14px">Zeitraum</div><div class="chips">${[7,14,30,90,365].map(d=>chip('rpd',d,!r.cust&&r.days==d,d+' Tage')).join('')}${chip('rpc','',r.cust,'Eigener Zeitraum')}</div>
   ${r.cust?`<div class="grid2" style="margin-top:10px">${field('Von',`<input type="date" data-b="rp.from" value="${r.from}" max="${td}">`)}${field('Bis',`<input type="date" data-b="rp.to" value="${r.to}" max="${td}">`)}</div>`:`<div class="inl" style="margin-top:10px"><span class="muted">Letzte</span><input type="number" min="1" max="3650" inputmode="numeric" data-b="rp.days" value="${r.days}" style="width:96px"><span class="muted">Tage</span></div>`}
   ${sw('rp.mix','Zeitlich gemischt')}<p class="muted fine">Aus: Kategorien getrennt. An: alle Einträge eines Tieres in zeitlicher Abfolge (Gesundheit bleibt oben).</p>
   <button class="btn primary block" data-a="rpgo">${ico('file',18)} Bericht erstellen</button>`)}
 A.rpk=d=>{S.rp.k[d.v]=S.rp.k[d.v]?0:1};
+A.rpan=d=>{S.rp.an[d.v]=S.rp.an[d.v]?0:1};
 A.rpa=d=>{if(d.v=='Unbekannt'){S.rp.u=S.rp.u?0:1;return}const c=catByName(d.v);if(c)S.rp.x[c.id]=S.rp.x[c.id]?0:1};
 A.rpall=()=>{const all=CATS.every(c=>!S.rp.x[c.id]);CATS.forEach(c=>{S.rp.x[c.id]=all?1:0});S.rp.u=all?0:1};
 A.rpd=d=>{S.rp.days=+d.v;S.rp.cust=0};
@@ -54,6 +58,7 @@ A.rpc=()=>{const r=S.rp;if(!r.cust){r.from=r.from||new Date(Date.now()-(Math.max
 A.rpgo=()=>{const r=S.rp,k=RPKA().map(x=>x[0]).filter(x=>r.k[x]),an=CATS.filter(c=>!r.x[c.id]),u=r.u&&hasUnk()?1:0;
   if(!k.length)return toast('Bitte mindestens eine Kategorie wählen');if(!an.length&&!u)return toast('Bitte mindestens ein Tier wählen');
   const q=new URLSearchParams({kinds:k.join(','),animals:an.map(c=>c.id).join(','),unknown:u,lang:LANG,cc:CATS.map(c=>c.id+'-'+ccol(c).slice(1)).join(',')});
+  if(k.includes('vomit'))q.set('analyses',RPANA().map(x=>x[0]).filter(x=>r.an[x]).join(','));
   if(r.cust){if(!r.from||!r.to||r.from>r.to)return toast('Bitte einen gültigen Zeitraum wählen');q.set('date_from',r.from);q.set('date_to',r.to)}else q.set('days',Math.max(1,Math.min(3650,+r.days||30)));
   q.set('mode',r.mix?'mixed':'split');xoOpen(q,an.map(c=>c.id))};
 

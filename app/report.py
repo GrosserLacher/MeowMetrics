@@ -147,6 +147,7 @@ REPORT_CSS += """
 .intol-blk{padding-top:4px}
 .intol-blk strong{display:block;font-size:11px;margin-bottom:3px}
 .intol-disc{font-size:10px;color:var(--mut);margin:6px 0 0}
+.intol-help{font-size:10px;color:var(--mut);margin:0 0 4px;line-height:1.3;font-weight:400}
 .intol table{margin:4px 0 0;font-size:10.5px;border-radius:8px}
 .intol th,.intol td{padding:4px 7px}
 @media (max-width:640px){.intol-grid{grid-template-columns:1fr}}
@@ -205,6 +206,11 @@ TXT = {
 EXTRA = {
     "de": dict(lifestyle=dict(indoor="Hauskatze", occasional="Hauskatze (gelegentlich Freigang)", outdoor="Freigänger"), emerg="Notfall-Info", allergies="Allergien / Unverträglichkeiten",
                conditions="Chronische Diagnosen / Vorerkrankungen", permanent_meds="Dauerhafte Medikation & Hinweise", v_planned="geplant", v_noexp="kein Ablauf",
+               intol_h_trend="Spuck-Ereignisse der letzten 7/30/90 Tage; \u201eErh\u00f6ht/Sprung\u201c = deutlich h\u00e4ufiger als im eigenen 90-Tage-Durchschnitt.",
+               intol_h_latency="Zeit von der letzten Mahlzeit bis zum Spucken: 0\u20131 h oft Schlingen/zu kalt, 1\u20134 h Magenreizung, 4\u201312 h verz\u00f6gerte Reaktion.",
+               intol_h_fasting="Galle/Schaum-Spucken ab 10 h nach der letzten Mahlzeit weist auf zu lange Futterpausen hin (z. B. \u00fcber Nacht).",
+               intol_h_ing="Zutaten aus den Sortennamen; Zahl = Spucken / F\u00fctterungen mit dieser Zutat. Bei wenigen F\u00fctterungen kaum aussagekr\u00e4ftig.",
+               intol_h_risk="Spucken je 10 F\u00fctterungen der Sorte (vergleichbar trotz unterschiedlicher H\u00e4ufigkeit); geringe Fallzahl = weniger als 5 F\u00fctterungen.",
                intol_title="Spuck- & Unverträglichkeits-Analyse", intol_trend="Häufigkeitstrend (7 / 30 / 90 Tage)", intol_latency="Latenz Fütterung → Spucken (0–12 h)",
                intol_fasting="Nüchtern-Erbrechen (Galle / Schaum, ≥ 10 h Pause)", intol_ing="Zutaten- & Protein-Trigger", intol_risk="Relative Spuck-Rate je Sorte",
                intol_rate="Rate", intol_per10="je 10 Fütt.", intol_low="geringe Fallzahl", intol_median="Median", intol_fasting_hit="Nüchtern-Auffälligkeiten",
@@ -213,6 +219,11 @@ EXTRA = {
                intol_d7="7 T.", intol_d30="30 T.", intol_d90="90 T.", intol_more="häufiger als in den letzten 90 Tagen"),
     "en": dict(lifestyle=dict(indoor="Indoor cat", occasional="Mostly indoor (occasional outdoor)", outdoor="Outdoor cat"), emerg="Emergency info", allergies="Allergies / intolerances",
                conditions="Chronic diagnoses / pre-existing conditions", permanent_meds="Permanent medication & notes", v_planned="planned", v_noexp="no expiry",
+               intol_h_trend="Vomiting events in the last 7/30/90 days; \u201cElevated/Spike\u201d = clearly more frequent than the pet's own 90-day average.",
+               intol_h_latency="Time from the last meal to vomiting: 0\u20131 h often gulping/too cold, 1\u20134 h stomach irritation, 4\u201312 h delayed reaction.",
+               intol_h_fasting="Bile/foam vomiting 10 h or more after the last meal points to overly long fasting gaps (e.g. overnight).",
+               intol_h_ing="Ingredients taken from variety names; number = vomiting / feedings with that ingredient. Little meaning with few feedings.",
+               intol_h_risk="Vomiting per 10 feedings of the variety (comparable despite different frequency); low sample = fewer than 5 feedings.",
                intol_title="Vomiting & Intolerance Analysis", intol_trend="Frequency trend (7 / 30 / 90 days)", intol_latency="Latency feeding → vomiting (0–12 h)",
                intol_fasting="Fasting vomiting (bile / foam, ≥ 10 h gap)", intol_ing="Ingredient & protein triggers", intol_risk="Relative vomiting rate per variety",
                intol_rate="Rate", intol_per10="per 10 feedings", intol_low="low sample", intol_median="Median", intol_fasting_hit="Fasting alerts",
@@ -345,7 +356,8 @@ def _text_color(hexcol: str) -> str:
 @router.get("/report", response_class=HTMLResponse)
 def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = None, unknown: int = 0,
                   days: int = 30, date_from: Optional[str] = None, date_to: Optional[str] = None,
-                  lang: Optional[str] = None, cc: str = "", mode: str = "split", autoprint: int = 1):
+                  lang: Optional[str] = None, cc: str = "", mode: str = "split", autoprint: int = 1,
+                  analyses: Optional[str] = None):
     mixed = mode == "mixed"   # mixed = alle Kategorien in zeitlicher Abfolge, split = nach Kategorien getrennt
     conn = _db()
     s_map = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
@@ -362,6 +374,8 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
 
     sel = [k for k in ALL_KINDS if k in {x.strip() for x in kinds.split(",")}] or list(ALL_KINDS)
     food_kinds = [k for k in KIND_KEYS if k in sel]
+    an_keys = ("trend", "latency", "fasting", "ingredients", "risk")   # wählbare Spuck-Auswertungen im Bericht
+    an_sel = set(an_keys) if analyses is None else {x.strip() for x in analyses.split(",") if x.strip() in an_keys}
 
     # Zeitraum
     now = datetime.now()
@@ -483,7 +497,7 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
 
     # Spuck- & Unverträglichkeits-Analytics je Tier (für den Tierarztbericht, sobald Spucken gewählt ist)
     intol_by_pet = {}
-    if "vomit" in sel and pets:
+    if "vomit" in sel and pets and an_sel:
         win_from_dt = datetime.fromisoformat(start)
         win_to_dt = datetime.fromisoformat(end)
         anchor_day = min(now.date(), d1)
@@ -750,32 +764,33 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
         ings = [x for x in res["ingredients"]["items"] if x["vomit_count"] > 0][:5]
         risks = [x for x in res["relative_risk"]["by_food"] if x["vomit_count"] > 0][:5]
 
+        hp = lambda k: f"<div class='intol-help'>{esc(t['intol_h_' + k])}</div>"
         blocks_h = []
-        if tr_pet:
+        if tr_pet and "trend" in an_sel:
             st = tr_pet["status"]
             st_cls = "bad" if st == "spike" else ("ok" if st == "elevated" else ("good" if st == "normal" else "neutral"))
             st_lbl = {"spike": t["intol_spike"], "elevated": t["intol_elevated"], "normal": t["intol_normal"]}.get(st, t["intol_insuff"])
             ratio_part = f" · ↑ {_num(tr_pet['ratio'], lang)}× {t['intol_more']}" if st in ("spike", "elevated") and tr_pet["ratio"] is not None else ""
             blocks_h.append(
-                f"<div class='intol-blk'><strong>{esc(t['intol_trend'])}</strong>"
+                f"<div class='intol-blk'><strong>{esc(t['intol_trend'])}</strong>{hp('trend')}"
                 f"<span class='pill {st_cls}'>{esc(st_lbl)}</span> "
                 f"<span>{t['intol_d7']}: {tr_pet['count_7d']} · {t['intol_d30']}: {tr_pet['count_30d']} · {t['intol_d90']}: {tr_pet['count_90d']}{esc(ratio_part)}</span></div>"
             )
-        if lat["matched_count"] > 0:
+        if lat["matched_count"] > 0 and "latency" in an_sel:
             b_txt = " · ".join(f"{esc(b['label'])}: {b['count']} ({_num(b['share_pct'], lang)} %)" for b in lat["buckets"])
             med_txt = f" · {t['intol_median']}: {_num(lat['median_hours'], lang)} h" if lat["median_hours"] is not None else ""
-            blocks_h.append(f"<div class='intol-blk'><strong>{esc(t['intol_latency'])}</strong><span>{b_txt}{med_txt}</span></div>")
-        if fast["total_bile_events"] > 0:
+            blocks_h.append(f"<div class='intol-blk'><strong>{esc(t['intol_latency'])}</strong>{hp('latency')}<span>{b_txt}{med_txt}</span></div>")
+        if fast["total_bile_events"] > 0 and "fasting" in an_sel:
             f_cls = "bad" if fast["alert"] else "neutral"
             sh_txt = f" ({_num(fast['fasting_share_pct'], lang)} %)" if fast["fasting_share_pct"] is not None else ""
             np_txt = f" · {fast['no_prior_feeding_count']}× {t['intol_no_prior']}" if fast["no_prior_feeding_count"] else ""
             blocks_h.append(
-                f"<div class='intol-blk'><strong>{esc(t['intol_fasting'])}</strong>"
+                f"<div class='intol-blk'><strong>{esc(t['intol_fasting'])}</strong>{hp('fasting')}"
                 f"<span class='pill {f_cls}'>{fast['fasting_count']}/{fast['total_bile_events']} {esc(t['intol_fasting_hit'])}{sh_txt}</span>{esc(np_txt)}</div>"
             )
 
         tables_h = ""
-        if ings:
+        if ings and "ingredients" in an_sel:
             rows_i = "".join(
                 f"<tr><td><strong>{esc(x['label_en'] if lang == 'en' else x['label'])}</strong>"
                 f"{(' <span class=muted>(' + esc(t['intol_low']) + ')</span>') if x['low_sample'] else ''}</td>"
@@ -784,11 +799,11 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
                 for x in ings
             )
             tables_h += (
-                f"<div class='intol-blk'><strong>{esc(t['intol_ing'])}</strong>"
+                f"<div class='intol-blk'><strong>{esc(t['intol_ing'])}</strong>{hp('ing')}"
                 f"<table><thead><tr><th>{esc(t['category'])}</th><th style='width:90px'>{esc(t['count'])}</th><th style='width:90px'>{esc(t['intol_rate'])}</th></tr></thead>"
                 f"<tbody>{rows_i}</tbody></table></div>"
             )
-        if risks:
+        if risks and "risk" in an_sel:
             rows_r = "".join(
                 f"<tr><td><strong>{esc(x['manufacturer_name'])}</strong> – {esc(x['food_name'])}"
                 f"{(' <span class=muted>(' + esc(t['intol_low']) + ')</span>') if x['low_sample'] else ''}</td>"
@@ -797,11 +812,13 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
                 for x in risks
             )
             tables_h += (
-                f"<div class='intol-blk'><strong>{esc(t['intol_risk'])}</strong>"
+                f"<div class='intol-blk'><strong>{esc(t['intol_risk'])}</strong>{hp('risk')}"
                 f"<table><thead><tr><th>{esc(t['item'])}</th><th style='width:90px'>{esc(t['count'])}</th><th style='width:160px'>{esc(t['intol_rate'])}</th></tr></thead>"
                 f"<tbody>{rows_r}</tbody></table></div>"
             )
 
+        if not blocks_h and not tables_h:
+            return ""
         grid_h = f"<div class='intol-grid'>{''.join(blocks_h)}</div>" if blocks_h else ""
         return f"<div class='intol'><h4>{esc(t['intol_title'])}</h4>{grid_h}{tables_h}<p class='intol-disc'>{esc(t['intol_disc'])}</p></div>"
 
@@ -917,12 +934,12 @@ def _prepare_for_pdf(page: str) -> str:
 @router.get("/report.pdf")
 def export_report_pdf(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = None, unknown: int = 0,
                       days: int = 30, date_from: Optional[str] = None, date_to: Optional[str] = None,
-                      lang: Optional[str] = None, cc: str = "", mode: str = "split"):
+                      lang: Optional[str] = None, cc: str = "", mode: str = "split", analyses: Optional[str] = None):
     """Derselbe Bericht wie /report, serverseitig als PDF erzeugt (für Download, Teilen und E-Mail)."""
     if not HAVE_PDF:
         raise HTTPException(status_code=501, detail="PDF-Erzeugung ist auf dem Server nicht installiert (Paket weasyprint)")
     resp = export_report(kinds=kinds, animals=animals, unknown=unknown, days=days, date_from=date_from, date_to=date_to,
-                         lang=lang, cc=cc, mode=mode, autoprint=0)
+                         lang=lang, cc=cc, mode=mode, autoprint=0, analyses=analyses)
     pdf = HTML(string=_prepare_for_pdf(resp.body.decode("utf-8")), base_url="file:///").write_pdf()
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="report.pdf"', "Cache-Control": "no-store"})
