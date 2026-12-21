@@ -940,7 +940,7 @@ function vStats() {
   const intolOn = anAnyIntolOn();
   const behOn = anAnyBehOn();
 
-  let o = seg([['pet', 'Auswertung', 'chart'], ['food', 'Sorte', 'bowl']], mode, 'anm');
+  let o = seg([['pet', 'Tier', 'paw'], ['food', 'Sorte', 'bowl']], mode, 'anm');
   o += `<div class="filters an-filters">
     <div class="chips scroll">${ks.map(k => chip('ank', k, S.an.kind === k, KN[k])).join('')}</div>
     <div class="chips scroll">${AN_DAYS.map(([v, l]) => chip('andays', v, (S.an.days || '30') === v, l)).join('')}</div>

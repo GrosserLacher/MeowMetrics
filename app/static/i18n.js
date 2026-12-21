@@ -1037,7 +1037,11 @@ window.I18N = {
     'Marken-Ø, Konstanz, Verweigerung und Katalog-Badge': 'Brand avg, consistency, refusal rate, and catalog badge',
     'Rotations-Compliance & Impuls': 'Rotation compliance & impulse',
     'Abwechslungs-Index, Katalog-Abdeckung und überfällige Sorten im Füttern-Blatt': 'Variety index, catalog coverage, and overdue varieties in the feeding sheet',
-    'Bestandsverwaltung für Futter und Snacks aktiviert': 'Inventory tracking enabled for food and snacks'
+    'Bestandsverwaltung für Futter und Snacks aktiviert': 'Inventory tracking enabled for food and snacks',
+    'Auswertungen im Bericht (Spucken)': 'Analytics included in report (Vomiting)',
+    'Häufigkeitstrend (7/30/90 T.)': 'Frequency trend (7/30/90d)',
+    'Latenz (Fütterung → Spucken)': 'Latency (Feeding → Vomiting)',
+    'Nüchtern-Erbrechen (Galle)': 'Fasting vomiting (Bile)'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */
