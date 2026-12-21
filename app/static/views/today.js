@@ -39,6 +39,22 @@ function invBanner(){
     </div>
   </section>`;
 }
+function redFlagBanner(){
+  if(!ft('an_redflags')||typeof anSigGet!='function')return'';
+  const entry=anSigGet({animalId:null,days:'30'});
+  const rf=entry&&entry.data&&entry.data.red_flags;
+  if(!rf||!rf.has_red_flags||!(rf.alerts&&rf.alerts.length))return'';
+  const en=LANG=='en';
+  const disc=en?rf.disclaimer_en:rf.disclaimer_de;
+  return`<section class="card rf-banner" role="alert">
+    <div class="row between nowrap" style="margin-bottom:6px">
+      <div class="row" style="gap:8px"><span class="ti bad">${ico('alert',18)}</span><div><b>Bitte tierärztliche Abklärung erwägen</b><small class="muted">${rf.count} ${rf.count==1?'Warnsignal erkannt':'Warnsignale erkannt'}</small></div></div>
+      <div class="row nowrap" style="gap:6px">${pill('Hinweis','bad')}${typeof anInfoBtn=='function'?anInfoBtn('redflags','Red-Flag-Checkliste & Kot-Abstand'):''}</div>
+    </div>
+    <div class="rows">${rf.alerts.slice(0,4).map(a=>`<div class="li rf-item"><span class="grow"><b>${esc(en?a.title_en:a.title_de)}</b><small class="muted">${esc(en?a.detail_en:a.detail_de)}</small></span></div>`).join('')}</div>
+    <p class="muted fine" style="margin:8px 0 0">${esc(disc)}</p>
+  </section>`;
+}
 function vToday(){
   const h=new Date().getHours(),k=h<5||h>=22?'n':h<11?'m':h<17?'d':'e',G={m:'Guten Morgen!',d:'Hallo, schön dich zu sehen!',e:'Guten Abend!',n:'Noch wach?'};
   const lv=[...V].sort((a,b)=>b.ts-a.ts)[0],ds=dayStart(),fedToday=B.some(b=>b.ts>=ds&&b.kind!='drink');
@@ -53,6 +69,7 @@ function vToday(){
   if(ft('food')&&lastF)q.push(`<button class="qa" data-a="repeat"><span class="ti">${ico('repeat',20)}</span><span><b>Wie zuletzt füttern</b><small>${esc(lastF.food)} · ${esc(Object.keys(lastF.cats).join(', '))}${PREFS.repeatSkip?' · Bewertung wird 1:1 übernommen':''}</small></span></button>`);
   if(ft('drink'))q.push(`<button class="qa" data-a="stdDrink"><span class="ti">${ico('glass',20)}</span><span><b>Standardgetränk</b><small>${esc(DD)} für ${Object.keys(selAll()).length||'alle'} Tiere</small></span></button>`);
   if(q.length)o+=`<div class="qas">${q.join('')}</div>`;
+  o+=redFlagBanner();
   if(ft('treatment'))o+=activeTR().map(t=>trBanner(t)).join('');
   o+=invBanner();
   if(due.length)o+=card('Fällig und wichtig',`<div class="rows">${due.map(x=>`<div class="li ${x.go?'link':''}" ${x.go?`data-a="openpet" data-id="${x.go}"`:''}><span class="ti ${x.c}">${ico(x.i,18)}</span><span>${esc(x.t)}</span></div>`).join('')}</div>`);

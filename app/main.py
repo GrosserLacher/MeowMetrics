@@ -33,12 +33,14 @@ try:
     from app.health import router as health_router, migrate_health
     from app.meds import router as meds_router, migrate_meds
     from app.cats import router as cats_router, migrate_cats
-    from app.findings import router as findings_router, migrate_findings
+    from app.findings import router as findings_router, migrate_findings, _ext_from_bytes, safe_upload_path
+    from app.events import router as events_router, migrate_events
+    from app.gallery import router as gallery_router
     from app.vets import router as vets_router, migrate_vets, list_vets
     from app.features import router as features_router, migrate_features
     from app.inventory import router as inventory_router, migrate_inventory
     from app import audit
-    from app import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m
+    from app import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m, events as events_m
     from app.push import router as push_router, start_scheduler
     from app.sync import router as sync_router, migrate_sync
     from app.report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
@@ -49,12 +51,14 @@ except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from health import router as health_router, migrate_health
     from meds import router as meds_router, migrate_meds
     from cats import router as cats_router, migrate_cats
-    from findings import router as findings_router, migrate_findings
+    from findings import router as findings_router, migrate_findings, _ext_from_bytes, safe_upload_path
+    from events import router as events_router, migrate_events
+    from gallery import router as gallery_router
     from vets import router as vets_router, migrate_vets, list_vets
     from features import router as features_router, migrate_features
     from inventory import router as inventory_router, migrate_inventory
     import audit
-    import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m
+    import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m, events as events_m
     from push import router as push_router, start_scheduler
     from sync import router as sync_router, migrate_sync
     from report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
@@ -69,6 +73,9 @@ UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 DB_PATH = os.path.join(DATA_DIR, "tracker.db")
 KINDS = ("food", "snack", "drink")
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif")
+MAX_VOMIT_BYTES = 12 * 1024 * 1024
+VOMIT_VOLUMES = ("small", "medium", "large")
+VOMIT_CONSISTENCIES = ("liquid", "foamy", "mushy", "solid")
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(STATIC_DIR, exist_ok=True)
@@ -141,6 +148,16 @@ def init_db():
     if "vomit_type" not in v_cols:
         c.execute("ALTER TABLE vomits ADD COLUMN vomit_type TEXT DEFAULT 'food'")
         c.execute("UPDATE vomits SET vomit_type = 'food' WHERE vomit_type IS NULL OR vomit_type = ''")
+    for col, ddl in (
+        ("volume", "TEXT"),
+        ("consistency", "TEXT"),
+        ("has_hair", "INTEGER DEFAULT 0"),
+        ("has_food_pieces", "INTEGER DEFAULT 0"),
+        ("has_blood", "INTEGER DEFAULT 0"),
+        ("has_foreign_body", "INTEGER DEFAULT 0"),
+    ):
+        if col not in v_cols:
+            c.execute(f"ALTER TABLE vomits ADD COLUMN {col} {ddl}")
 
     if c.execute("SELECT COUNT(*) AS cnt FROM manufacturers").fetchone()["cnt"] == 0:
         default_data = {
@@ -189,6 +206,9 @@ migrate_cats()                  # erweiterte Tier-Stammdaten (nach migrate_healt
 app.include_router(cats_router)
 migrate_findings()              # Kot (Bristol) und Befunde mit Fotos (Haut, Wunden, Ohren)
 app.include_router(findings_router)
+migrate_events()                # Kontext-Ereignisse (Event-Overlays im Zeitstrahl & TA-Bericht)
+app.include_router(events_router)
+app.include_router(gallery_router)  # Foto-Vergleichs-Timeline (Spuck- & Kot-Fotos)
 migrate_vets()                  # Tierarztpraxen (Adressbuch) + Zuordnung zu den Tieren
 app.include_router(vets_router)
 app.include_router(features_router)   # Funktionen ein-/ausschalten + Erst-Auswahl (pro Benutzer)
@@ -236,6 +256,7 @@ def bootstrap(request: Request):
         "vets": list_vets(),
         "vaccine_types": health_m.list_vaccine_types(),
         "inventory": inventory_m.bootstrap_data(),
+        "context_events": events_m.list_events(limit=2000),
     }
 app.include_router(push_router)  # Push-Erinnerung (braucht das Paket "pywebpush")
 app.include_router(report_router)  # Bericht-Export mit Mehrfachauswahl (Futter, Snacks, Getränke, Spucken, Gesundheit)
@@ -1075,6 +1096,23 @@ def get_recent_feedings_for_vomit(conn, cat_name: str, vomit_ts_str: str):
     return [dict(r) for r in rows]
 
 
+def _clean_vomit_enum(raw: Optional[str], allowed: tuple, label: str) -> Optional[str]:
+    v = (raw or "").strip().lower()
+    if not v:
+        return None
+    if v not in allowed:
+        raise HTTPException(status_code=400, detail=f"Ungültiger Wert für {label} (erlaubt: {', '.join(allowed)})")
+    return v
+
+
+def _parse_vomit_flag(raw: Optional[object]) -> int:
+    if isinstance(raw, bool):
+        return 1 if raw else 0
+    if isinstance(raw, (int, float)):
+        return 1 if raw != 0 else 0
+    return 1 if str(raw or "").strip().lower() in ("1", "true", "yes", "on") else 0
+
+
 @app.get("/api/vomits")
 def get_vomits(limit: int = 200):
     conn = get_db()
@@ -1083,10 +1121,37 @@ def get_vomits(limit: int = 200):
     for r in rows:
         item = dict(r)
         item["vomit_type"] = item.get("vomit_type") or "food"
+        item["volume"] = item.get("volume") or None
+        item["consistency"] = item.get("consistency") or None
+        for fk in ("has_hair", "has_food_pieces", "has_blood", "has_foreign_body"):
+            item[fk] = bool(item.get(fk))
         item["recent_feedings"] = get_recent_feedings_for_vomit(conn, item["cat_name"], item["timestamp"])
         result.append(item)
     conn.close()
     return result
+
+
+async def _store_image(image: UploadFile) -> str:
+    data = await image.read(MAX_VOMIT_BYTES + 1)
+    if len(data) > MAX_VOMIT_BYTES:
+        raise HTTPException(status_code=413, detail="Foto zu groß (max. 12 MB)")
+    ext = _ext_from_bytes(data[:16])
+    if not ext:
+        raise HTTPException(status_code=400, detail="Nur Fotos im Format JPG, PNG, WebP oder GIF erlaubt")
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    name = f"vomit_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}{ext}"
+    with open(os.path.join(UPLOAD_DIR, name), "wb") as buffer:
+        buffer.write(data)
+    return f"/uploads/{name}"
+
+
+def _remove_image(rel_path: Optional[str]):
+    path = safe_upload_path(rel_path, UPLOAD_DIR)
+    if path and os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
 
 
 @app.post("/api/vomits")
@@ -1095,48 +1160,45 @@ async def create_vomit(
     vomit_type: Optional[str] = Form("food"),
     timestamp: Optional[str] = Form(None),
     notes: Optional[str] = Form(""),
+    volume: Optional[str] = Form(None),
+    consistency: Optional[str] = Form(None),
+    has_hair: Optional[str] = Form(None),
+    has_food_pieces: Optional[str] = Form(None),
+    has_blood: Optional[str] = Form(None),
+    has_foreign_body: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
 ):
     ts = timestamp or datetime.now().strftime("%Y-%m-%dT%H:%M")
     v_type = vomit_type if vomit_type in vomit_keys() else "food"
+    vol = _clean_vomit_enum(volume, VOMIT_VOLUMES, "volume")
+    cons = _clean_vomit_enum(consistency, VOMIT_CONSISTENCIES, "consistency")
+    f_hair = _parse_vomit_flag(has_hair)
+    f_food = _parse_vomit_flag(has_food_pieces)
+    f_blood = _parse_vomit_flag(has_blood)
+    f_foreign = _parse_vomit_flag(has_foreign_body)
+
     img_rel_path = None
     if image and image.filename:
-        ext = os.path.splitext(image.filename)[1].lower()
-        if ext not in IMG_EXT:
-            ext = ".jpg"
-        safe_name = f"vomit_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}{ext}"
-        with open(os.path.join(UPLOAD_DIR, safe_name), "wb") as buffer:
-            shutil.copyfileobj(image.file, buffer)
-        img_rel_path = f"/uploads/{safe_name}"
+        img_rel_path = await _store_image(image)
     conn = get_db()
-    c = conn.cursor()
-    uid, uname = audit.who()
-    c.execute("INSERT INTO vomits (cat_name, vomit_type, timestamp, notes, image_path, created_by, created_by_name) VALUES (?, ?, ?, ?, ?, ?, ?)",
-              (cat_name, v_type, ts, notes, img_rel_path, uid, uname))
-    conn.commit()
-    new_id = c.lastrowid
-    conn.close()
+    try:
+        c = conn.cursor()
+        uid, uname = audit.who()
+        c.execute(
+            "INSERT INTO vomits (cat_name, vomit_type, timestamp, notes, image_path, volume, consistency, "
+            "has_hair, has_food_pieces, has_blood, has_foreign_body, created_by, created_by_name) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (cat_name, v_type, ts, notes, img_rel_path, vol, cons,
+             f_hair, f_food, f_blood, f_foreign, uid, uname),
+        )
+        conn.commit()
+        new_id = c.lastrowid
+    except Exception:
+        _remove_image(img_rel_path)
+        raise
+    finally:
+        conn.close()
     return {"status": "ok", "id": new_id}
-
-
-def _store_image(image: UploadFile) -> str:
-    ext = os.path.splitext(image.filename)[1].lower()
-    if ext not in IMG_EXT:
-        ext = ".jpg"
-    name = f"vomit_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}{ext}"
-    with open(os.path.join(UPLOAD_DIR, name), "wb") as buffer:
-        shutil.copyfileobj(image.file, buffer)
-    return f"/uploads/{name}"
-
-
-def _remove_image(rel_path: Optional[str]):
-    if rel_path:
-        path = os.path.join(UPLOAD_DIR, os.path.basename(rel_path))
-        if os.path.exists(path):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
 
 
 @app.put("/api/vomits/{vomit_id}")
@@ -1146,28 +1208,59 @@ async def update_vomit(
     vomit_type: Optional[str] = Form("food"),
     timestamp: Optional[str] = Form(None),
     notes: Optional[str] = Form(""),
+    volume: Optional[str] = Form(None),
+    consistency: Optional[str] = Form(None),
+    has_hair: Optional[str] = Form(None),
+    has_food_pieces: Optional[str] = Form(None),
+    has_blood: Optional[str] = Form(None),
+    has_foreign_body: Optional[str] = Form(None),
     remove_image: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
 ):
+    vol = _clean_vomit_enum(volume, VOMIT_VOLUMES, "volume") if volume is not None else None
+    cons = _clean_vomit_enum(consistency, VOMIT_CONSISTENCIES, "consistency") if consistency is not None else None
     conn = get_db()
-    row = conn.execute("SELECT image_path, timestamp, vomit_type FROM vomits WHERE id = ?", (vomit_id,)).fetchone()
+    row = conn.execute("SELECT * FROM vomits WHERE id = ?", (vomit_id,)).fetchone()
     if not row:
         conn.close()
         raise HTTPException(status_code=404, detail="Eintrag nicht gefunden")
     # ausgeblendete eigene Kategorien bleiben erlaubt, wenn der Eintrag sie schon hatte
     v_type = vomit_type if (vomit_type in vomit_keys() or vomit_type == row["vomit_type"]) else "food"
+    new_vol = vol if volume is not None else row["volume"]
+    new_cons = cons if consistency is not None else row["consistency"]
+    f_hair = _parse_vomit_flag(has_hair) if has_hair is not None else int(row["has_hair"] or 0)
+    f_food = _parse_vomit_flag(has_food_pieces) if has_food_pieces is not None else int(row["has_food_pieces"] or 0)
+    f_blood = _parse_vomit_flag(has_blood) if has_blood is not None else int(row["has_blood"] or 0)
+    f_foreign = _parse_vomit_flag(has_foreign_body) if has_foreign_body is not None else int(row["has_foreign_body"] or 0)
+
     img = row["image_path"]
-    if image and image.filename:          # neues Foto ersetzt das alte
-        new_img = _store_image(image)
-        _remove_image(img)
-        img = new_img
-    elif remove_image == "1":             # Foto entfernen
-        _remove_image(img)
-        img = None
-    conn.execute("UPDATE vomits SET cat_name = ?, vomit_type = ?, timestamp = ?, notes = ?, image_path = ? WHERE id = ?",
-                 (cat_name, v_type, timestamp or row["timestamp"], notes or "", img, vomit_id))
-    conn.commit()
-    conn.close()
+    new_img = None
+    try:
+        if image and image.filename:          # neues Foto ersetzt das alte
+            new_img = await _store_image(image)
+            old_img = img
+            img = new_img
+        elif remove_image == "1":             # Foto entfernen
+            old_img = img
+            img = None
+        else:
+            old_img = None
+        conn.execute(
+            "UPDATE vomits SET cat_name = ?, vomit_type = ?, timestamp = ?, notes = ?, image_path = ?, "
+            "volume = ?, consistency = ?, has_hair = ?, has_food_pieces = ?, has_blood = ?, has_foreign_body = ? "
+            "WHERE id = ?",
+            (cat_name, v_type, timestamp or row["timestamp"], notes or "", img,
+             new_vol, new_cons, f_hair, f_food, f_blood, f_foreign, vomit_id),
+        )
+        conn.commit()
+        if old_img:
+            _remove_image(old_img)
+    except Exception:
+        if new_img:
+            _remove_image(new_img)
+        raise
+    finally:
+        conn.close()
     return {"status": "ok"}
 
 
@@ -1176,12 +1269,7 @@ def delete_vomit(vomit_id: int):
     conn = get_db()
     row = conn.execute("SELECT image_path FROM vomits WHERE id = ?", (vomit_id,)).fetchone()
     if row and row["image_path"]:
-        path = os.path.join(UPLOAD_DIR, os.path.basename(row["image_path"]))
-        if os.path.exists(path):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+        _remove_image(row["image_path"])
     conn.execute("DELETE FROM vomits WHERE id = ?", (vomit_id,))
     conn.commit()
     conn.close()

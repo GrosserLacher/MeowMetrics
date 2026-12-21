@@ -17,7 +17,7 @@ from typing import Optional, Tuple
 
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 DB_PATH = os.path.join(DATA_DIR, "tracker.db")
-TABLES = ("feedings", "vomits", "med_logs", "findings", "treatments", "treatment_logs", "health_values", "vaccinations")
+TABLES = ("feedings", "vomits", "med_logs", "findings", "treatments", "treatment_logs", "health_values", "vaccinations", "context_events")
 
 _current: ContextVar = ContextVar("audit_user", default=None)
 

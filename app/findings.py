@@ -34,7 +34,7 @@ UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 router = APIRouter(prefix="/api/findings")
 
 KINDS = ("stool", "skin", "wound", "ear", "other")
-FLAGS = ("blood", "mucus", "worms")
+FLAGS = ("blood", "mucus", "worms", "straining")
 MAX_PHOTOS = 4
 MAX_BYTES = 12 * 1024 * 1024
 UNKNOWN = ("Unbekannt", "Unknown")
@@ -94,10 +94,29 @@ def _clean_ts(raw: Optional[str]) -> str:
     return v
 
 
+def safe_upload_path(rel: Optional[str], upload_dir: str = UPLOAD_DIR) -> Optional[str]:
+    """Löst einen /uploads/<datei>-Pfad sicher gegen Path-Traversal auf oder liefert None."""
+    if not rel or not isinstance(rel, str):
+        return None
+    s = rel.strip()
+    if not s.startswith("/uploads/"):
+        return None
+    name = s[len("/uploads/"):]
+    if not name or "/" in name or "\\" in name or "\x00" in name or name in (".", ".."):
+        return None
+    if os.path.basename(name) != name:
+        return None
+    base_real = os.path.realpath(upload_dir)
+    cand_real = os.path.realpath(os.path.join(base_real, name))
+    if not cand_real.startswith(base_real + os.sep):
+        return None
+    return cand_real
+
+
 def _remove_files(paths):
     for rel in paths:
-        p = os.path.join(UPLOAD_DIR, os.path.basename(rel))
-        if os.path.exists(p):
+        p = safe_upload_path(rel, UPLOAD_DIR)
+        if p and os.path.exists(p):
             try:
                 os.remove(p)
             except OSError:

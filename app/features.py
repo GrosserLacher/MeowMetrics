@@ -29,10 +29,12 @@ FEATURE_KEYS = (
     "food", "snack", "drink", "meds",                 # Füttern
     "vomit", "stool", "finding",                      # Vorfall
     "medical", "vaccination", "values", "treatment",  # Gesundheit
+    "events", "gallery",                              # Kontext-Ereignisse & Foto-Timeline
     "petinfo",                                        # Tier-Schnellinfo im Eintragen-Menü (nur lesend)
     "stats", "an_matrix", "an_radar", "report",       # Auswertung & Berichte (Basis)
     "an_intol_trend", "an_intol_risk", "an_intol_ingredients",
     "an_intol_latency", "an_intol_fasting",           # Spuck- & Unverträglichkeits-Analytics (Block 1)
+    "an_quality", "an_redflags", "an_events",         # Datenqualität, Red-Flags & Event-Overlays
     "an_ranking", "an_heatmap", "an_fatigue",
     "an_brands", "an_rotation",                       # Verhaltens- & Akzeptanz-Analytics (Block 2)
     "push",                                           # Push-Erinnerungen
