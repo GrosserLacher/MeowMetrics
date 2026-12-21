@@ -44,7 +44,8 @@ window.LOCAL_REPORT = {
    "flags": {
     "blood": "Blut",
     "mucus": "Schleim",
-    "worms": "Würmer"
+    "worms": "Würmer",
+    "straining": "Pressen"
    },
    "bristol_l": [
     "Harte, einzelne Klümpchen",
@@ -167,7 +168,8 @@ window.LOCAL_REPORT = {
    "flags": {
     "blood": "Blood",
     "mucus": "Mucus",
-    "worms": "Worms"
+    "worms": "Worms",
+    "straining": "Straining"
    },
    "bristol_l": [
     "Hard lumps",
@@ -396,11 +398,17 @@ window.LOCAL_REPORT = {
     "animal",
     "category",
     "food_related",
+    "volume",
+    "consistency",
+    "has_hair",
+    "has_food_pieces",
+    "has_blood",
+    "has_foreign_body",
     "notes",
     "has_photo",
     "entered_by"
    ],
-   "sql": "SELECT substr(v.timestamp,1,10) AS date, substr(v.timestamp,12,5) AS time, v.cat_name AS animal, COALESCE(t.label, COALESCE(v.vomit_type,'food')) AS category, CASE WHEN COALESCE(t.relevant,1) = 1 THEN 1 ELSE 0 END AS food_related, v.notes AS notes, CASE WHEN v.image_path IS NULL OR v.image_path = '' THEN 0 ELSE 1 END AS has_photo, v.created_by_name AS entered_by FROM vomits v LEFT JOIN vomit_types t ON t.key = COALESCE(v.vomit_type,'food') ORDER BY v.timestamp DESC, v.id DESC"
+   "sql": "SELECT substr(v.timestamp,1,10) AS date, substr(v.timestamp,12,5) AS time, v.cat_name AS animal, COALESCE(t.label, COALESCE(v.vomit_type,'food')) AS category, CASE WHEN COALESCE(t.relevant,1) = 1 THEN 1 ELSE 0 END AS food_related, v.volume AS volume, v.consistency AS consistency, COALESCE(v.has_hair, 0) AS has_hair, COALESCE(v.has_food_pieces, 0) AS has_food_pieces, COALESCE(v.has_blood, 0) AS has_blood, COALESCE(v.has_foreign_body, 0) AS has_foreign_body, v.notes AS notes, CASE WHEN v.image_path IS NULL OR v.image_path = '' THEN 0 ELSE 1 END AS has_photo, v.created_by_name AS entered_by FROM vomits v LEFT JOIN vomit_types t ON t.key = COALESCE(v.vomit_type,'food') ORDER BY v.timestamp DESC, v.id DESC"
   },
   {
    "file": "stool_findings.csv",
@@ -486,6 +494,19 @@ window.LOCAL_REPORT = {
     "entered_by"
    ],
    "sql": "SELECT COALESCE(c.name,'') AS animal, t.title AS treatment, substr(l.timestamp,1,10) AS date, substr(l.timestamp,12,5) AS time, l.log_type AS type, l.value_comment AS comment, l.created_by_name AS entered_by FROM treatment_logs l LEFT JOIN treatments t ON t.id = l.treatment_id LEFT JOIN cats c ON c.id = t.cat_id ORDER BY l.timestamp DESC, l.id DESC"
+  },
+  {
+   "file": "context_events.csv",
+   "cols": [
+    "date",
+    "time",
+    "animal",
+    "event_type",
+    "title",
+    "notes",
+    "entered_by"
+   ],
+   "sql": "SELECT substr(e.timestamp,1,10) AS date, substr(e.timestamp,12,5) AS time, COALESCE(c.name, 'Haushalt') AS animal, e.event_type AS event_type, e.title AS title, e.notes AS notes, e.created_by_name AS entered_by FROM context_events e LEFT JOIN cats c ON c.id = e.animal_id ORDER BY e.timestamp DESC, e.id DESC"
   }
  ],
  "intolerance": {

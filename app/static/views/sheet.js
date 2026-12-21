@@ -2,7 +2,13 @@
 const SH={};let shT=null;
 const BR=[[1,'Harte, einzelne Klümpchen','Verstopfung'],[2,'Klumpige Wurst','leichte Verstopfung'],[3,'Wurst mit Rissen','normal'],[4,'Glatte, weiche Wurst','ideal'],[5,'Weiche Klümpchen','eher zu weich'],[6,'Breiig, ohne feste Form','leichter Durchfall'],[7,'Flüssig, ohne feste Stücke','Durchfall']];
 const brc=n=>n==3||n==4?3:n==2||n==5?2:1;
-const FK={skin:['Haut','eye'],wound:['Wunde','alert'],ear:['Ohren','eye'],other:['Sonstiges','edit']},FL={blood:'Blut',mucus:'Schleim',worms:'Würmer'};
+const FK={skin:['Haut','eye'],wound:['Wunde','alert'],ear:['Ohren','eye'],other:['Sonstiges','edit']},FL={blood:'Blut',mucus:'Schleim',worms:'Würmer',straining:'Pressen'};
+const VM_VOL=[['small','Klein'],['medium','Mittel'],['large','Groß']];
+const VM_CON=[['liquid','Flüssig'],['foamy','Schaumig'],['mushy','Breiig'],['solid','Fest']];
+const VM_FLG=[['has_hair','Haare'],['has_food_pieces','Futterstücke'],['has_blood','Blut'],['has_foreign_body','Fremdkörper']];
+const STOOL_QUICK=[[4,'Normal','Bristol 4'],[5,'Weich','Bristol 5'],[7,'Flüssig','Bristol 7'],[1,'Hart','Bristol 1']];
+const EV_TYPES=[['food_change','Futterwechsel'],['deworming','Wurmkur'],['medication','Medikament'],['vaccination','Impfung'],['stress','Stress-Event'],['vet_visit','Tierarztbesuch'],['other','Sonstiges']];
+const evTypeLabel=k=>(EV_TYPES.find(x=>x[0]==k)||[k,k])[1];
 const incTypes=()=>[['vomit','Spucken','drop'],['stool','Kot','stool'],['finding','Auffälligkeiten','eye']].filter(x=>ft(x[0]));
 const sect=(t,b)=>`<div class="sect"><div class="lbl">${t}</div>${b}</div>`;
 
@@ -12,6 +18,8 @@ const menuTiles=()=>{const t=[];
   if(invAny())t.push({k:'purchase',i:'cart',t:'Einkauf verbuchen',d:'Gekaufte Päckchen (Stk.) dem Lagerbestand hinzufügen'});
   if(ft('meds'))t.push({k:'meds',i:'pill',t:'Präparat',d:'Separat erfassen, ohne Fütterung'});
   if(incOn())t.push({k:'inc',i:'drop',t:'Vorfall',d:'Spucken, Kot oder Auffälligkeit'});
+  if(ft('stool'))t.push({k:'stoolquick',i:'stool',t:'1-Tap Kot-Log',d:'Schnell normal, weich, flüssig oder hart erfassen'});
+  if(ft('events'))t.push({k:'event',i:'clock',t:'Kontext-Ereignis',d:'Futterwechsel, Wurmkur, Stress-Event, Tierarztbesuch'});
   if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur und eigene Werte'});
   if(ft('treatment')&&activeTR().length)t.push({k:'tlog',i:'pulse',t:'Behandlungs-Eintrag',d:'Log-Eintrag zur laufenden Behandlung'});
   if(ft('treatment')&&CATS.length)t.push({k:'tstart',i:'steth',t:'Behandlung starten',d:'Neue Behandlung oder Post-OP-Phase'});
@@ -38,14 +46,15 @@ const feedInit=kind=>{const ks=['food','snack','drink'].filter(ft);kind=kind||ks
   return{t:'feed',kind,sel:selAll(),man:m?m.id:'',food:f?f.id:'',catPortions:{},ts:nowIso(),note:'',dm:false,ms:{},rotOpen:false,saving:false}};
 const purchaseInit=onlyLow=>({t:'purchase',q:'',kind:'all',onlyLow:!!onlyLow,qty:{},co:{},note:'',saving:false});
 const medsInit=()=>({t:'meds',sel:selAll()&&Object.fromEntries(Object.keys(selAll()).map(k=>[k,1])),med:MEDS[0]?MEDS[0].id:'',dose:MEDS[0]?MEDS[0].dose:'',wf:false,ts:nowIso(),note:''});
-const incInit=()=>{const ty=incTypes()[0];return{t:'inc',ty:ty?ty[0]:'vomit',cat:CATS[0]?CATS[0].name:'Unbekannt',vtype:'food',bristol:null,flags:{},fkind:'skin',loc:'',note:'',ts:nowIso(),files:[],pv:[]}};
+const incInit=(ty0)=>{const ty=ty0||(incTypes()[0]&&incTypes()[0][0])||'vomit';return{t:'inc',ty,cat:CATS[0]?CATS[0].name:'Unbekannt',vtype:'food',vol:'',con:'',vflags:{},bristol:null,flags:{},fkind:'skin',loc:'',note:'',ts:nowIso(),files:[],pv:[]}};
+const eventInit=(ev)=>ev?{t:'event',edit:ev.id,aid:ev.animal_id==null?'':String(ev.animal_id),et:ev.event_type||'other',title:ev.title||'',ts:toLocal(ev.ts),note:ev.note||''}:{t:'event',aid:CATS.length==1?String(CATS[0].id):'',et:'food_change',title:'',ts:nowIso(),note:''};
 const measInit=()=>({t:'meas',cat:CATS[0]?CATS[0].name:'',f:HF.fields[0]?HF.fields[0].id:'',val:'',ts:nowIso(),note:''});
 const tlogInit=(tid,type)=>{const a=activeTR();return{t:'tlog',tid:tid||(a[0]&&a[0].id),type:type||'Allgemeinbefinden',comment:'',ts:nowIso()}};
 A.addmenu=()=>{const tl=menuTiles();if(!tl.length){toast('Keine Eintragsart aktiv – unter Mehr → Funktionen einschalten');return}
   if(tl.length==1)return A['m_'+tl[0].k]();S.sh={t:'menu'}};
 A.m_feed=()=>{S.sh=feedInit()};
 A.m_purchase=d=>{if(!invAny()){toast('Bestandsverwaltung zuerst in den Einstellungen aktivieren');return false}S.sh=purchaseInit(d&&d.low=='1')};
-A.m_meds=()=>{S.sh=medsInit()};A.m_inc=()=>{S.sh=incInit()};A.m_meas=()=>{S.sh=measInit()};
+A.m_meds=()=>{S.sh=medsInit()};A.m_inc=d=>{S.sh=incInit(d&&d.ty)};A.m_stoolquick=()=>{S.sh=incInit('stool')};A.m_event=()=>{S.sh=eventInit()};A.m_meas=()=>{S.sh=measInit()};
 A.m_pinfo=()=>{S.sh={t:'pinfo',cat:CATS[0].name,sec:'profile'}};
 A.m_tstart=()=>{S.sh={t:'tstart',cat:CATS.length==1?CATS[0].name:'',title:'',start:nowIso(),int:'4',cint:'',notes:''}};
 A.m_tlog=d=>{S.sh=tlogInit(d&&d.tid?ID(d.tid):null,d&&d.type)};
@@ -324,18 +333,32 @@ SH.inc=s=>{
   if(!CATS.length)return['Vorfall',empty('paw','Noch kein Tier','',`<button class="btn primary" data-a="newpet">Tier anlegen</button>`),''];
   if(ts.length>1)b+=seg(ts,s.ty,'ity');
   b+=sect('Welches Tier?',`<div class="chips">${CATS.map(c=>achip(c.name,s.cat==c.name,'icat')).join('')}${chip('icat','Unbekannt',s.cat=='Unbekannt','Unbekannt')}</div>`);
-  if(s.ty=='vomit')b+=sect('Was wurde erbrochen?',`<div class="grid2">${VT.filter(t=>!t.hidden).map(t=>`<button type="button" class="opt ${s.vtype==t.key?'on':''}" data-a="vtype" data-v="${t.key}"><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b><small>${t.relevant?'futterrelevant':'nicht futterrelevant'}</small></button>`).join('')}</div>`);
-  if(s.ty=='stool')b+=sect('Bristol-Stuhlform',`<div class="grid2">${BR.map(x=>`<button type="button" class="opt ${s.bristol==x[0]?'on':''}" data-a="xb" data-v="${x[0]}"><b>${x[0]} · ${x[1]}</b><small>${x[2]}</small></button>`).join('')}</div><div class="lbl" style="margin-top:12px">Auffälligkeiten (optional)</div><div class="chips">${Object.entries(FL).map(([k,l])=>chip('xflag',k,s.flags[k],l)).join('')}</div>`);
+  const shInfo=(k,t)=>typeof anInfoBtn=='function'?anInfoBtn(k,t):'';
+  if(s.ty=='vomit')b+=sect('Was wurde erbrochen?',`<div class="grid2">${VT.filter(t=>!t.hidden).map(t=>`<button type="button" class="opt ${s.vtype==t.key?'on':''}" data-a="vtype" data-v="${t.key}"><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b><small>${t.relevant?'futterrelevant':'nicht futterrelevant'}</small></button>`).join('')}</div>`)+
+    `<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Details (optional, schnell per Chip)</div>${shInfo('vomit_meta','Optionale Spuck-Metadaten')}</div>`+
+    `<div class="lbl" style="margin-top:0">Menge</div><div class="chips">${VM_VOL.map(([k,l])=>chip('vvol',k,s.vol==k,l)).join('')}</div>`+
+    `<div class="lbl" style="margin-top:8px">Konsistenz</div><div class="chips">${VM_CON.map(([k,l])=>chip('vcon',k,s.con==k,l)).join('')}</div>`+
+    `<div class="lbl" style="margin-top:8px">Merkmale</div><div class="chips">${VM_FLG.map(([k,l])=>chip('vflg',k,!!(s.vflags&&s.vflags[k]),l)).join('')}</div></div>`;
+  if(s.ty=='stool')b+=`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">1-Tap-Schnellerfassung</div>${shInfo('stool_quick','1-Tap Kot-Log')}</div><div class="chips">${STOOL_QUICK.map(([br,l,sub])=>`<button type="button" class="chip ${s.bristol==br?'on':''}" data-a="sqsave" data-v="${br}" title="${esc(sub)}">${esc(l)} (${br})</button>`).join('')}</div><p class="muted fine">Ein Tipp speichert sofort mit aktueller Uhrzeit – oder wähle unten Bristol 1–7, Auffälligkeiten &amp; Fotos.</p></div>`+
+    sect('Bristol-Stuhlform',`<div class="grid2">${BR.map(x=>`<button type="button" class="opt ${s.bristol==x[0]?'on':''}" data-a="xb" data-v="${x[0]}"><b>${x[0]} · ${x[1]}</b><small>${x[2]}</small></button>`).join('')}</div><div class="lbl" style="margin-top:12px">Auffälligkeiten (optional)</div><div class="chips">${Object.entries(FL).map(([k,l])=>chip('xflag',k,s.flags[k],l)).join('')}</div>`);
   if(s.ty=='finding')b+=sect('Was ist aufgefallen?',`<div class="grid2">${Object.entries(FK).map(([k,[l,i]])=>`<button type="button" class="opt ${s.fkind==k?'on':''}" data-a="xkind" data-v="${k}"><b>${l}</b></button>`).join('')}</div><div style="height:8px"></div>${inp('sh.loc',{ph:'Stelle (optional), z. B. linkes Ohr'})}`);
   b+=sect(s.ty=='vomit'?'Foto':'Fotos (bis zu 4)',photoBox(s));
   b+=sect('Zeitpunkt & Notiz',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`);
   const ok=s.cat&&(s.ty!='stool'||s.bristol);
   return['Vorfall erfassen',b,`<button class="btn primary block" data-a="isave" ${ok?'':'disabled'}>${ico('check',18)} ${s.ty=='vomit'?'Spuck-Ereignis speichern':s.ty=='stool'?'Kot speichern':'Auffälligkeit speichern'}</button>`+(s.ty=='stool'?'<p class="muted fine">Die Bristol-Skala dient nur der Orientierung. Bei anhaltenden Auffälligkeiten oder Blut bitte tierärztlich abklären.</p>':'')]};
 A.ity=d=>{const s=S.sh;s.ty=d.v;s.pv.forEach(u=>URL.revokeObjectURL(u));s.files=[];s.pv=[]};
-A.icat=d=>{S.sh.cat=d.v};A.vtype=d=>{S.sh.vtype=d.v};A.xb=d=>{S.sh.bristol=+d.v};A.xflag=d=>{S.sh.flags[d.v]=!S.sh.flags[d.v]};A.xkind=d=>{S.sh.fkind=d.v};
+A.icat=d=>{S.sh.cat=d.v};A.vtype=d=>{S.sh.vtype=d.v};A.vvol=d=>{S.sh.vol=S.sh.vol==d.v?'':d.v};A.vcon=d=>{S.sh.con=S.sh.con==d.v?'':d.v};A.vflg=d=>{S.sh.vflags=S.sh.vflags||{};S.sh.vflags[d.v]=!S.sh.vflags[d.v]};A.xb=d=>{S.sh.bristol=+d.v};A.xflag=d=>{S.sh.flags[d.v]=!S.sh.flags[d.v]};A.xkind=d=>{S.sh.fkind=d.v};
+A.sqsave=T(async d=>{const s=S.sh;if(!s||!s.cat)return;const br=+d.v,ts=s.ts||nowIso();
+  const E2=[['cat_name',s.cat],['kind','stool'],['bristol',br],['details',''],['timestamp',ts],['notes',s.note||'']];
+  await mut('POST','/api/findings',undefined,E2,{t:'find',cat:s.cat,kind:'stool',bristol:br,flags:[],loc:'',note:s.note||'',ts});
+  S.sh=null;return()=>toast(okMsg('Kot (Bristol '+br+') dokumentiert'))});
 A.xrm=d=>{const s=S.sh;URL.revokeObjectURL(s.pv[d.i]);s.files.splice(d.i,1);s.pv.splice(d.i,1)};
 A.isave=T(async()=>{const s=S.sh,ts=s.ts||nowIso(),E2=[['cat_name',s.cat],['timestamp',ts],['notes',s.note||'']];
-  if(s.ty=='vomit'){E2.push(['vomit_type',s.vtype]);if(s.files[0])E2.push(['image',s.files[0]]);
+  if(s.ty=='vomit'){E2.push(['vomit_type',s.vtype]);
+    if(s.vol)E2.push(['volume',s.vol]);
+    if(s.con)E2.push(['consistency',s.con]);
+    VM_FLG.forEach(([k])=>{if(s.vflags&&s.vflags[k])E2.push([k,'1'])});
+    if(s.files[0])E2.push(['image',s.files[0]]);
     const r=await mut('POST','/api/vomits',undefined,E2,{t:'vomit',cat:s.cat,type:s.vtype,note:s.note,ts});S.sh=null;
     return()=>{if(r.queued){toast(okMsg('Gespeichert'));return}const v=V0.find(x=>x.id==r.id);if(v)S.sh={t:'res',v}}}
   const fl=Object.keys(s.flags).filter(k=>s.flags[k]),kind=s.ty=='stool'?'stool':s.fkind;
@@ -373,12 +396,33 @@ SH.emed=s=>['Präparat bearbeiten',`<p class="muted"><b>${esc(s.med)}</b> – ${
 A.emsave=T(async()=>{const s=S.sh;await API('PUT','/api/med-logs/batch/'+encodeURIComponent(s.id),{dose:s.dose,with_food:!!s.wf,timestamp:s.ts,notes:s.note});S.sh=null;return()=>toast('Präparat aktualisiert')});
 SH.evomit=s=>{const names=[...new Set([...CATS.map(c=>c.name),'Unbekannt',s.cat])];
   return['Spuck-Ereignis bearbeiten',sect('Tier',sel('sh.cat',names.map(n=>[n,n])))+sect('Art',`<div class="grid2">${VT.filter(t=>!t.hidden||t.key==s.vtype).map(t=>`<button type="button" class="opt ${s.vtype==t.key?'on':''}" data-a="vtype" data-v="${t.key}"><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b><small>${t.relevant?'futterrelevant':'nicht futterrelevant'}</small></button>`).join('')}</div>`)+
+   sect('Details (optional)',`<div class="lbl" style="margin-top:0">Menge</div><div class="chips">${VM_VOL.map(([k,l])=>chip('vvol',k,s.vol==k,l)).join('')}</div>`+
+   `<div class="lbl" style="margin-top:8px">Konsistenz</div><div class="chips">${VM_CON.map(([k,l])=>chip('vcon',k,s.con==k,l)).join('')}</div>`+
+   `<div class="lbl" style="margin-top:8px">Merkmale</div><div class="chips">${VM_FLG.map(([k,l])=>chip('vflg',k,!!(s.vflags&&s.vflags[k]),l)).join('')}</div>`)+
    sect('Zeitpunkt & Notiz',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`)+
    sect('Foto',(s.img&&!s.rm?`<img class="thumb" src="${esc(s.img)}" alt="" data-a="zoom" data-src="${esc(s.img)}">`:'')+(s.files.length?`<p class="muted">Neues Foto: ${esc(s.files[0].name)}</p>`:'')+photoPick(true,false)+(s.img&&!s.rm&&!s.files.length?'<button type="button" class="btn sm ghost" data-a="vdrm" style="margin-top:8px">Foto entfernen</button>':'')),
    `<button class="btn primary block" data-a="evsave">Änderungen speichern</button>`]};
 A.vdrm=()=>{S.sh.rm=true};
-A.evsave=T(async()=>{const s=S.sh,fd=new FormData();fd.append('cat_name',s.cat);fd.append('vomit_type',s.vtype);fd.append('timestamp',s.ts);fd.append('notes',s.note);if(s.rm)fd.append('remove_image','1');if(s.files[0])fd.append('image',s.files[0]);
+A.evsave=T(async()=>{const s=S.sh,fd=new FormData();fd.append('cat_name',s.cat);fd.append('vomit_type',s.vtype);fd.append('timestamp',s.ts);fd.append('notes',s.note);
+  fd.append('volume',s.vol||'');fd.append('consistency',s.con||'');
+  VM_FLG.forEach(([k])=>fd.append(k,(s.vflags&&s.vflags[k])?'1':'0'));
+  if(s.rm)fd.append('remove_image','1');if(s.files[0])fd.append('image',s.files[0]);
   await API('PUT','/api/vomits/'+s.id,undefined,fd);S.sh=null;return()=>toast('Spuck-Ereignis aktualisiert')});
+SH.event=s=>{
+  const ok=!!(s.title||'').trim();
+  const shInfo=typeof anInfoBtn=='function'?anInfoBtn('events','Event-Overlays im Zeitstrahl'):'';
+  const b=`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Art des Ereignisses</div>${shInfo}</div><div class="chips">${EV_TYPES.map(([k,l])=>chip('evtype',k,s.et==k,l)).join('')}</div></div>`+
+    sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Haushalt (alle)')}${CATS.map(c=>chip('evaid',String(c.id),String(s.aid)==String(c.id),esc(c.name))).join('')}</div>`)+
+    sect('Titel, Zeitpunkt & Notiz',`${inp('sh.title',{ph:'z. B. Neues Nassfutter eingeführt / Umzug / Wurmkur'})}<div style="height:8px"></div><input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`);
+  return[s.edit?'Ereignis bearbeiten':'Kontext-Ereignis erfassen',b,`<button class="btn primary block" data-a="evtsave" ${ok?'':'disabled'}>${ico('check',18)} ${s.edit?'Änderungen speichern':'Ereignis speichern'}</button>`];
+};
+A.evtype=d=>{if(S.sh)S.sh.et=d.v};
+A.evaid=d=>{if(S.sh)S.sh.aid=d.v};
+A.evtsave=T(async()=>{const s=S.sh;if(!s||!(s.title||'').trim())return;
+  const body={animal_id:s.aid?ID(s.aid):null,event_type:s.et,title:s.title.trim(),notes:s.note||'',timestamp:s.ts||nowIso()};
+  if(s.edit)await API('PUT','/api/events/'+s.edit,body);
+  else await mut('POST','/api/events',body,null,{t:'event',...body});
+  S.sh=null;return()=>toast(s.edit?'Ereignis aktualisiert':okMsg('Ereignis gespeichert'))});
 SH.efind=s=>{const st=s.kind=='stool';
   return[st?'Kot bearbeiten':'Auffälligkeit bearbeiten',`<p class="muted"><b>${esc(s.cat)}</b></p>`+(st?sect('Bristol',`<div class="chips">${BR.map(x=>chip('xb',x[0],s.bristol==x[0],x[0],`title="${esc(x[1])}"`)).join('')}</div><div class="chips" style="margin-top:8px">${Object.entries(FL).map(([k,l])=>chip('xflag',k,s.flags[k],l)).join('')}</div>`):sect('Stelle',inp('sh.loc')))+
    sect('Zeitpunkt & Notiz',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}<p class="muted fine">Fotos bleiben unverändert.</p>`),`<button class="btn primary block" data-a="efsave">Änderungen speichern</button>`]};
@@ -390,9 +434,10 @@ A.edit=d=>{
     const cp={};if(b.invTracked&&b.catPortions)Object.entries(b.catPortions).forEach(([c,v])=>{if(v!=null)cp[c]=fmtDec(v)});
     S.sh={t:'feed',edit:b.id,kind:b.kind,sel:{...b.cats},man:b.mid||(ms[0]&&ms[0].id)||'',food:b.fid||'',catPortions:cp,oldTracked:!!b.invTracked,oldDeducted:b.deducted||0,oldFid:b.fid,trackNow:false,ts:toLocal(b.ts),note:b.note,dm:false,ms:{},saving:false}}
   else if(d.k=='m'){const m=MG0.find(x=>String(x.id)==String(d.id));if(m)S.sh={t:'emed',id:m.id,med:m.med,cats:m.cats,dose:m.dose,wf:m.wf,ts:toLocal(m.ts),note:m.note}}
-  else if(d.k=='v'){const v=V0.find(x=>String(x.id)==String(d.id));if(v)S.sh={t:'evomit',id:v.id,cat:v.cat,vtype:v.type,ts:toLocal(v.ts),note:v.note,img:v.img,rm:false,files:[]}}
+  else if(d.k=='v'){const v=V0.find(x=>String(x.id)==String(d.id));if(v)S.sh={t:'evomit',id:v.id,cat:v.cat,vtype:v.type,vol:v.volume||'',con:v.consistency||'',vflags:{has_hair:!!v.has_hair,has_food_pieces:!!v.has_food_pieces,has_blood:!!v.has_blood,has_foreign_body:!!v.has_foreign_body},ts:toLocal(v.ts),note:v.note,img:v.img,rm:false,files:[]}}
+  else if(d.k=='e'){const ev=EV0.find(x=>String(x.id)==String(d.id));if(ev)S.sh=eventInit(ev)}
   else{const f=FD0.find(x=>String(x.id)==String(d.id));if(f)S.sh={t:'efind',id:f.id,kind:f.kind,cat:f.cat,bristol:f.bristol,flags:Object.fromEntries(f.flags.map(k=>[k,true])),loc:f.loc,note:f.note,ts:toLocal(f.ts)}}};
-A.del=d=>{const url={f:'/api/feedings/batch/',m:'/api/med-logs/batch/',v:'/api/vomits/',s:'/api/findings/',b:'/api/findings/'}[d.k];
+A.del=d=>{const url={f:'/api/feedings/batch/',m:'/api/med-logs/batch/',v:'/api/vomits/',s:'/api/findings/',b:'/api/findings/',e:'/api/events/'}[d.k];
   ask('Eintrag löschen?','Dieser Eintrag wird endgültig gelöscht.',T(async()=>{await API('DELETE',url+encodeURIComponent(d.id));return()=>toast('Gelöscht')}));return false};
 /* Schnell-Aktionen (Heute) */
 const lastFood=()=>[...B0].filter(x=>x.kind=='food').sort((a,c)=>c.ts-a.ts)[0];

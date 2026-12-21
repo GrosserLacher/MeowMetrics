@@ -30,6 +30,7 @@ try:
         _resolve_tz,
         _slot_for_hour,
     )
+    from app.analytics_quality import compute_confidence, compute_data_quality
 except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from analytics_behavior import (
         UNKNOWN_CATS,
@@ -41,6 +42,7 @@ except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
         _resolve_tz,
         _slot_for_hour,
     )
+    from analytics_quality import compute_confidence, compute_data_quality
 
 DISCLAIMER_DE = (
     "Statistische Korrelationen und Raten sind Entscheidungshilfen für Haushalt und "
@@ -511,6 +513,7 @@ def compute_intolerance_analytics(
             else None
         )
         low_sample = fcnt < min_samples
+        conf = compute_confidence(fcnt)
         ingredient_items.append({
             "token": tk,
             "label": meta["label"],
@@ -522,6 +525,9 @@ def compute_intolerance_analytics(
             "lift": lift,
             "wilson_lower_pct": wilson_lower_bound_pct(vcnt, fcnt) if fcnt > 0 else 0.0,
             "low_sample": low_sample,
+            "confidence": conf["level"],
+            "confidence_label": conf["label_de"],
+            "confidence_label_en": conf["label_en"],
             "food_examples": sorted(token_foods.get(tk, set()))[:5],
         })
 
@@ -733,6 +739,7 @@ def compute_intolerance_analytics(
             rate_pct = None
             wilson_lo = 0.0
         low_sample = feed_cnt < min_samples
+        conf = compute_confidence(feed_cnt)
         return {
             "feeding_count": feed_cnt,
             "vomit_count": vomit_cnt,
@@ -742,6 +749,9 @@ def compute_intolerance_analytics(
             "wilson_lower_pct": wilson_lo,
             "low_sample": low_sample,
             "reliability": "low_sample" if low_sample else "sufficient",
+            "confidence": conf["level"],
+            "confidence_label": conf["label_de"],
+            "confidence_label_en": conf["label_en"],
         }
 
     risk_by_food: List[Dict[str, Any]] = []
@@ -866,6 +876,16 @@ def compute_intolerance_analytics(
         "per_pet": per_pet_trends,
     }
 
+    data_quality_result = compute_data_quality(
+        conn,
+        animal_id=animal_filter["id"] if animal_filter else None,
+        cat_name=target_cat_name,
+        days=window_days if window_days is not None else "all",
+        negative_delta_count=negative_delta_count,
+        tz=tz,
+        now=now,
+    )
+
     return {
         "generated_at": generated_at,
         "disclaimer": DISCLAIMER_DE,
@@ -890,6 +910,7 @@ def compute_intolerance_analytics(
             "vomit_count_correlated": total_correlated_vomits,
             "baseline_rate_pct": baseline_rate_pct,
         },
+        "data_quality": data_quality_result,
         "ingredients": ingredients_result,
         "latency": latency_result,
         "fasting": fasting_result,

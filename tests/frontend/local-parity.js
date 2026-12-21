@@ -782,7 +782,7 @@ async function server(method, url, json, form) {
     const lines = s.split('\r\n'), head = lines[0].split(';'), skip = ['batch_id', 'entered_by'].map((h) => head.indexOf(h)).filter((i) => i >= 0);
     return lines.map((l, k) => { const f = l.split(';'); if (k > 0 && f.length === head.length) skip.forEach((i) => { f[i] = '*'; }); return f.join(';'); }).join('\r\n');
   };
-  ok(zs.map((e) => e.name).join() === zl.map((e) => e.name).join() && zs.length === 9, `Gesamtexport: gleiche Dateien (${zs.map((e) => e.name).join(', ')})`);
+  ok(zs.map((e) => e.name).join() === zl.map((e) => e.name).join() && zs.length === 10, `Gesamtexport: gleiche Dateien (${zs.map((e) => e.name).join(', ')})`);
   for (const e of zs) {
     const o = zl.find((x) => x.name === e.name);
     const a = nzCsv(new TextDecoder().decode(e.data)), b = o ? nzCsv(new TextDecoder().decode(o.data)) : '(fehlt)';
@@ -790,7 +790,7 @@ async function server(method, url, json, form) {
     ok(a === b, `Gesamtexport ${e.name}${a === b ? '' : ` → ab Zeichen ${i}: Server=${JSON.stringify(a.slice(Math.max(0, i - 30), i + 80))} lokal=${JSON.stringify(b.slice(Math.max(0, i - 30), i + 80))}`}`);
   }
   const nonEmpty = zs.filter((e) => e.data.length > 200).length;
-  ok(nonEmpty >= 7, `Gesamtexport enthält Daten (${nonEmpty} von 9 Dateien gefüllt)`);
+  ok(nonEmpty >= 7, `Gesamtexport enthält Daten (${nonEmpty} von 10 Dateien gefüllt)`);
   const np = new TextDecoder().decode((await local.file('/api/export/report?' + W + '&photos=0&autoprint=0')).bytes);
   ok(!np.includes('/uploads/') && !np.includes('data:image/'), 'Bericht mit photos=0 enthält keine Fotos');
 
