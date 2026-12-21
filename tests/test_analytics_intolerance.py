@@ -513,18 +513,33 @@ def test_http_contract_filters_and_report_export(tmp_path, monkeypatch):
     assert r_hist.status_code == 200
     assert r_hist.json()["summary"]["vomit_count_evaluated"] == 1
 
-    # Berichtsexport enthält Intoleranz-Analyse (DE & EN, split & mixed) wenn vomit gewählt
+    # Berichtsexport enthält Intoleranz-Analyse + kurze Erklärtexte (DE & EN, split & mixed) wenn vomit gewählt
     rep_de = client.get("/api/export/report?kinds=food,vomit&days=30&lang=de&autoprint=0")
     assert rep_de.status_code == 200
     assert "Spuck- &amp; Unverträglichkeits-Analyse" in rep_de.text
     assert "Zutaten- &amp; Protein-Trigger" in rep_de.text
     assert "Relative Spuck-Rate je Sorte" in rep_de.text
     assert "Nüchtern-Erbrechen" in rep_de.text
+    assert "class='intol-help'" in rep_de.text
+
+    # Gezielte Auswahl einzelner Auswertungen im Bericht (analyses=trend,risk)
+    rep_sub = client.get("/api/export/report?kinds=food,vomit&days=30&lang=de&autoprint=0&analyses=trend,risk")
+    assert rep_sub.status_code == 200
+    assert "Häufigkeitstrend" in rep_sub.text
+    assert "Relative Spuck-Rate je Sorte" in rep_sub.text
+    assert "Zutaten- &amp; Protein-Trigger" not in rep_sub.text
+    assert "Nüchtern-Erbrechen" not in rep_sub.text
+
+    # Keine Auswertung gewählt (analyses=) -> Intoleranz-Kasten komplett ausgeblendet
+    rep_none = client.get("/api/export/report?kinds=food,vomit&days=30&lang=de&autoprint=0&analyses=")
+    assert rep_none.status_code == 200
+    assert "Spuck- &amp; Unverträglichkeits-Analyse" not in rep_none.text
 
     rep_en = client.get("/api/export/report?kinds=food,vomit&days=30&lang=en&mode=mixed&autoprint=0")
     assert rep_en.status_code == 200
     assert "Vomiting &amp; Intolerance Analysis" in rep_en.text
     assert "Ingredient &amp; protein triggers" in rep_en.text
+    assert "class='intol-help'" in rep_en.text
 
     # Ohne vomit keine Intoleranz-Analyse im Bericht
     rep_no_vomit = client.get("/api/export/report?kinds=food&days=30&lang=de&autoprint=0")

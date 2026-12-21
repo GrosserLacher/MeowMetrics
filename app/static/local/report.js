@@ -128,6 +128,8 @@
         const t = { ...TXT[lang], ...AS.extra[lang] };
         const sel0 = new Set((P.kinds === undefined ? ALL_KINDS.join(',') : P.kinds).split(',').map((x) => x.trim()));
         let sel = ALL_KINDS.filter((k) => sel0.has(k));
+        const AN_KEYS = ['trend', 'latency', 'fasting', 'ingredients', 'risk'];
+        const anSel = new Set(P.analyses === undefined ? AN_KEYS : String(P.analyses).split(',').map((x) => x.trim()).filter((x) => AN_KEYS.includes(x)));
         if (!sel.length) sel = [...ALL_KINDS];
         const foodKinds = KIND_KEYS.filter((k) => sel.includes(k));
         const autoprint = P.autoprint === undefined ? 1 : +P.autoprint;
@@ -233,7 +235,7 @@
 
         // Spuck- & Unverträglichkeits-Analytics je Tier (analog zu app/report.py + app/analytics_intolerance.py)
         const intolByPet = new Map();
-        if (sel.includes('vomit') && pets.length && AS.intolerance) {
+        if (sel.includes('vomit') && pets.length && AS.intolerance && anSel.size) {
             const IC = AS.intolerance;
             const normText = (s) => String(s || '').trim().toLowerCase()
                 .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
@@ -573,34 +575,36 @@
             const res = intolByPet.get(name);
             if (!res) return '';
             const { tr: trPet, lat, fast, ings, risks } = res;
+            const hp = (k) => `<div class='intol-help'>${esc(t['intol_h_' + k])}</div>`;
             const blocksH = [];
-            if (trPet) {
+            if (trPet && anSel.has('trend')) {
                 const st = trPet.status;
                 const stCls = st === 'spike' ? 'bad' : (st === 'elevated' ? 'ok' : (st === 'normal' ? 'good' : 'neutral'));
                 const stLbl = ({ spike: t.intol_spike, elevated: t.intol_elevated, normal: t.intol_normal })[st] || t.intol_insuff;
                 const ratioPart = (st === 'spike' || st === 'elevated') && trPet.ratio != null ? ` · ↑ ${num(trPet.ratio, lang)}× ${t.intol_more}` : '';
-                blocksH.push(`<div class='intol-blk'><strong>${esc(t.intol_trend)}</strong><span class='pill ${stCls}'>${esc(stLbl)}</span> <span>${t.intol_d7}: ${trPet.count_7d} · ${t.intol_d30}: ${trPet.count_30d} · ${t.intol_d90}: ${trPet.count_90d}${esc(ratioPart)}</span></div>`);
+                blocksH.push(`<div class='intol-blk'><strong>${esc(t.intol_trend)}</strong>${hp('trend')}<span class='pill ${stCls}'>${esc(stLbl)}</span> <span>${t.intol_d7}: ${trPet.count_7d} · ${t.intol_d30}: ${trPet.count_30d} · ${t.intol_d90}: ${trPet.count_90d}${esc(ratioPart)}</span></div>`);
             }
-            if (lat.matched_count > 0) {
+            if (lat.matched_count > 0 && anSel.has('latency')) {
                 const bTxt = lat.buckets.map((b) => `${esc(b.label)}: ${b.count} (${num(b.share_pct, lang)} %)`).join(' · ');
                 const medTxt = lat.median_hours != null ? ` · ${t.intol_median}: ${num(lat.median_hours, lang)} h` : '';
-                blocksH.push(`<div class='intol-blk'><strong>${esc(t.intol_latency)}</strong><span>${bTxt}${medTxt}</span></div>`);
+                blocksH.push(`<div class='intol-blk'><strong>${esc(t.intol_latency)}</strong>${hp('latency')}<span>${bTxt}${medTxt}</span></div>`);
             }
-            if (fast.total_bile_events > 0) {
+            if (fast.total_bile_events > 0 && anSel.has('fasting')) {
                 const fCls = fast.alert ? 'bad' : 'neutral';
                 const shTxt = fast.fasting_share_pct != null ? ` (${num(fast.fasting_share_pct, lang)} %)` : '';
                 const npTxt = fast.no_prior_feeding_count ? ` · ${fast.no_prior_feeding_count}× ${t.intol_no_prior}` : '';
-                blocksH.push(`<div class='intol-blk'><strong>${esc(t.intol_fasting)}</strong><span class='pill ${fCls}'>${fast.fasting_count}/${fast.total_bile_events} ${esc(t.intol_fasting_hit)}${shTxt}</span>${esc(npTxt)}</div>`);
+                blocksH.push(`<div class='intol-blk'><strong>${esc(t.intol_fasting)}</strong>${hp('fasting')}<span class='pill ${fCls}'>${fast.fasting_count}/${fast.total_bile_events} ${esc(t.intol_fasting_hit)}${shTxt}</span>${esc(npTxt)}</div>`);
             }
             let tablesH = '';
-            if (ings.length) {
+            if (ings.length && anSel.has('ingredients')) {
                 const rowsI = ings.map((x) => `<tr><td><strong>${esc(lang === 'en' ? x.label_en : x.label)}</strong>${x.low_sample ? ' <span class=muted>(' + esc(t.intol_low) + ')</span>' : ''}</td><td class='nw'>${x.vomit_count}/${x.feeding_count}</td><td class='nw'>${x.vomit_rate_pct != null ? num(x.vomit_rate_pct, lang) + ' %' : '–'}</td></tr>`).join('');
-                tablesH += `<div class='intol-blk'><strong>${esc(t.intol_ing)}</strong><table><thead><tr><th>${esc(t.category)}</th><th style='width:90px'>${esc(t.count)}</th><th style='width:90px'>${esc(t.intol_rate)}</th></tr></thead><tbody>${rowsI}</tbody></table></div>`;
+                tablesH += `<div class='intol-blk'><strong>${esc(t.intol_ing)}</strong>${hp('ing')}<table><thead><tr><th>${esc(t.category)}</th><th style='width:90px'>${esc(t.count)}</th><th style='width:90px'>${esc(t.intol_rate)}</th></tr></thead><tbody>${rowsI}</tbody></table></div>`;
             }
-            if (risks.length) {
+            if (risks.length && anSel.has('risk')) {
                 const rowsR = risks.map((x) => `<tr><td><strong>${esc(x.manufacturer_name)}</strong> – ${esc(x.food_name)}${x.low_sample ? ' <span class=muted>(' + esc(t.intol_low) + ')</span>' : ''}</td><td class='nw'>${x.vomit_count}/${x.feeding_count}</td><td class='nw'>${x.rate_per_10_feedings != null ? num(x.rate_per_10_feedings, lang) + ' ' + esc(t.intol_per10) + ' (' + num(x.rate_pct, lang) + ' %)' : '–'}</td></tr>`).join('');
-                tablesH += `<div class='intol-blk'><strong>${esc(t.intol_risk)}</strong><table><thead><tr><th>${esc(t.item)}</th><th style='width:90px'>${esc(t.count)}</th><th style='width:160px'>${esc(t.intol_rate)}</th></tr></thead><tbody>${rowsR}</tbody></table></div>`;
+                tablesH += `<div class='intol-blk'><strong>${esc(t.intol_risk)}</strong>${hp('risk')}<table><thead><tr><th>${esc(t.item)}</th><th style='width:90px'>${esc(t.count)}</th><th style='width:160px'>${esc(t.intol_rate)}</th></tr></thead><tbody>${rowsR}</tbody></table></div>`;
             }
+            if (!blocksH.length && !tablesH) return '';
             const gridH = blocksH.length ? `<div class='intol-grid'>${blocksH.join('')}</div>` : '';
             return `<div class='intol'><h4>${esc(t.intol_title)}</h4>${gridH}${tablesH}<p class='intol-disc'>${esc(t.intol_disc)}</p></div>`;
         };

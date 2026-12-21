@@ -270,6 +270,15 @@ const ok = (c, m) => { console.log((c ? '  OK  ' : ' FEHL ') + m); if (!c) fails
   ok(!$('#wzcoll-card-g0 input[data-e="wzgrp"]').checked && $('#wzcoll-card-g0 .ft-all-lbl').textContent === 'Individuell', 'Wizard wechselt bei Individualauswahl auf "Individuell"');
   w.eval('WZ=null;WZ_INV=null;renderWizard()');
 
+  // 10b. Berichtsexport: Auswahl der einzelnen Spuck-Auswertungen
+  w.eval('S.tab="hist";S.hist="report";render()');
+  await wait(40);
+  const rpanChips = $$('[data-a="rpan"]');
+  ok(rpanChips.length === 5 && rpanChips.every(c => c.classList.contains('on')), 'Berichtsexport zeigt alle 5 wählbaren Spuck-Auswertungen (Standard an)');
+  $('[data-a="rpan"][data-v="fasting"]').click();
+  await wait(20);
+  ok(!$('[data-a="rpan"][data-v="fasting"]').classList.contains('on'), 'Einzelne Spuck-Auswertung im Berichtsexport abwählbar');
+
   // 11. Lokalmodus zeigt Server-Hinweis + GitHub-Link
   w.eval('BACKEND.local={request:async()=>{}};S.tab="hist";S.hist="stats";render()');
   await wait(100);

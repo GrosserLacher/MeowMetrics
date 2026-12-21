@@ -70,7 +70,7 @@ GET /api/analytics/intolerance?kind=food&animal_id=1&days=30&hide_deleted=false&
   - `insufficient_data`: empty history or single isolated event (`count_90d == 1`)
 
 ### Vet Report Export Integration (`app/report.py` & `app/static/local/report.js`)
-- Whenever `vomit` is included in `/api/export/report` or `/api/export/report.pdf` (both `split` and `mixed` modes, DE and EN, server and local Android mode), each pet with vomiting events in the report period or 90-day rolling window gets a compact **Vomiting & Intolerance Analysis** card summarizing the 7/30/90-day trend, latency distribution, fasting vomiting alerts, top protein/ingredient triggers, top relative vomiting rates, and medical disclaimer.
+- Whenever `vomit` is included in `/api/export/report` or `/api/export/report.pdf` (both `split` and `mixed` modes, DE and EN, server and local Android mode), users can select which of the 5 modules to include (`analyses=trend,latency,fasting,ingredients,risk`, default: all enabled) directly in the report builder UI. Each selected module is rendered with a concise 1–2 line explanation (`.intol-help`) plus the medical disclaimer.
 
 ---
 
