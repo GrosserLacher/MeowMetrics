@@ -38,8 +38,11 @@ All backend modules use Python's standard `sqlite3` directly (no ORM) and suppor
 |---|---|
 | `app/main.py` | FastAPI app setup, GZip/CORS middleware, auth/session/idempotency middleware, `/api/bootstrap`, core CRUD (`cats`, `manufacturers`, `foods`, `feedings`, `vomits`), CSV/legacy-PDF/DB exports, PWA index/manifest/SW serving. |
 | `app/analytics_behavior.py` | Pure-Python calculation engine (no FastAPI dependency) for all 6 Behavior & Acceptance Analytics modules (Block 2). |
-| `app/analytics_intolerance.py` | Pure-Python calculation engine (no FastAPI dependency) for all 5 Vomiting & Intolerance Analytics modules (Block 1: ingredient triggers, latency buckets, fasting detector, relative risk + Wilson bound, 7/30/90-day rolling trends). |
-| `app/analytics.py` | FastAPI router exposing `GET /api/analytics/behavior` and `GET /api/analytics/intolerance`. |
+| `app/analytics_intolerance.py` | Pure-Python calculation engine (no FastAPI dependency) for all 5 Vomiting & Intolerance Analytics modules (Block 1: ingredient triggers, latency buckets, fasting detector, relative risk + Wilson bound, 7/30/90-day rolling trends) plus 3-tier confidence & data-quality metadata. |
+| `app/analytics_quality.py` | Pure-Python engine for the 3-tier confidence traffic light, data-quality flags, `hours_since_last_stool`, and individually testable deterministic Red-Flag rules. |
+| `app/analytics.py` | FastAPI router exposing `GET /api/analytics/behavior`, `GET /api/analytics/intolerance`, and `GET /api/analytics/health-signals`. |
+| `app/events.py` | `context_events` table migration and CRUD router (`/api/events`), including optional read-only overlay merging of `vaccinations` and `treatments`. |
+| `app/gallery.py` | Chronological photo comparison timeline API (`GET /api/gallery`) across `vomits` and `findings` with `exists_on_disk` verification. |
 | `app/inventory.py` | Pantry stock tracking in integer hundredths, 3-level default portions, atomic feeding deductions/reversals, batch purchases, dynamic shopping list, movement audit log. |
 | `app/extras.py` | Species, per-kind catalogs (`food`/`snack`/`drink`), configurable vomit categories (`relevant` flag), 2–7 rating levels, default drink. |
 | `app/cats.py` | Extended pet profile fields, numeric sort reordering, and pet photo uploads. |
@@ -63,8 +66,9 @@ Schema migrations are additive and idempotent, executed sequentially at import/s
 3. `health.migrate_health()` — `cats.birthday`, `health_fields`, `health_values`, `vaccinations`, `vaccine_types`, `treatments`, `treatment_logs`.
 4. `meds.migrate_meds()` — `meds`, `med_logs`.
 5. `cats.migrate_cats()` — Extended profile columns (`breed`, `gender_fixed`, `lifestyle`, `color`, `chip_*`, `markings`, `allergies`, `conditions`, `permanent_meds`, `attending_doctor`, `photo`).
-6. `findings.migrate_findings()` — `findings` table.
-7. `vets.migrate_vets()` — `vet_clinics`, `cats.vet_clinic_id`.
+6. `findings.migrate_findings()` — `findings` table (including `straining` stool flag).
+7. `events.migrate_events()` — `context_events` table and timestamp/animal indexes.
+8. `vets.migrate_vets()` — `vet_clinics`, `cats.vet_clinic_id`.
 8. `features.migrate_features()` — `user_features` table and legacy settings migration.
 9. `inventory.migrate_inventory()` — Stock/portion columns on `manufacturers`, `foods`, `feedings`, `inventory_movements` table, and global food/snack inventory settings.
 10. `audit.migrate()` — `created_by` and `created_by_name` columns across log tables.

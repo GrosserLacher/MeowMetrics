@@ -11,8 +11,9 @@
   const LS = () => root.LOCAL_SYNC;
   const ZERO = '0000000000000-0000-0';
   const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'vomit', 'stool', 'finding', 'medical', 'vaccination',
-    'values', 'treatment', 'petinfo', 'stats', 'an_matrix', 'an_radar', 'report',
+    'values', 'treatment', 'events', 'gallery', 'petinfo', 'stats', 'an_matrix', 'an_radar', 'report',
     'an_intol_trend', 'an_intol_risk', 'an_intol_ingredients', 'an_intol_latency', 'an_intol_fasting',
+    'an_quality', 'an_redflags', 'an_events',
     'an_ranking', 'an_heatmap', 'an_fatigue', 'an_brands', 'an_rotation', 'push'];
   const UNKNOWN = ['Unbekannt', 'Unknown'];
   const TEXT_FIELDS = ['breed', 'color', 'chip_number', 'chip_location', 'markings', 'allergies', 'conditions',
@@ -52,9 +53,35 @@
       const rows = await q.all('SELECT * FROM vomits ORDER BY timestamp DESC LIMIT ?', [limit]);
       for (const r of rows) {
         r.vomit_type = r.vomit_type || 'food';
+        r.volume = r.volume || null;
+        r.consistency = r.consistency || null;
+        r.has_hair = !!r.has_hair;
+        r.has_food_pieces = !!r.has_food_pieces;
+        r.has_blood = !!r.has_blood;
+        r.has_foreign_body = !!r.has_foreign_body;
         r.recent_feedings = await R.recentFeedings(q, r.cat_name, r.timestamp);
       }
       return rows;
+    },
+
+    async contextEvents(q, limit = 2000) {
+      const cats = await q.all('SELECT id, name FROM cats');
+      const cmap = Object.fromEntries(cats.map((c) => [c.id, c.name]));
+      const rows = await q.all('SELECT * FROM context_events ORDER BY timestamp DESC, id DESC LIMIT ?', [Math.max(1, Math.min(limit, 10000))]);
+      return rows.map((r) => ({
+        id: r.id,
+        animal_id: r.animal_id == null ? null : r.animal_id,
+        animal_name: r.animal_id == null ? null : (cmap[r.animal_id] || null),
+        is_household: r.animal_id == null,
+        event_type: r.event_type,
+        title: r.title,
+        notes: r.notes || '',
+        timestamp: r.timestamp,
+        created_at: r.created_at,
+        created_by_name: r.created_by_name || null,
+        source: 'context_event',
+        readonly: false,
+      }));
     },
 
     async vomitTypes(q, hidden) {
@@ -251,6 +278,7 @@
         vets: await R.vets(q),
         vaccine_types: await R.vaccineTypes(q),
         inventory: await R.inventoryBootstrap(q),
+        context_events: await R.contextEvents(q, 2000),
       };
     },
   };
@@ -658,7 +686,17 @@
 
   /* ---------- Kot/Befunde und Fotos ---------- */
   const FIND_KINDS = ['stool', 'skin', 'wound', 'ear', 'other'];
-  const FLAGS = ['blood', 'mucus', 'worms'];
+  const FLAGS = ['blood', 'mucus', 'worms', 'straining'];
+  const VOMIT_VOLUMES = ['small', 'medium', 'large'];
+  const VOMIT_CONSISTENCIES = ['liquid', 'foamy', 'mushy', 'solid'];
+  const EVENT_TYPES = ['medication', 'deworming', 'vaccination', 'food_change', 'stress', 'vet_visit', 'other'];
+  const cleanVomitEnum = (raw, allowed, label) => {
+    const v = String(raw == null ? '' : raw).trim().toLowerCase();
+    if (!v) return null;
+    if (!allowed.includes(v)) throw new HttpError(400, `Ungültiger Wert für ${label}`);
+    return v;
+  };
+  const parseVomitFlag = (raw) => (['1', 'true', 'yes', 'on'].includes(String(raw == null ? '' : raw).trim().toLowerCase()) ? 1 : 0);
   const IMG_EXT = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif'];
   const MAX_FINDING = 12 * 1024 * 1024, MAX_PET = 8 * 1024 * 1024;
   const NOT_IMAGE = 'Nur Fotos im Format JPG, PNG, WebP oder GIF erlaubt';
@@ -1586,12 +1624,27 @@
       if (cat === undefined) throw bad422();
       const vt = fstr(f, 'vomit_type') || 'food', ts = fstr(f, 'timestamp') || nowLocal(), notes = fstr(f, 'notes') || '';
       const type = (await vomitKeys(db)).includes(vt) ? vt : 'food';
+      const vol = cleanVomitEnum(fstr(f, 'volume'), VOMIT_VOLUMES, 'volume');
+      const cons = cleanVomitEnum(fstr(f, 'consistency'), VOMIT_CONSISTENCIES, 'consistency');
+      const fHair = parseVomitFlag(fstr(f, 'has_hair'));
+      const fFood = parseVomitFlag(fstr(f, 'has_food_pieces'));
+      const fBlood = parseVomitFlag(fstr(f, 'has_blood'));
+      const fForeign = parseVomitFlag(fstr(f, 'has_foreign_body'));
       const up = fileList(f.image)[0];
       let img = null;
-      if (up) img = await putFile('vomit_' + stamp() + imgExt(up.name), await bytesOf(up));   // wie am Server: Inhalt wird nicht geprüft
+      if (up) {
+        const bytes = await bytesOf(up);
+        if (bytes.length > MAX_FINDING) throw new HttpError(413, 'Foto zu groß (max. 12 MB)');
+        const ext = extFromBytes(bytes);
+        if (!ext) throw new HttpError(400, 'Nur Fotos im Format JPG, PNG, WebP oder GIF erlaubt');
+        img = await putFile('vomit_' + stamp() + ext, bytes);
+      }
       try {
-        const r = await db.run('INSERT INTO vomits (cat_name, vomit_type, timestamp, notes, image_path, created_by, created_by_name) VALUES (?,?,?,?,?,?,?)',
-                               [cat, type, ts, notes, img, LOCAL_USER.id, LOCAL_USER.username]);
+        const r = await db.run(
+          'INSERT INTO vomits (cat_name, vomit_type, timestamp, notes, image_path, volume, consistency, ' +
+          'has_hair, has_food_pieces, has_blood, has_foreign_body, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          [cat, type, ts, notes, img, vol, cons, fHair, fFood, fBlood, fForeign, LOCAL_USER.id, LOCAL_USER.username]
+        );
         return { status: 'ok', id: r.lastId };
       } catch (e) { await dropFiles([img]); throw e; }
     });
@@ -1599,21 +1652,38 @@
     add('PUT', /^\/api\/vomits\/(\d+)$/, async ({ form, match }) => {
       const id = +match[1], f = formOf(form), cat = fstr(f, 'cat_name');
       if (cat === undefined) throw bad422();
+      const hasVol = fstr(f, 'volume') !== undefined, hasCons = fstr(f, 'consistency') !== undefined;
+      const vol = hasVol ? cleanVomitEnum(fstr(f, 'volume'), VOMIT_VOLUMES, 'volume') : null;
+      const cons = hasCons ? cleanVomitEnum(fstr(f, 'consistency'), VOMIT_CONSISTENCIES, 'consistency') : null;
       const up = fileList(f.image)[0];
       let removeOld = null, added = null;
       try {
         const out = await db.tx(async (t) => {
-          const row = await t.get('SELECT image_path, timestamp, vomit_type FROM vomits WHERE id = ?', [id]);
+          const row = await t.get('SELECT * FROM vomits WHERE id = ?', [id]);
           if (!row) throw new HttpError(404, 'Eintrag nicht gefunden');
           const vt = fstr(f, 'vomit_type') || 'food';
           const type = ((await vomitKeys(t)).includes(vt) || vt === row.vomit_type) ? vt : 'food';
+          const nVol = hasVol ? vol : row.volume;
+          const nCons = hasCons ? cons : row.consistency;
+          const fHair = fstr(f, 'has_hair') !== undefined ? parseVomitFlag(fstr(f, 'has_hair')) : (row.has_hair ? 1 : 0);
+          const fFood = fstr(f, 'has_food_pieces') !== undefined ? parseVomitFlag(fstr(f, 'has_food_pieces')) : (row.has_food_pieces ? 1 : 0);
+          const fBlood = fstr(f, 'has_blood') !== undefined ? parseVomitFlag(fstr(f, 'has_blood')) : (row.has_blood ? 1 : 0);
+          const fForeign = fstr(f, 'has_foreign_body') !== undefined ? parseVomitFlag(fstr(f, 'has_foreign_body')) : (row.has_foreign_body ? 1 : 0);
           let img = row.image_path;
           if (up) {   // neues Foto ersetzt das alte
-            img = added = await putFile('vomit_' + stamp() + imgExt(up.name), await bytesOf(up));
+            const bytes = await bytesOf(up);
+            if (bytes.length > MAX_FINDING) throw new HttpError(413, 'Foto zu groß (max. 12 MB)');
+            const ext = extFromBytes(bytes);
+            if (!ext) throw new HttpError(400, 'Nur Fotos im Format JPG, PNG, WebP oder GIF erlaubt');
+            img = added = await putFile('vomit_' + stamp() + ext, bytes);
             removeOld = row.image_path;
           } else if (fstr(f, 'remove_image') === '1') { removeOld = row.image_path; img = null; }
-          await t.run('UPDATE vomits SET cat_name = ?, vomit_type = ?, timestamp = ?, notes = ?, image_path = ? WHERE id = ?',
-                      [cat, type, fstr(f, 'timestamp') || row.timestamp, fstr(f, 'notes') || '', img, id]);
+          await t.run(
+            'UPDATE vomits SET cat_name = ?, vomit_type = ?, timestamp = ?, notes = ?, image_path = ?, ' +
+            'volume = ?, consistency = ?, has_hair = ?, has_food_pieces = ?, has_blood = ?, has_foreign_body = ? WHERE id = ?',
+            [cat, type, fstr(f, 'timestamp') || row.timestamp, fstr(f, 'notes') || '', img,
+             nVol, nCons, fHair, fFood, fBlood, fForeign, id]
+          );
           return { status: 'ok' };
         });
         await dropFiles([removeOld]);
@@ -1626,6 +1696,60 @@
       const row = await db.get('SELECT image_path FROM vomits WHERE id = ?', [id]);
       if (row) await dropFiles([row.image_path]);
       await db.run('DELETE FROM vomits WHERE id = ?', [id]);
+      return { status: 'deleted' };
+    });
+
+    /* ----- Kontext-Ereignisse ----- */
+    add('GET', /^\/api\/events$/, ({ query }) => R.contextEvents(db, num(query.limit, 2000)));
+    add('POST', /^\/api\/events$/, async ({ body }) => {
+      if (!body || typeof body !== 'object') throw bad422();
+      const et = String(body.event_type || '').trim().toLowerCase();
+      if (!EVENT_TYPES.includes(et)) throw new HttpError(400, 'Ungültiger Ereignistyp');
+      const title = String(body.title || '').trim();
+      if (!title) throw new HttpError(400, 'Titel darf nicht leer sein');
+      const aid = body.animal_id == null || body.animal_id === '' ? null : parseInt(body.animal_id, 10);
+      if (aid != null) {
+        if (!Number.isFinite(aid) || !(await db.get('SELECT 1 FROM cats WHERE id = ?', [aid]))) {
+          throw new HttpError(400, 'Tier nicht gefunden');
+        }
+      }
+      const ts = cleanTs(body.timestamp || nowLocal()), createdAt = nowLocal();
+      const r = await db.run(
+        'INSERT INTO context_events (animal_id, event_type, title, notes, timestamp, created_at, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?)',
+        [aid, et, title.slice(0, 120), String(body.notes || '').trim().slice(0, 1000), ts, createdAt, LOCAL_USER.id, LOCAL_USER.username]
+      );
+      return { id: r.lastId, status: 'ok' };
+    });
+    add('PUT', /^\/api\/events\/(\d+)$/, async ({ body, match }) => {
+      const id = +match[1];
+      if (!body || typeof body !== 'object') throw bad422();
+      const row = await db.get('SELECT * FROM context_events WHERE id = ?', [id]);
+      if (!row) throw new HttpError(404, 'Ereignis nicht gefunden');
+      const upd = {};
+      if ('animal_id' in body) {
+        const aid = body.animal_id == null || body.animal_id === '' ? null : parseInt(body.animal_id, 10);
+        if (aid != null && !(await db.get('SELECT 1 FROM cats WHERE id = ?', [aid]))) throw new HttpError(400, 'Tier nicht gefunden');
+        upd.animal_id = aid;
+      }
+      if ('event_type' in body) {
+        const et = String(body.event_type || '').trim().toLowerCase();
+        if (!EVENT_TYPES.includes(et)) throw new HttpError(400, 'Ungültiger Ereignistyp');
+        upd.event_type = et;
+      }
+      if ('title' in body) {
+        const t = String(body.title || '').trim();
+        if (!t) throw new HttpError(400, 'Titel darf nicht leer sein');
+        upd.title = t.slice(0, 120);
+      }
+      if ('notes' in body) upd.notes = String(body.notes || '').trim().slice(0, 1000);
+      if ('timestamp' in body) upd.timestamp = cleanTs(body.timestamp);
+      const ks = Object.keys(upd);
+      if (ks.length) await db.run(`UPDATE context_events SET ${ks.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...ks.map((k) => upd[k]), id]);
+      return { status: 'ok' };
+    });
+    add('DELETE', /^\/api\/events\/(\d+)$/, async ({ match }) => {
+      const r = await db.run('DELETE FROM context_events WHERE id = ?', [+match[1]]);
+      if (!r.changes) throw new HttpError(404, 'Ereignis nicht gefunden');
       return { status: 'deleted' };
     });
 

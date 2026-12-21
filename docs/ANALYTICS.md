@@ -71,6 +71,27 @@ GET /api/analytics/intolerance?kind=food&animal_id=1&days=30&hide_deleted=false&
 
 ### Vet Report Export Integration (`app/report.py` & `app/static/local/report.js`)
 - Whenever `vomit` is included in `/api/export/report` or `/api/export/report.pdf` (both `split` and `mixed` modes, DE and EN, server and local Android mode), users can select which of the 5 modules to include (`analyses=trend,latency,fasting,ingredients,risk`, default: all enabled) directly in the report builder UI. Each selected module is rendered with a concise 1–2 line explanation (`.intol-help`) plus the medical disclaimer.
+- Additionally, `GET /api/export/vet-summary` and `/api/export/vet-summary.pdf` generate a dedicated **1-page A4 vet briefing per pet** (30/90 days) combining weight delta, active meds/vaccines, Top-3 suspects with `n` & confidence label, 7/30/90-day vomiting/stool frequencies, `hours_since_last_stool`, red-flag alerts, and context events (including read-only vaccinations & treatments). *(Note: porting the 1-page summary & red-flag engine to `app/static/local/report.js` for local-only Android mode is tracked as a clean follow-up.)*
+
+---
+
+## Part C: Data Quality, Confidence Traffic Light & Red-Flag Engine (`app/analytics_quality.py`)
+
+### 1. Confidence Traffic Light (`compute_confidence`)
+- `low` (`niedrig`): `n < 5` or unassigned (`Unbekannt`)
+- `medium` (`mittel`): `5 <= n < 15`
+- `high` (`hoch`): `n >= 15`
+- Returned on every item in `ingredients.items`, `relative_risk.by_food`, and `relative_risk.by_brand` (alongside backwards-compatible `low_sample` and `reliability`), plus as `data_quality.overall_confidence`.
+
+### 2. Data-Quality Flags (`compute_data_quality`)
+Tracks `unknown_cat_share_pct` (vomit/finding entries without animal assignment), `invalid_timestamp_count`, and `negative_latency_deltas` (vomiting logged before a meal within the lookahead check).
+
+### 3. Deterministic Red-Flag Rules (`GET /api/analytics/health-signals`)
+Non-diagnostic, individually unit-tested rules that transparently cite their triggering entry:
+1. **Blood / Foreign Body (7-day window):** `vomits.has_blood == 1`, `vomits.has_foreign_body == 1`, or `findings` (`kind = 'stool'`) with `blood` in `details`.
+2. **Frequent Vomiting (`≥ 3` in 24 h, configurable):** Evaluates **all** vomiting categories for a pet within 24 hours.
+3. **Food Refusal (`> 24 h`, configurable):** Triggers if no `food`/`snack` entry with `rating > 1` occurred within 24 h, guarded by a 7-day activity check (at least 1 feeding in the last 7 days) to avoid false alarms.
+4. **No Logged Stool (`> 48 h`, configurable):** Computed via `hours_since_last_stool` on `findings` (`kind = 'stool'`); triggers **only** if stool logging is active for that pet (`≥ 2` stool entries in the last 14 days).
 
 ---
 

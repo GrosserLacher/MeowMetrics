@@ -1,16 +1,16 @@
-/* views/history.js – Verlauf (Liste + Filter) und Bericht-Export (Auswertung liegt in views/analytics.js) */
-const histKinds=()=>[['f','Fütterungen',ft('food')||ft('snack')||ft('drink')],['m','Präparate',ft('meds')],['v','Spucken',ft('vomit')],['s','Kot',ft('stool')],['b','Auffälligkeiten',ft('finding')]].filter(x=>x[2]);
-const histSubs=()=>[['list','Verlauf','list'],ft('stats')?['stats','Auswertung','chart']:null,ft('report')?['report','Bericht','file']:null].filter(Boolean);
+/* views/history.js – Verlauf (Liste + Filter), Foto-Timeline (views/gallery.js) und Bericht-Export (Auswertung liegt in views/analytics.js) */
+const histKinds=()=>[['f','Fütterungen',ft('food')||ft('snack')||ft('drink')],['m','Präparate',ft('meds')],['v','Spucken',ft('vomit')],['s','Kot',ft('stool')],['b','Auffälligkeiten',ft('finding')],['e','Ereignisse',ft('events')]].filter(x=>x[2]);
+const histSubs=()=>[['list','Verlauf','list'],ft('stats')?['stats','Auswertung','chart']:null,(ft('gallery')&&(ft('vomit')||ft('stool')||ft('finding')))?['gallery','Fotos','image']:null,ft('report')?['report','Bericht','file']:null].filter(Boolean);
 function vHist(){
   const subs=histSubs();if(!subs.some(x=>x[0]==S.hist))S.hist='list';
   let o=subs.length>1?seg(subs,S.hist,'hsub'):'';
-  return o+(S.hist=='stats'?vStats():S.hist=='report'?vReport():vList())}
+  return o+(S.hist=='stats'?vStats():S.hist=='gallery'&&typeof vGallery=='function'?vGallery():S.hist=='report'?vReport():vList())}
 A.hsub=d=>{S.hist=d.v};
 const hasHidden=()=>CATS.length>0;
 function vList(){
   const f=S.fl,ks=histKinds(),ok=k=>ks.some(x=>x[0]==k);
-  const it=[...B.filter(b=>ok('f')).map(b=>({k:'f',ts:b.ts,x:b})),...MG.filter(()=>ok('m')).map(m=>({k:'m',ts:m.ts,x:m})),...V.filter(()=>ok('v')).map(v=>({k:'v',ts:v.ts,x:v})),...FD.filter(x=>ok(x.kind=='stool'?'s':'b')).map(x=>({k:x.kind=='stool'?'s':'b',ts:x.ts,x}))]
-   .filter(i=>f.kind=='all'||i.k==f.kind).filter(i=>f.cat=='all'||(i.k=='f'?f.cat in i.x.cats:i.k=='m'?i.x.cats.includes(f.cat):i.x.cat==f.cat)).sort((a,b)=>b.ts-a.ts);
+  const it=[...B.filter(b=>ok('f')).map(b=>({k:'f',ts:b.ts,x:b})),...MG.filter(()=>ok('m')).map(m=>({k:'m',ts:m.ts,x:m})),...V.filter(()=>ok('v')).map(v=>({k:'v',ts:v.ts,x:v})),...FD.filter(x=>ok(x.kind=='stool'?'s':'b')).map(x=>({k:x.kind=='stool'?'s':'b',ts:x.ts,x})),...EV.filter(()=>ok('e')).map(e=>({k:'e',ts:e.ts,x:e}))]
+   .filter(i=>f.kind=='all'||i.k==f.kind).filter(i=>f.cat=='all'||(i.k=='f'?f.cat in i.x.cats:i.k=='m'?i.x.cats.includes(f.cat):i.k=='e'?(i.x.animal_id==null||i.x.animal_name==f.cat):i.x.cat==f.cat)).sort((a,b)=>b.ts-a.ts);
   let o=`<div class="filters"><div class="chips scroll">${chip('hfc','all',f.cat=='all','Alle Tiere')}${CATS.map(c=>achip(c.name,f.cat==c.name,'hfc')).join('')}</div>
   <div class="chips scroll">${chip('hfk','all',f.kind=='all','Alle')}${ks.map(([k,l])=>chip('hfk',k,f.kind==k,l)).join('')}</div>
   ${CATS.length?swc('data-hd','Gelöschte Tiere ausblenden',HD):''}</div>`;
@@ -27,8 +27,18 @@ function histItem(i){const x=i.x;
   if(i.k=='m')return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti">${ico('pill',18)}</span><div><b>${esc(x.med)}${x.dose?' · '+esc(x.dose):''}</b><div class="muted">Präparat · ${fmt(x.ts)}${byT(x)}</div></div></div>${acts('m',x.id)}</div>
     <div class="chips">${x.cats.map(c=>pill(esc(c))).join('')}${x.wf?pill('mit Fütterung','ok'):pill('ohne Fütterung')}</div>${x.note?`<p class="muted">${esc(x.note)}</p>`:''}</article>`;
   if(i.k=='v'){const l=rel(x)?lk(x):[],t=vtl(x.type);
+    const vm=[];
+    const vl={small:'Klein',medium:'Mittel',large:'Groß'},cl={liquid:'Flüssig',foamy:'Schaumig',mushy:'Breiig',solid:'Fest'};
+    if(x.volume&&vl[x.volume])vm.push(pill(vl[x.volume]));
+    if(x.consistency&&cl[x.consistency])vm.push(pill(cl[x.consistency]));
+    if(x.has_hair)vm.push(pill('Haare'));
+    if(x.has_food_pieces)vm.push(pill('Futterstücke'));
+    if(x.has_blood)vm.push(pill('Blut','bad'));
+    if(x.has_foreign_body)vm.push(pill('Fremdkörper','bad'));
     return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti bad">${ico('drop',18)}</span><div><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b> · ${esc(x.cat)}<div class="muted">${fmt(x.ts)}${byT(x)}${x.note?' · '+esc(x.note):''}</div></div></div>${acts('v',x.id)}</div>
-    ${x.img?`<img class="thumb" src="${esc(x.img)}" alt="Foto" data-a="zoom" data-src="${esc(x.img)}">`:''}${rel(x)?(l.length?`<div class="warnbox"><b>Mahlzeiten in den 12 h davor:</b><br>${l.map(b=>`${hm(b.ts)} ${esc(b.food)}`).join('<br>')}</div>`:'<div class="infobox">Keine Mahlzeit in den 12 h davor.</div>'):''}</article>`}
+    ${vm.length?`<div class="chips">${vm.join('')}</div>`:''}${x.img?`<img class="thumb" src="${esc(x.img)}" alt="Foto" data-a="zoom" data-src="${esc(x.img)}" onerror="this.style.display='none'">`:''}${rel(x)?(l.length?`<div class="warnbox"><b>Mahlzeiten in den 12 h davor:</b><br>${l.map(b=>`${hm(b.ts)} ${esc(b.food)}`).join('<br>')}</div>`:'<div class="infobox">Keine Mahlzeit in den 12 h davor.</div>'):''}</article>`}
+  if(i.k=='e'){const lbl=typeof evTypeLabel=='function'?evTypeLabel(x.event_type):x.event_type;
+    return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti ok">${ico('clock',18)}</span><div><b>${esc(x.title)}</b> ${pill(esc(lbl),'ok')}<div class="muted">${esc(x.animal_name||'Haushalt')} · ${fmt(x.ts)}${byT(x)}</div></div></div>${acts('e',x.id)}</div>${x.note?`<p class="muted">${esc(x.note)}</p>`:''}</article>`}
   const st=x.kind=='stool',b=st?BR[(x.bristol||4)-1]:null;
   return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti">${ico(st?'stool':'eye',18)}</span><div><b>${st?'Kot · Bristol '+x.bristol:FK[x.kind][0]}</b> ${st?pill(b[2],'r'+brc(x.bristol)):''}<div class="muted">${esc(x.cat)} · ${fmt(x.ts)}${byT(x)}${x.loc?' · '+esc(x.loc):''}</div></div></div>${acts(st?'s':'b',x.id)}</div>
   ${x.flags.length?`<div class="chips">${x.flags.map(k=>pill(FL[k]||esc(k),'r1')).join('')}</div>`:''}${x.note?`<p class="muted">${esc(x.note)}</p>`:''}${thumbsH(x)}</article>`}
@@ -41,7 +51,12 @@ const RPANA=()=>RPAN.filter(([,,fk])=>ft(fk));
 const hasUnk=()=>V0.some(v=>v.cat=='Unbekannt')||FD0.some(f=>f.cat=='Unbekannt');
 function rpInit(){if(!S.rp)S.rp={k:Object.fromEntries(RPK.map(([k])=>[k,1])),an:Object.fromEntries(RPAN.map(([k])=>[k,1])),x:{},u:1,days:30,cust:0,from:'',to:'',mix:0};if(!S.rp.an)S.rp.an=Object.fromEntries(RPAN.map(([k])=>[k,1]))}
 function vReport(){rpInit();const r=S.rp,td=nowIso().slice(0,10),all=CATS.every(c=>!r.x[c.id]),anList=r.k.vomit&&ft('vomit')?RPANA():[];
-  return card('Bericht zusammenstellen',`<p class="muted">Wähle Kategorien, Tiere und Zeitraum. Der Bericht kann als PDF gespeichert, gedruckt oder per E-Mail an die Praxis gesendet werden. Das Alter eines Tieres steht einmal im Tierkopf (Stand: heute).</p>
+  const vp=S.vp||(S.vp={animal:'all',days:30});
+  const onePagerCard=BACKEND.local?'':`<section class="card"><div class="row between nowrap an-head" style="margin-bottom:10px"><h2>Tierarzt-1-Seiten-Anamnesebogen</h2>${typeof anInfoBtn=='function'?anInfoBtn('vetsummary','Tierarzt-1-Seiten-Anamnesebogen'):''}</div><p class="muted">Kompakter A4-Snapshot (1 Seite pro Tier) mit Gewichtsverlauf, aktiven Medikamenten, Top-3-Verdächtigen inkl. Konfidenz, Spuck-/Kot-Frequenz, Red-Flags und Ereignissen.</p>
+  <div class="lbl">Tier</div><div class="chips">${chip('vpa','all',vp.animal=='all','Alle Tiere')}${CATS.map(c=>chip('vpa',String(c.id),String(vp.animal)==String(c.id),esc(c.name))).join('')}</div>
+  <div class="lbl" style="margin-top:10px">Zeitraum</div><div class="chips">${chip('vpd','30',vp.days==30,'30 Tage')}${chip('vpd','90',vp.days==90,'90 Tage')}</div>
+  <div class="row" style="margin-top:12px"><button class="btn primary" data-a="vpprint">${ico('printer',16)} 1-Seiten-Bogen drucken</button><button class="btn ghost" data-a="vppdf">${ico('download',16)} Als PDF laden</button></div></section>`;
+  return onePagerCard+card('Detailbericht zusammenstellen',`<p class="muted">Wähle Kategorien, Tiere und Zeitraum. Der Bericht kann als PDF gespeichert, gedruckt oder per E-Mail an die Praxis gesendet werden. Das Alter eines Tieres steht einmal im Tierkopf (Stand: heute).</p>
   <div class="lbl">Kategorien</div><div class="chips">${RPKA().map(([k,l])=>chip('rpk',k,r.k[k],l)).join('')}</div>
   ${anList.length?`<div class="lbl" style="margin-top:14px">Auswertungen im Bericht (Spucken)</div><div class="chips">${anList.map(([k,l])=>chip('rpan',k,r.an[k],l)).join('')}</div>`:''}
   <div class="lbl" style="margin-top:14px">Tiere</div><div class="chips">${chip('rpall','',all,'Alle Tiere')}${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}</div>
@@ -54,6 +69,11 @@ A.rpan=d=>{S.rp.an[d.v]=S.rp.an[d.v]?0:1};
 A.rpa=d=>{if(d.v=='Unbekannt'){S.rp.u=S.rp.u?0:1;return}const c=catByName(d.v);if(c)S.rp.x[c.id]=S.rp.x[c.id]?0:1};
 A.rpall=()=>{const all=CATS.every(c=>!S.rp.x[c.id]);CATS.forEach(c=>{S.rp.x[c.id]=all?1:0});S.rp.u=all?0:1};
 A.rpd=d=>{S.rp.days=+d.v;S.rp.cust=0};
+A.vpa=d=>{S.vp.animal=d.v};
+A.vpd=d=>{S.vp.days=+d.v};
+const vpQuery=()=>{const vp=S.vp||{animal:'all',days:30};const q=new URLSearchParams({days:String(vp.days==90?90:30),lang:LANG,cc:CATS.map(c=>c.id+'-'+ccol(c).slice(1)).join(',')});if(vp.animal&&vp.animal!='all')q.set('animal_id',String(vp.animal));return q.toString()};
+A.vpprint=()=>{window.open(BACKEND.url('/api/export/vet-summary?'+vpQuery()+'&autoprint=1'),'_blank');return false};
+A.vppdf=()=>{download('/api/export/vet-summary.pdf?'+vpQuery(),'vet_summary_'+new Date().toISOString().slice(0,10)+'.pdf');return false};
 A.rpc=()=>{const r=S.rp;if(!r.cust){r.from=r.from||new Date(Date.now()-(Math.max(1,r.days)-1)*864e5-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);r.to=r.to||nowIso().slice(0,10)}r.cust=r.cust?0:1};
 A.rpgo=()=>{const r=S.rp,k=RPKA().map(x=>x[0]).filter(x=>r.k[x]),an=CATS.filter(c=>!r.x[c.id]),u=r.u&&hasUnk()?1:0;
   if(!k.length)return toast('Bitte mindestens eine Kategorie wählen');if(!an.length&&!u)return toast('Bitte mindestens ein Tier wählen');

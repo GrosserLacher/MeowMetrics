@@ -121,11 +121,62 @@ const AN_INFO = {
       'Ereignisse ohne dokumentierte vorherige Mahlzeit werden sauber als „ohne vorherige Mahlzeit“ ausgewiesen und nicht als lange Pause verfälscht.',
       AN_DISCLAIMER
     ]
+  },
+  redflags: {
+    title: 'Red-Flag-Checkliste & Kot-Abstand',
+    lines: [
+      'Regelbasierte, deterministische Warnsignale ohne medizinische Diagnose: Blut/Fremdkörper (7 Tage), ≥ 3× Spucken in 24 h, keine positive Fütterung > 24 h (bei aktiver Fütterung in den letzten 7 Tagen) sowie kein Kotabsatz > 48 h (nur wenn das Kot-Log aktiv genutzt wird: ≥ 2 Einträge in 14 Tagen).',
+      'Jeder Hinweis nennt transparent den konkreten Datenpunkt, der ihn ausgelöst hat.',
+      AN_DISCLAIMER
+    ]
+  },
+  quality: {
+    title: 'Datenqualitäts- & Konfidenz-Ampel',
+    lines: [
+      'Schützt vor Fehlinterpretationen bei kleinen Stichproben: niedrig (n < 5 oder ohne Tierzuordnung), mittel (5 ≤ n < 15), hoch (n ≥ 15).',
+      'Prüft zusätzlich den Anteil an Einträgen ohne Tierzuordnung („Unbekannt“), fehlende/ungültige Zeitstempel sowie negative Latenz-Deltas.'
+    ]
+  },
+  events: {
+    title: 'Event-Overlays im Zeitstrahl',
+    lines: [
+      'Legt Kontext-Ereignisse (Futterwechsel, Wurmkur, Medikament, Stress-Event, Tierarztbesuch) sowie bestehende Impfungen und Behandlungen zeitlich über deine Auswertungen.',
+      'Haushalts-Ereignisse gelten für alle Tiere und erscheinen auch im Tierarzt-1-Seiten-Anamnesebogen.'
+    ]
+  },
+  gallery: {
+    title: 'Foto-Vergleichs-Timeline',
+    lines: [
+      'Zeigt alle Spuck- und Kot-Fotos chronologisch an (optional auch Haut-, Wund- und Ohren-Befunde über den Typ-Filter) – ideal für das Tierarztgespräch.',
+      'Tippe auf ein Foto für die Vollbild-Ansicht oder wähle zwei Fotos über „Vergleichen“, um sie direkt nebeneinander anzuzeigen.'
+    ]
+  },
+  vetsummary: {
+    title: 'Tierarzt-1-Seiten-Anamnesebogen',
+    lines: [
+      'Erzeugt automatisch ein kompaktes A4-Blatt pro Tier (30 oder 90 Tage) mit Gewichtsverlauf, aktiven Medikamenten/Impfungen, Top-3-Verdächtigen inkl. Konfidenz (n), Spuck-/Kot-Frequenz, Red-Flags und Kontext-Ereignissen.',
+      'Fotos werden aus Platz- und Datenschutzgründen nicht mitgedruckt; stattdessen erscheint ein Hinweis auf die Anzahl der Fotos in der App-Galerie.'
+    ]
+  },
+  vomit_meta: {
+    title: 'Optionale Spuck-Metadaten',
+    lines: [
+      'Mit den Schnell-Chips hältst du Menge, Konsistenz und Auffälligkeiten (Haare, Futterstücke, Blut, Fremdkörper) ohne Tipparbeit fest.',
+      'Alle Felder sind optional. „Blut“ und „Fremdkörper“ lösen automatisch einen Red-Flag-Hinweis aus und erscheinen im Verlauf, in der Foto-Timeline und im Tierarzt-1-Pager.'
+    ]
+  },
+  stool_quick: {
+    title: '1-Tap Kot-Log',
+    lines: [
+      'Ein Tipp auf Normal (Bristol 4), Weich (5), Flüssig (7) oder Hart (1) speichert den Kotabsatz sofort mit der aktuellen Uhrzeit.',
+      'Daraus berechnet die App u. a. die Stunden seit dem letzten Kotabsatz und erkennt – sobald das Kot-Log aktiv genutzt wird – Pausen über 48 Stunden.'
+    ]
   }
 };
 
 const AN = { mem: {}, inflight: {} };
 const AN_INT = { mem: {}, inflight: {} };
+const AN_SIG = { mem: {}, inflight: {} };
 
 const anClientTz = () => {
   try {
@@ -281,6 +332,70 @@ const AN_BEH_FKEYS = ['an_ranking', 'an_heatmap', 'an_fatigue', 'an_brands', 'an
 const anAnyIntolOn = () => ft('vomit') && AN_INTOL_FKEYS.some(ft);
 const anAnyBehOn = () => AN_BEH_FKEYS.some(ft);
 
+function anSigKey(opts) {
+  const aid = opts && opts.animalId != null ? String(opts.animalId) : 'all';
+  const d = (opts && opts.days) || '30';
+  return `${aid}|${d}`;
+}
+
+async function anSigFetch(opts, force) {
+  if (BACKEND.local || !ME) return null;
+  const key = anSigKey(opts);
+  const existing = AN_SIG.mem[key];
+  if (!force && existing && !existing.stale && !existing.loading) return existing;
+  if (AN_SIG.inflight[key]) return AN_SIG.inflight[key];
+
+  AN_SIG.mem[key] = { ...(existing || {}), loading: true };
+  const q = new URLSearchParams({
+    days: (opts && opts.days) || '30',
+    include_health_events: 'true',
+    tz: anClientTz(),
+  });
+  if (opts && opts.animalId != null) q.set('animal_id', String(opts.animalId));
+
+  const p = (async () => {
+    try {
+      const data = await API('GET', '/api/analytics/health-signals?' + q.toString());
+      const entry = { data, offline: false, cachedAt: Date.now(), stale: false, loading: false, missingCache: false };
+      AN_SIG.mem[key] = entry;
+      anWriteIdb('sig:' + key, data);
+      return entry;
+    } catch (e) {
+      if (e && e.offline) {
+        const hit = await anReadIdb('sig:' + key);
+        if (hit && hit.data) {
+          const entry = { data: hit.data, offline: true, cachedAt: hit.cachedAt || Date.now(), stale: false, loading: false, missingCache: false };
+          AN_SIG.mem[key] = entry;
+          return entry;
+        }
+        const entry = { data: null, offline: true, cachedAt: 0, stale: false, loading: false, missingCache: true };
+        AN_SIG.mem[key] = entry;
+        return entry;
+      }
+      const entry = { ...(existing || {}), loading: false, stale: false, error: (e && e.message) || 'Fehler' };
+      AN_SIG.mem[key] = entry;
+      return entry;
+    } finally {
+      delete AN_SIG.inflight[key];
+      if (ME && (S.tab === 'today' || (S.tab === 'hist' && S.hist === 'stats'))) {
+        render();
+      }
+    }
+  })();
+  AN_SIG.inflight[key] = p;
+  return p;
+}
+
+function anSigGet(opts) {
+  if (BACKEND.local) return { localOnly: true };
+  const key = anSigKey(opts);
+  const entry = AN_SIG.mem[key];
+  if (!entry || (entry.stale && !entry.loading)) {
+    anSigFetch(opts, false);
+  }
+  return AN_SIG.mem[key] || { loading: true };
+}
+
 function anGet(opts) {
   if (BACKEND.local) return { localOnly: true };
   const key = anKey(opts);
@@ -305,22 +420,32 @@ function anIntGet(opts) {
 function anInvalidate(isOnline) {
   Object.values(AN.mem).forEach(x => { if (x) x.stale = true; });
   Object.values(AN_INT.mem).forEach(x => { if (x) x.stale = true; });
+  Object.values(AN_SIG.mem).forEach(x => { if (x) x.stale = true; });
   if (BACKEND.local || !ME) return;
+  if (isOnline && S.tab === 'today') {
+    anSigFetch({ animalId: null, days: '30' }, true);
+  }
   if (isOnline && S.tab === 'hist' && S.hist === 'stats') {
     const opts = anCurrentOpts();
     anFetch(opts, true);
     if (anAnyIntolOn()) anIntFetch(opts, true);
+    anSigFetch(opts, true);
   }
 }
 
 function anReconnect() {
   Object.values(AN.mem).forEach(x => { if (x) x.stale = true; });
   Object.values(AN_INT.mem).forEach(x => { if (x) x.stale = true; });
+  Object.values(AN_SIG.mem).forEach(x => { if (x) x.stale = true; });
   if (BACKEND.local || !ME) return;
+  if (S.tab === 'today') {
+    anSigFetch({ animalId: null, days: '30' }, true);
+  }
   if (S.tab === 'hist' && S.hist === 'stats') {
     const opts = anCurrentOpts();
     anFetch(opts, true);
     if (anAnyIntolOn()) anIntFetch(opts, true);
+    anSigFetch(opts, true);
   }
 }
 
@@ -375,6 +500,11 @@ const anPct = v => v == null ? '–' : Math.round(v * 100) + ' %';
 const anPctDirect = v => v == null ? '–' : nf(Math.round(v * 10) / 10) + ' %';
 const anCls = norm => norm == null ? 'neutral' : norm >= 0.72 ? 'good' : norm >= 0.42 ? 'ok' : 'bad';
 const anRiskCls = pct => pct == null ? 'neutral' : pct >= 25 ? 'bad' : pct >= 10 ? 'ok' : 'good';
+const anConfBadge = (level, n) => {
+  const cls = level === 'high' ? 'good' : level === 'medium' ? 'ok' : 'neutral';
+  const lbl = level === 'high' ? 'hoch' : level === 'medium' ? 'mittel' : 'niedrig';
+  return pill(`Konfidenz ${lbl} · n=${n}`, cls);
+};
 const anFmtStamp = iso => {
   if (!iso) return '–';
   const d = new Date(iso);
@@ -528,7 +658,7 @@ function vAnIntolRisk(id) {
       return `<div class="an-int-row">
         <div class="row between top">
           <div class="grow">${title}</div>
-          <div class="row an-pills">${rateBadge}${x.low_sample ? pill(`Geringe Fallzahl (< ${minS})`, 'neutral') : ''}</div>
+          <div class="row an-pills">${rateBadge}${x.confidence ? anConfBadge(x.confidence, x.feeding_count) : ''}${x.low_sample ? pill(`Geringe Fallzahl (< ${minS})`, 'neutral') : ''}</div>
         </div>
         ${x.rate_pct != null ? `<div class="bar"><i style="width:${barW.toFixed(1)}%;background:var(--${cls === 'neutral' ? 'ok' : cls})"></i></div>` : ''}
         <div class="muted fine" style="margin-top:4px">${x.rate_per_10_feedings != null ? `${nf(x.rate_per_10_feedings)} je 10 Fütterungen · ` : ''}${anPctDirect(x.rate_pct)}${x.vomit_count > 0 ? ` · Wilson-Untergrenze: ${anPctDirect(x.wilson_lower_pct)}` : ''}</div>
@@ -560,7 +690,7 @@ function vAnIntolIngredients(id) {
       return `<div class="an-int-row">
         <div class="row between top">
           <div class="grow"><b>${esc(lbl)}</b>${x.food_examples && x.food_examples.length ? `<div class="muted fine" style="margin:2px 0 0">${esc(x.food_examples.join(', '))}</div>` : ''}</div>
-          <div class="row an-pills">${pill(anPctDirect(x.vomit_rate_pct), cls)}${liftPill}${x.low_sample ? pill(`Geringe Fallzahl (< ${minS})`, 'neutral') : ''}</div>
+          <div class="row an-pills">${pill(anPctDirect(x.vomit_rate_pct), cls)}${liftPill}${x.confidence ? anConfBadge(x.confidence, x.feeding_count) : ''}${x.low_sample ? pill(`Geringe Fallzahl (< ${minS})`, 'neutral') : ''}</div>
         </div>
         ${x.vomit_rate_pct != null ? `<div class="bar"><i style="width:${barW.toFixed(1)}%;background:var(--${cls})"></i></div>` : ''}
         <div class="muted fine" style="margin-top:4px">${x.vomit_count}× Spucken / ${x.feeding_count} Fütterungen</div>
@@ -936,8 +1066,69 @@ function vAnMatrixAndRadar() {
   return o;
 }
 
+/* ---------- Neue minimierbare Karten: Red-Flags, Datenqualität & Event-Overlays ---------- */
+function vAnRedFlags(sig) {
+  const rf = (sig && sig.red_flags) || { has_red_flags: false, count: 0, alerts: [] };
+  const sm = (sig && sig.stool_metrics) || [];
+  const en = LANG === 'en';
+  const meta = rf.has_red_flags ? pill(`${rf.count} Warnsignal${rf.count === 1 ? '' : 'e'}`, 'bad') : pill('Unauffällig', 'good');
+
+  let body = '';
+  if (rf.has_red_flags) {
+    body += `<div class="warnbox" style="margin-bottom:10px"><b>Bitte tierärztliche Abklärung erwägen</b></div>`;
+    body += `<div class="rows">${rf.alerts.map(a => `<div class="li"><span class="grow"><b>${esc(en ? a.title_en : a.title_de)}</b><small class="muted">${esc(en ? a.detail_en : a.detail_de)}</small></span>${pill(a.severity === 'high' ? 'Dringend' : 'Prüfen', a.severity === 'high' ? 'bad' : 'ok')}</div>`).join('')}</div>`;
+  } else {
+    body += '<p class="muted">Aktuell wurden keine Red-Flag-Warnsignale ausgelöst.</p>';
+  }
+
+  if (sm.length && ft('stool')) {
+    body += `<div class="lbl" style="margin-top:12px">Kot-Abstand pro Tier</div><div class="rows">${sm.map(x => {
+      const hrs = x.hours_since_last_stool;
+      const badge = hrs == null ? pill('Noch kein Eintrag', 'neutral')
+        : pill(`vor ${nf(hrs)} h`, hrs > 48 && x.stool_log_active ? 'bad' : 'good');
+      return `<div class="li"><span class="grow"><b>${esc(x.cat_name)}</b><small class="muted">7 T.: ${x.count_7d} · 30 T.: ${x.count_30d}${x.stool_log_active ? ' · Kot-Log aktiv' : ''}</small></span>${badge}</div>`;
+    }).join('')}</div>`;
+  }
+  body += `<p class="muted fine" style="margin-top:8px">${esc(en ? (rf.disclaimer_en || AN_DISCLAIMER) : (rf.disclaimer_de || AN_DISCLAIMER))}</p>`;
+  return cardInfo('Red-Flag-Checkliste & Kot-Abstand', 'redflags', body, '', 'an-redflags', meta);
+}
+
+function vAnDataQuality(id, sig) {
+  const dq = (id && id.data_quality) || (sig && sig.data_quality);
+  if (!dq) return '';
+  const meta = anConfBadge(dq.overall_confidence, dq.total_feedings || 0);
+  const en = LANG === 'en';
+  let body = `<div class="kpis an-kpis">
+    <div class="card flat"><b>${dq.total_feedings || 0}</b><span class="muted">Fütterungen</span></div>
+    <div class="card flat"><b>${anPctDirect(dq.unknown_cat_share_pct)}</b><span class="muted">Ohne Tier („Unbekannt“)</span></div>
+    <div class="card flat"><b>${(dq.invalid_timestamp_count || 0) + (dq.negative_delta_count || 0)}</b><span class="muted">Zeitstempel-Hinweise</span></div>
+  </div>`;
+  if (dq.flags && dq.flags.length) {
+    body += `<div class="rows" style="margin-top:10px">${dq.flags.map(fl => `<div class="li"><span class="grow">${esc(en ? fl.message_en : fl.message_de)}</span>${pill(fl.severity === 'warn' ? 'Prüfen' : 'Info', fl.severity === 'warn' ? 'ok' : 'neutral')}</div>`).join('')}</div>`;
+  } else {
+    body += '<p class="muted fine" style="margin-top:8px">Keine Datenqualitäts-Auffälligkeiten im gewählten Zeitraum.</p>';
+  }
+  return cardInfo('Datenqualitäts- & Konfidenz-Ampel', 'quality', body, '', 'an-quality', meta);
+}
+
+function vAnEventOverlays(sig) {
+  const list = (sig && sig.events) || [];
+  const meta = list.length ? pill(`${list.length} Ereignisse`, 'neutral') : '';
+  let body = `<div class="row between" style="margin-bottom:8px"><span class="muted fine">Kontext-Ereignisse inkl. Impfungen &amp; Behandlungen im Zeitraum</span>${ft('events') ? `<button type="button" class="chip sm" data-a="m_event">${ico('plus', 13)} Ereignis</button>` : ''}</div>`;
+  if (!list.length) {
+    body += '<p class="muted">Noch keine Kontext-Ereignisse im gewählten Zeitraum.</p>';
+  } else {
+    body += `<div class="rows">${list.slice(0, 15).map(ev => {
+      const lbl = typeof evTypeLabel === 'function' ? evTypeLabel(ev.event_type) : ev.event_type;
+      const who = ev.is_household ? 'Haushalt' : (ev.animal_name || 'Tier');
+      return `<div class="li"><span class="grow"><b>${esc(ev.title)}</b><small class="muted">${esc(who)} · ${esc(anFmtStamp(ev.timestamp))}${ev.notes ? ' · ' + esc(ev.notes) : ''}</small></span>${pill(esc(lbl), ev.readonly ? 'neutral' : 'ok')}</div>`;
+    }).join('')}</div>`;
+  }
+  return cardInfo('Event-Overlays im Zeitstrahl', 'events', body, '', 'an-events', meta);
+}
+
 /* ---------- Hauptansicht Auswertung ---------- */
-const AN_ALL_KEYS = ['intol_trend', 'intol_risk', 'intol_ingredients', 'intol_latency', 'intol_fasting', 'ranking', 'heatmap', 'fatigue', 'brands', 'rotation', 'matrix', 'radar'];
+const AN_ALL_KEYS = ['redflags', 'quality', 'events', 'intol_trend', 'intol_risk', 'intol_ingredients', 'intol_latency', 'intol_fasting', 'ranking', 'heatmap', 'fatigue', 'brands', 'rotation', 'matrix', 'radar'];
 
 function vStats() {
   const baseKs = ['food', 'snack', 'drink'].filter(ft);
@@ -960,6 +1151,7 @@ function vStats() {
   const opts = anCurrentOpts();
   const entry = anGet(opts);
   const intEntry = mode === 'pet' && intolOn ? anIntGet(opts) : null;
+  const sigEntry = mode === 'pet' && (ft('an_redflags') || ft('an_quality') || ft('an_events')) ? anSigGet(opts) : null;
 
   if (entry && entry.localOnly) {
     if (intolOn || behOn) o += anLocalOnlyCard();
@@ -994,9 +1186,14 @@ function vStats() {
       <div class="card"><div class="row between nowrap" style="justify-content:center;gap:4px"><b>${esc(trendVal)}</b>${anInfoBtn('trend', 'Geschmacks-Trend')}</div><span class="muted">Trend (${d.trends ? d.trends.window_days : 30} T.)</span></div>
     </div>`;
 
-    if (intolOn) {
+    if (intolOn || ft('an_redflags') || ft('an_quality') || ft('an_events')) {
       o += secHead('Spuck- &amp; Unverträglichkeits-Analytics');
-      if (intEntry && intEntry.data) {
+      if (sigEntry && sigEntry.data) {
+        if (ft('an_redflags')) o += vAnRedFlags(sigEntry.data);
+        if (ft('an_quality')) o += vAnDataQuality(intEntry && intEntry.data, sigEntry.data);
+        if (ft('an_events')) o += vAnEventOverlays(sigEntry.data);
+      }
+      if (intolOn && intEntry && intEntry.data) {
         const id = intEntry.data;
         if (ft('an_intol_trend')) o += vAnIntolTrend(id);
         if (ft('an_intol_risk')) o += vAnIntolRisk(id);
@@ -1004,7 +1201,7 @@ function vStats() {
         if (ft('an_intol_latency')) o += vAnIntolLatency(id);
         if (ft('an_intol_fasting')) o += vAnIntolFasting(id);
         o += `<p class="an-disc">${esc(id.disclaimer || AN_DISCLAIMER)}</p>`;
-      } else if (intEntry && intEntry.loading) {
+      } else if (intolOn && intEntry && intEntry.loading) {
         o += card('Spuck- & Unverträglichkeits-Analytics', '<p class="muted">Spuck-Auswertung wird geladen …</p>');
       }
     }
