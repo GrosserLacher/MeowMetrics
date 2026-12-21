@@ -349,6 +349,31 @@ def test_relative_risk_rates_and_division_by_zero_guard():
 
 # ---------- 6. Rolling-Window-Trends (7 / 30 / 90 Tage) ----------
 
+def test_unknown_vomits_not_attributed_to_every_pet_by_default():
+    conn = _make_memory_db()
+    try:
+        _seed_cat(conn, "Mia")
+        _seed_cat(conn, "Leo")
+        now = datetime(2026, 6, 20, 18, 0)
+        t = now - timedelta(days=2, hours=5)
+        for name in ("Mia", "Leo"):
+            _seed_feeding(conn, name, "M", "Huhn pur", t)
+        _seed_vomit(conn, "Unbekannt", t + timedelta(hours=2), "food")
+
+        res = compute_intolerance_analytics(conn, days="30", now=now)
+        assert res["relative_risk"]["by_food"][0]["vomit_count"] == 0
+        assert res["summary"]["unknown_vomit_excluded"] == 1
+        assert res["summary"]["vomit_count_evaluated"] == 0
+
+        res_inc = compute_intolerance_analytics(conn, days="30", include_unknown=True, now=now)
+        assert res_inc["relative_risk"]["by_food"][0]["vomit_count"] == 1
+        assert res_inc["filters"]["include_unknown"] is True
+    finally:
+        conn.close()
+
+
+# ---------- 6b. Rolling-Window-Trends (7 / 30 / 90 Tage) ----------
+
 def test_rolling_window_trends_empty_single_and_multi_pet():
     conn = _make_memory_db()
     try:
@@ -488,18 +513,33 @@ def test_http_contract_filters_and_report_export(tmp_path, monkeypatch):
     assert r_hist.status_code == 200
     assert r_hist.json()["summary"]["vomit_count_evaluated"] == 1
 
-    # Berichtsexport enthält Intoleranz-Analyse (DE & EN, split & mixed) wenn vomit gewählt
+    # Berichtsexport enthält Intoleranz-Analyse + kurze Erklärtexte (DE & EN, split & mixed) wenn vomit gewählt
     rep_de = client.get("/api/export/report?kinds=food,vomit&days=30&lang=de&autoprint=0")
     assert rep_de.status_code == 200
     assert "Spuck- &amp; Unverträglichkeits-Analyse" in rep_de.text
     assert "Zutaten- &amp; Protein-Trigger" in rep_de.text
     assert "Relative Spuck-Rate je Sorte" in rep_de.text
     assert "Nüchtern-Erbrechen" in rep_de.text
+    assert "class='intol-help'" in rep_de.text
+
+    # Gezielte Auswahl einzelner Auswertungen im Bericht (analyses=trend,risk)
+    rep_sub = client.get("/api/export/report?kinds=food,vomit&days=30&lang=de&autoprint=0&analyses=trend,risk")
+    assert rep_sub.status_code == 200
+    assert "Häufigkeitstrend" in rep_sub.text
+    assert "Relative Spuck-Rate je Sorte" in rep_sub.text
+    assert "Zutaten- &amp; Protein-Trigger" not in rep_sub.text
+    assert "Nüchtern-Erbrechen" not in rep_sub.text
+
+    # Keine Auswertung gewählt (analyses=) -> Intoleranz-Kasten komplett ausgeblendet
+    rep_none = client.get("/api/export/report?kinds=food,vomit&days=30&lang=de&autoprint=0&analyses=")
+    assert rep_none.status_code == 200
+    assert "Spuck- &amp; Unverträglichkeits-Analyse" not in rep_none.text
 
     rep_en = client.get("/api/export/report?kinds=food,vomit&days=30&lang=en&mode=mixed&autoprint=0")
     assert rep_en.status_code == 200
     assert "Vomiting &amp; Intolerance Analysis" in rep_en.text
     assert "Ingredient &amp; protein triggers" in rep_en.text
+    assert "class='intol-help'" in rep_en.text
 
     # Ohne vomit keine Intoleranz-Analyse im Bericht
     rep_no_vomit = client.get("/api/export/report?kinds=food&days=30&lang=de&autoprint=0")

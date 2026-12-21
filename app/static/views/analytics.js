@@ -145,7 +145,8 @@ function anKey(opts) {
 
 function anIntKey(opts) {
   const inr = opts.includeNonRelevant ? '1' : '0';
-  return `${anKey(opts)}|${inr}`;
+  const inu = opts.includeUnknown ? '1' : '0';
+  return `${anKey(opts)}|${inr}|${inu}`;
 }
 
 function anCurrentOpts() {
@@ -156,6 +157,7 @@ function anCurrentOpts() {
     days: S.an.days || '30',
     hideDeleted: !!HD,
     includeNonRelevant: !!S.an.incNonRel,
+    includeUnknown: !!S.an.incUnknown,
   };
 }
 
@@ -236,6 +238,7 @@ async function anIntFetch(opts, force) {
     days: opts.days || 'all',
     hide_deleted: opts.hideDeleted ? 'true' : 'false',
     include_non_relevant: opts.includeNonRelevant ? 'true' : 'false',
+    include_unknown: opts.includeUnknown ? 'true' : 'false',
     tz: anClientTz(),
   });
   if (opts.animalId != null) q.set('animal_id', String(opts.animalId));
@@ -500,30 +503,35 @@ function vAnIntolRisk(id) {
   const rr = id.relative_risk || {};
   const view = S.an.riskView === 'brand' ? 'brand' : 'food';
   const list = view === 'brand' ? (rr.by_brand || []) : (rr.by_food || []);
-  const hits = (rr.by_food || []).filter(x => x.vomit_count > 0);
-  const meta = hits.length ? pill(`${hits.length} auffällig`, 'bad') : pill('0 Treffer', 'good');
+  const hits = (rr.by_food || []).filter(x => x.vomit_count > 0 && !x.low_sample);
+  const weak = (rr.by_food || []).filter(x => x.vomit_count > 0 && x.low_sample);
+  const meta = hits.length ? pill(`${hits.length} auffällig`, 'bad')
+    : weak.length ? pill(`${weak.length} Hinweis(e), geringe Fallzahl`, 'neutral')
+    : pill('Keine Auffälligkeiten', 'good');
   const minS = rr.min_samples || 5;
+  const unkEx = id.summary && id.summary.unknown_vomit_excluded;
 
   let body = `<div class="an-sort-row">${seg([['food', 'Nach Sorte', 'bowl'], ['brand', 'Nach Marke', 'book']], view, 'anriskv')}</div>`;
+  body += `<p class="muted fine" style="margin:0 0 8px">Gezählt werden nur Spuck-Ereignisse <b>desselben Tieres</b> binnen 12 h nach einer Fütterung. Das Feld zeigt „Spucken von Fütterungen“ (z. B. 1 von 10).${unkEx ? ` ${unkEx} Ereignis(se) ohne Tierzuordnung („Unbekannt“) sind ausgeblendet.` : ''}</p>`;
   if (!list.length) {
     body += '<p class="muted">Keine Fütterungen im gewählten Zeitraum für die relative Spuck-Rate.</p>';
   } else {
     body += list.slice(0, 20).map(x => {
-      const cls = x.vomit_count === 0 ? 'good' : anRiskCls(x.rate_pct);
+      const cls = x.vomit_count === 0 ? 'good' : (x.low_sample ? 'neutral' : anRiskCls(x.rate_pct));
       const title = view === 'brand'
         ? `<b>${esc(x.manufacturer_name)}</b>`
         : `<b>${esc(x.food_name)}</b><div class="muted fine" style="margin:2px 0 0">${esc(x.manufacturer_name)}${id.filters && id.filters.kind === 'all' ? ' · ' + esc(KL[x.kind] || x.kind) : ''}</div>`;
-      const rateBadge = x.rate_per_10_feedings != null
-        ? pill(`${nf(x.rate_per_10_feedings)} / 10 Fütt.`, cls)
+      const rateBadge = x.feeding_count > 0
+        ? pill(`${x.vomit_count}× Spucken von ${x.feeding_count} Fütt.`, cls)
         : pill('–', 'neutral');
-      const barW = x.rate_pct != null ? Math.max(4, Math.min(100, x.rate_pct)) : 0;
+      const barW = x.rate_pct != null ? Math.max(x.vomit_count ? 4 : 0, Math.min(100, x.rate_pct)) : 0;
       return `<div class="an-int-row">
         <div class="row between top">
           <div class="grow">${title}</div>
           <div class="row an-pills">${rateBadge}${x.low_sample ? pill(`Geringe Fallzahl (< ${minS})`, 'neutral') : ''}</div>
         </div>
-        ${x.rate_pct != null ? `<div class="bar"><i style="width:${barW.toFixed(1)}%;background:var(--${cls})"></i></div>` : ''}
-        <div class="muted fine" style="margin-top:4px">${x.vomit_count}× Spucken / ${x.feeding_count} Fütterungen (${anPctDirect(x.rate_pct)})${x.vomit_count > 0 ? ` · Wilson-Untergrenze: ${anPctDirect(x.wilson_lower_pct)}` : ''}</div>
+        ${x.rate_pct != null ? `<div class="bar"><i style="width:${barW.toFixed(1)}%;background:var(--${cls === 'neutral' ? 'ok' : cls})"></i></div>` : ''}
+        <div class="muted fine" style="margin-top:4px">${x.rate_per_10_feedings != null ? `${nf(x.rate_per_10_feedings)} je 10 Fütterungen · ` : ''}${anPctDirect(x.rate_pct)}${x.vomit_count > 0 ? ` · Wilson-Untergrenze: ${anPctDirect(x.wilson_lower_pct)}` : ''}</div>
       </div>`;
     }).join('');
   }
@@ -940,12 +948,12 @@ function vStats() {
   const intolOn = anAnyIntolOn();
   const behOn = anAnyBehOn();
 
-  let o = seg([['pet', 'Auswertung', 'chart'], ['food', 'Sorte', 'bowl']], mode, 'anm');
+  let o = seg([['pet', 'Tier', 'paw'], ['food', 'Sorte', 'bowl']], mode, 'anm');
   o += `<div class="filters an-filters">
     <div class="chips scroll">${ks.map(k => chip('ank', k, S.an.kind === k, KN[k])).join('')}</div>
     <div class="chips scroll">${AN_DAYS.map(([v, l]) => chip('andays', v, (S.an.days || '30') === v, l)).join('')}</div>
     ${mode === 'pet' ? `<div class="chips scroll">${chip('anc', 'all', S.an.cat === 'all', 'Alle Tiere')}${CATS.map(c => achip(c.name, S.an.cat === c.name, 'anc')).join('')}</div>` : ''}
-    ${mode === 'pet' && intolOn && !BACKEND.local ? `<div class="an-inr-row">${sw('an.incNonRel', 'Auch nicht-futterrelevante Spuck-Typen einbeziehen', true)}</div>` : ''}
+    ${mode === 'pet' && intolOn && !BACKEND.local ? `<div class="an-inr-row">${sw('an.incNonRel', 'Auch nicht-futterrelevante Spuck-Typen einbeziehen', true)}${sw('an.incUnknown', 'Ereignisse ohne Tierzuordnung („Unbekannt“) einbeziehen', true)}</div>` : ''}
     ${HD ? '<p class="muted fine" style="margin:2px 0 0">Gelöschte Tiere sind ausgeblendet (einstellbar im Verlauf).</p>' : ''}
   </div>`;
 
