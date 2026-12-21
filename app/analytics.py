@@ -21,6 +21,13 @@ try:
         DEFAULT_MIN_SAMPLES,
         compute_intolerance_analytics,
     )
+    from app.analytics_quality import (
+        DEFAULT_BLOOD_FOREIGN_DAYS,
+        DEFAULT_REFUSAL_HOURS,
+        DEFAULT_STOOL_HOURS,
+        DEFAULT_VOMIT_24H_THRESHOLD,
+        compute_health_signals,
+    )
 except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from analytics_behavior import compute_behavior_analytics
     from analytics_intolerance import (
@@ -28,6 +35,13 @@ except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
         DEFAULT_FASTING_THRESHOLD_HOURS,
         DEFAULT_MIN_SAMPLES,
         compute_intolerance_analytics,
+    )
+    from analytics_quality import (
+        DEFAULT_BLOOD_FOREIGN_DAYS,
+        DEFAULT_REFUSAL_HOURS,
+        DEFAULT_STOOL_HOURS,
+        DEFAULT_VOMIT_24H_THRESHOLD,
+        compute_health_signals,
     )
 
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
@@ -70,6 +84,39 @@ def get_behavior_analytics(
         conn.close()
 
 
+@router.get("/health-signals")
+def get_health_signals(
+    animal_id: Optional[int] = None,
+    days: Optional[str] = "30",
+    vomit_24h_threshold: int = DEFAULT_VOMIT_24H_THRESHOLD,
+    refusal_hours: float = DEFAULT_REFUSAL_HOURS,
+    stool_hours: float = DEFAULT_STOOL_HOURS,
+    blood_days: int = DEFAULT_BLOOD_FOREIGN_DAYS,
+    include_health_events: bool = True,
+    tz: Optional[str] = None,
+):
+    """Red-Flags, hours_since_last_stool, Datenqualitäts-Flags und Event-Overlays."""
+    conn = _db()
+    try:
+        return compute_health_signals(
+            conn,
+            animal_id=animal_id,
+            days=days,
+            vomit_24h_threshold=vomit_24h_threshold,
+            refusal_hours=refusal_hours,
+            stool_hours=stool_hours,
+            blood_days=blood_days,
+            include_health_events=include_health_events,
+            tz=tz,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
 @router.get("/intolerance")
 def get_intolerance_analytics(
     kind: str = "food",
@@ -99,6 +146,39 @@ def get_intolerance_analytics(
             min_samples=min_samples,
             fasting_threshold_hours=fasting_threshold_hours,
             correlation_window_hours=correlation_window_hours,
+            tz=tz,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        conn.close()
+
+
+@router.get("/health-signals")
+def get_health_signals(
+    animal_id: Optional[int] = None,
+    days: Optional[str] = "30",
+    vomit_24h_threshold: int = DEFAULT_VOMIT_24H_THRESHOLD,
+    refusal_hours: float = DEFAULT_REFUSAL_HOURS,
+    stool_hours: float = DEFAULT_STOOL_HOURS,
+    blood_days: int = DEFAULT_BLOOD_FOREIGN_DAYS,
+    include_health_events: bool = True,
+    tz: Optional[str] = None,
+):
+    """Red-Flags, hours_since_last_stool, Datenqualitäts-Flags und Event-Overlays."""
+    conn = _db()
+    try:
+        return compute_health_signals(
+            conn,
+            animal_id=animal_id,
+            days=days,
+            vomit_24h_threshold=vomit_24h_threshold,
+            refusal_hours=refusal_hours,
+            stool_hours=stool_hours,
+            blood_days=blood_days,
+            include_health_events=include_health_events,
             tz=tz,
         )
     except ValueError as exc:
