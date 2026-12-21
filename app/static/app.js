@@ -25,7 +25,7 @@ A.lang=()=>{const ks=Object.keys((window.I18N||{}).languages||{de:1});setLang(ks
 const syncBadge=()=>SYNCING?'<span class="syncb ok">Synchronisiere …</span>':(OFFLINE||PENDING)?`<button class="syncb ${OFFLINE?'bad':'ok'}" data-a="syncnow">${OFFLINE?'Offline':'Sync'}${PENDING?' · '+PENDING+' ausstehend':''}</button>`:'';
 let LASTVK='';
 function render(){
-  if(!ME)return;
+  if(!ME||typeof document==='undefined'||!document)return;
   if(S.tab=='hist'&&!histOn())S.tab='today';
   const tabs=navTabs();
   $('#top').innerHTML=`<div class="topbar"><div class="brand">${S.tab=='today'?`<span class="logo">${ico('paw',18)}</span><b>${esc(window.APP_NAME||'')}</b>`:`<b>${SUBTITLE[S.tab]}</b>`}</div><div class="row nowrap">${syncBadge()}${iconBtn('togtheme','theme','Hell/Dunkel wechseln')}<button class="ib txt" data-a="lang" aria-label="Sprache">${LANG.toUpperCase()}</button></div></div>`;
