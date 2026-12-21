@@ -45,8 +45,12 @@ except ImportError:  # Start ohne Paketstruktur
 
 try:
     from app.analytics_intolerance import compute_intolerance_analytics
+    from app.analytics_quality import compute_health_signals, compute_stool_metrics_for_cat
+    from app.events import EVENT_TYPE_LABELS_DE, EVENT_TYPE_LABELS_EN, query_overlay_events
 except ImportError:  # Start ohne Paketstruktur
     from analytics_intolerance import compute_intolerance_analytics
+    from analytics_quality import compute_health_signals, compute_stool_metrics_for_cat
+    from events import EVENT_TYPE_LABELS_DE, EVENT_TYPE_LABELS_EN, query_overlay_events
 
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 DB_PATH = os.path.join(DATA_DIR, "tracker.db")
@@ -160,7 +164,7 @@ TXT = {
         title="Bericht", created="Erstellt am", period="Zeitraum", animals="Tiere",
         kinds=dict(food="Futter", snack="Snacks", drink="Getränke", meds="Präparate", vomit="Spucken", stool="Kot", finding="Auffälligkeiten", health="Messwerte", hgraph="Gesundheitsgraphen", vacc="Impfstatus", treat="Behandlungen"),
         vet="Tierarzt", health_title="Gesundheit", v_vaccine="Impfung", v_given="Gegeben", v_until="Gültig bis", v_status="Status", v_valid="gültig", v_soon="läuft bald ab", v_expired="abgelaufen", v_none="Keine Impfungen eingetragen.", v_days_left="noch {n} Tage", v_days_ago="seit {n} Tagen",
-        fkind=dict(skin="Haut", wound="Wunde", ear="Ohren", other="Sonstiges"), flags=dict(blood="Blut", mucus="Schleim", worms="Würmer"),
+        fkind=dict(skin="Haut", wound="Wunde", ear="Ohren", other="Sonstiges"), flags=dict(blood="Blut", mucus="Schleim", worms="Würmer", straining="Pressen"),
         bristol_l=["Harte, einzelne Klümpchen", "Klumpige Wurst", "Wurst mit Rissen", "Glatte, weiche Wurst", "Weiche Klümpchen", "Breiig", "Flüssig"],
         bristol="Bristol", location="Stelle", photos="Fotos", detail="Details",
         t_active="aktiv", t_done="abgeschlossen", t_start="Start", t_end="Ende", t_interval="Intervall", t_every="alle {n} Std.",
@@ -182,7 +186,7 @@ TXT = {
         title="Report", created="Created on", period="Period", animals="Animals",
         kinds=dict(food="Food", snack="Snacks", drink="Drinks", meds="Medication", vomit="Vomiting", stool="Stool", finding="Observations", health="Measurements", hgraph="Health charts", vacc="Vaccinations", treat="Treatments"),
         vet="Vet", health_title="Health", v_vaccine="Vaccine", v_given="Given", v_until="Valid until", v_status="Status", v_valid="valid", v_soon="expires soon", v_expired="expired", v_none="No vaccinations recorded.", v_days_left="{n} days left", v_days_ago="{n} days ago",
-        fkind=dict(skin="Skin", wound="Wound", ear="Ears", other="Other"), flags=dict(blood="Blood", mucus="Mucus", worms="Worms"),
+        fkind=dict(skin="Skin", wound="Wound", ear="Ears", other="Other"), flags=dict(blood="Blood", mucus="Mucus", worms="Worms", straining="Straining"),
         bristol_l=["Hard lumps", "Lumpy sausage", "Sausage with cracks", "Smooth, soft sausage", "Soft blobs", "Mushy", "Liquid"],
         bristol="Bristol", location="Location", photos="Photos", detail="Details",
         t_active="active", t_done="completed", t_start="Start", t_end="End", t_interval="Interval", t_every="every {n} h",
@@ -651,6 +655,25 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
                     f"<td>{esc(m['dose'] or '–')}{wf}</td><td>{esc(m['notes'] or '–')}</td></tr>")
         return out + "</tbody></table>"
 
+    def _vomit_meta_pills(v):
+        keys = v.keys() if hasattr(v, "keys") else ()
+        vol_map = {"small": ("Klein", "Small"), "medium": ("Mittel", "Medium"), "large": ("Groß", "Large")}
+        con_map = {"liquid": ("Flüssig", "Liquid"), "foamy": ("Schaumig", "Foamy"), "mushy": ("Breiig", "Mushy"), "solid": ("Fest", "Solid")}
+        flg_map = [("has_hair", "Haare", "Hair", "neutral"), ("has_food_pieces", "Futterstücke", "Food pieces", "neutral"),
+                   ("has_blood", "Blut", "Blood", "bad"), ("has_foreign_body", "Fremdkörper", "Foreign body", "bad")]
+        li = 1 if lang == "en" else 0
+        out = []
+        vol = v["volume"] if "volume" in keys else None
+        con = v["consistency"] if "consistency" in keys else None
+        if vol in vol_map:
+            out.append(f"<span class='pill neutral'>{esc(vol_map[vol][li])}</span>")
+        if con in con_map:
+            out.append(f"<span class='pill neutral'>{esc(con_map[con][li])}</span>")
+        for fk, de_l, en_l, pcls in flg_map:
+            if fk in keys and v[fk]:
+                out.append(f"<span class='pill {pcls}'>{esc(en_l if li else de_l)}</span>")
+        return (" <div style='margin-top:3px'>" + " ".join(out) + "</div>") if out else ""
+
     def vomit_section(key):
         lst = vomits.get(key, [])
         h = f"<h3>{esc(t['kinds']['vomit'])}</h3>"
@@ -672,7 +695,7 @@ def export_report(kinds: str = ",".join(ALL_KINDS), animals: Optional[str] = Non
                           if ms else f"<span class='muted'>{t['none_before']}</span>")
             else:
                 before = "<span class='muted'>–</span>"
-            out += (f"<tr><td class='nw'>{_fmt_dt(v['timestamp'], t)}{byc(v)}</td><td>{badge}</td><td>{before}</td>"
+            out += (f"<tr><td class='nw'>{_fmt_dt(v['timestamp'], t)}{byc(v)}</td><td>{badge}{_vomit_meta_pills(v)}</td><td>{before}</td>"
                     f"<td>{esc(v['notes'] or '–')}</td></tr>")
         return out + "</tbody></table>"
 
@@ -948,3 +971,478 @@ def export_all_zip():
     """Gesamtexport: eine CSV pro Bereich in einer ZIP-Datei."""
     return Response(content=build_zip(), media_type="application/zip",
                     headers={"Content-Disposition": 'attachment; filename="export.zip"', "Cache-Control": "no-store"})
+
+
+# --- Automatischer 1-Seiten-Tierarzt-Anamnesebogen (A4 Portrait, 1 Seite pro Tier) ----------
+
+ONEPAGER_CSS = BASE_CSS + """
+@page{size:A4 portrait;margin:9mm}
+body{font-size:11px;line-height:1.36;padding:12px}
+.wrap{max-width:820px}
+.sheet{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid}
+.sheet+.sheet{break-before:page;page-break-before:always}
+.sh-head{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:9px;margin-bottom:10px}
+.sh-pet{display:flex;align-items:center;gap:11px}
+.sh-pet h1{font-size:19px;line-height:1.15}
+.sh-pet .sub{color:var(--mut);font-size:10.5px;margin-top:2px}
+.sh-period{text-align:right;font-size:10.5px;color:var(--mut)}
+.sh-period strong{color:var(--ink);display:block;font-size:11.5px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:9px}
+.box{background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:8px 10px;page-break-inside:avoid;break-inside:avoid}
+.box h3{font-size:12px;margin:0 0 5px;color:var(--ink)}
+.box.alert{border:1.5px solid var(--bad);background:var(--bads)}
+.box.alert h3{color:var(--bad)}
+.kv{display:flex;justify-content:space-between;gap:8px;padding:2px 0;border-bottom:1px dashed var(--line);font-size:10.5px}
+.kv:last-child{border-bottom:0}
+.bigval{font:600 18px/1.15 Fraunces,Georgia,serif}
+.mini-tbl{width:100%;border-collapse:collapse;margin:4px 0 0;font-size:10px;background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.mini-tbl th,.mini-tbl td{padding:3.5px 6px;border-top:1px solid var(--line);text-align:left}
+.mini-tbl thead th{border-top:0;background:var(--accs);color:var(--acc);font-weight:600}
+.ev-list{margin:3px 0 0;padding:0;list-style:none}
+.ev-list li{padding:2.5px 0;border-bottom:1px dashed var(--line);font-size:10px}
+.ev-list li:last-child{border-bottom:0}
+.disc-foot{margin-top:8px;padding-top:6px;border-top:1px solid var(--line);font-size:9.5px;color:var(--mut);display:flex;justify-content:space-between;gap:8px}
+.toggle-grp{display:flex;gap:6px;align-items:center}
+@media (max-width:640px){.grid2{grid-template-columns:1fr}}
+@media print{
+  body{background:#fff;padding:0}
+  .sheet{border:0;border-radius:0;padding:0;margin:0}
+  .grid2{grid-template-columns:1fr 1fr}
+  .no-print{display:none!important}
+}
+"""
+
+
+def build_vet_summary_data(conn: sqlite3.Connection, pet: dict, *, days: int = 30, now: Optional[datetime] = None) -> dict:
+    """Zentrale Datenaggregation für den 1-Seiten-Tierarzt-Anamnesebogen eines Tieres (reine Daten, unit-testbar)."""
+    now_dt = now or datetime.now()
+    days_clean = 90 if days == 90 else (max(7, min(365, int(days))) if days else 30)
+    start_dt = now_dt - timedelta(days=days_clean)
+    start_ts = start_dt.strftime("%Y-%m-%dT%H:%M")
+    end_ts = f"{now_dt.date().isoformat()}T23:59"
+
+    # 1. Gewicht
+    wf = conn.execute(
+        "SELECT id, name, unit FROM health_fields WHERE hidden = 0 AND (lower(name) LIKE '%gewicht%' OR lower(name) LIKE '%weight%' OR lower(unit) = 'kg') "
+        "ORDER BY builtin DESC, sort, id LIMIT 1"
+    ).fetchone()
+    weight_info = {
+        "has_field": bool(wf),
+        "unit": (wf["unit"] or "kg") if wf else "kg",
+        "count_in_period": 0,
+        "latest_value": None,
+        "latest_ts": None,
+        "first_value": None,
+        "delta_abs": None,
+        "delta_pct": None,
+        "insufficient": True,
+    }
+    if wf:
+        wvals = conn.execute(
+            "SELECT value, ts FROM health_values WHERE cat_id = ? AND field_id = ? AND ts >= ? AND ts <= ? ORDER BY ts ASC, id ASC",
+            (pet["id"], wf["id"], start_ts, end_ts),
+        ).fetchall()
+        weight_info["count_in_period"] = len(wvals)
+        if wvals:
+            first_v = float(wvals[0]["value"])
+            last_v = float(wvals[-1]["value"])
+            weight_info["latest_value"] = round(last_v, 3)
+            weight_info["latest_ts"] = wvals[-1]["ts"]
+            weight_info["first_value"] = round(first_v, 3)
+            if len(wvals) >= 2:
+                delta = round(last_v - first_v, 3)
+                pct = round((delta / first_v) * 100.0, 1) if first_v else None
+                weight_info["delta_abs"] = delta
+                weight_info["delta_pct"] = pct
+                weight_info["insufficient"] = False
+        else:
+            lk = conn.execute(
+                "SELECT value, ts FROM health_values WHERE cat_id = ? AND field_id = ? ORDER BY ts DESC, id DESC LIMIT 1",
+                (pet["id"], wf["id"]),
+            ).fetchone()
+            if lk:
+                weight_info["latest_value"] = round(float(lk["value"]), 3)
+                weight_info["latest_ts"] = lk["ts"]
+
+    # 2. Medikamente, Supplements, aktive Behandlungen & Impfstatus
+    med_rows = conn.execute(
+        "SELECT med_name, dose, COUNT(*) AS cnt, MAX(timestamp) AS last_ts FROM med_logs "
+        "WHERE cat_name = ? AND timestamp >= ? AND timestamp <= ? GROUP BY med_name, dose ORDER BY cnt DESC, last_ts DESC LIMIT 6",
+        (pet["name"], start_ts, end_ts),
+    ).fetchall()
+    active_treats = conn.execute(
+        "SELECT title, start_timestamp, interval_hours, notes FROM treatments WHERE cat_id = ? AND is_active = 1 ORDER BY start_timestamp DESC",
+        (pet["id"],),
+    ).fetchall()
+    vacs = conn.execute(
+        "SELECT vaccine_name, date_given, valid_until, COALESCE(no_expiry, 0) AS no_expiry, planned_date "
+        "FROM vaccinations WHERE cat_id = ? ORDER BY COALESCE(valid_until, '9999'), id",
+        (pet["id"],),
+    ).fetchall()
+
+    # 3. Intoleranz-Analytics (Top-3-Verdächtige inkl. n, Rate/10 & Konfidenz)
+    intol = compute_intolerance_analytics(
+        conn,
+        kind="all",
+        cat_name=pet["name"],
+        hide_deleted=False,
+        include_non_relevant=False,
+        now=now_dt,
+        date_from=start_dt,
+        date_to=now_dt,
+    )
+    top_foods = [x for x in intol["relative_risk"]["by_food"] if x["vomit_count"] > 0][:3]
+    top_ingredients = [x for x in intol["ingredients"]["items"] if x["vomit_count"] > 0][:3]
+    trend_pet = (intol["rolling_trends"]["per_pet"] or [None])[0]
+
+    # 4. Spuck-Metadaten-Zusammenfassung & Foto-Anzahl (keine Fotos im 1-Pager!)
+    v_rows = conn.execute(
+        "SELECT * FROM vomits WHERE cat_name = ? AND timestamp >= ? AND timestamp <= ? ORDER BY timestamp DESC",
+        (pet["name"], start_ts, end_ts),
+    ).fetchall()
+    vomit_photo_count = sum(1 for v in v_rows if v["image_path"])
+    v_meta_counts = {"has_blood": 0, "has_foreign_body": 0, "has_hair": 0, "has_food_pieces": 0}
+    for v in v_rows:
+        vk = v.keys()
+        for fk in v_meta_counts:
+            if fk in vk and v[fk]:
+                v_meta_counts[fk] += 1
+
+    # 5. Kot-Metriken & Foto-Anzahl
+    stool_m = compute_stool_metrics_for_cat(conn, pet["name"], now_dt=now_dt)
+    stool_photo_count = 0
+    for f in conn.execute(
+        "SELECT images FROM findings WHERE kind = 'stool' AND cat_name = ? AND timestamp >= ? AND timestamp <= ?",
+        (pet["name"], start_ts, end_ts),
+    ).fetchall():
+        try:
+            stool_photo_count += len(json.loads(f["images"] or "[]"))
+        except ValueError:
+            pass
+
+    # 6. Red-Flags & Datenqualität
+    signals = compute_health_signals(conn, animal_id=pet["id"], days=str(days_clean), include_health_events=True, now=now_dt)
+
+    # 7. Kontext-Ereignisse & "Auffälligste Änderung seit letztem Besuch"
+    all_events = query_overlay_events(
+        conn,
+        animal_id=pet["id"],
+        start_ts=start_ts,
+        end_ts=end_ts,
+        include_household=True,
+        include_health=True,
+        limit=12,
+    )
+    last_vet_visit = conn.execute(
+        "SELECT timestamp, title FROM context_events WHERE event_type = 'vet_visit' AND (animal_id = ? OR animal_id IS NULL) "
+        "AND timestamp <= ? ORDER BY timestamp DESC LIMIT 1",
+        (pet["id"], end_ts),
+    ).fetchone()
+
+    changes: List[str] = []
+    if signals["red_flags"]["has_red_flags"]:
+        for a in signals["red_flags"]["alerts"][:2]:
+            changes.append(a["title_de"])
+    if not weight_info["insufficient"] and weight_info["delta_pct"] is not None and abs(weight_info["delta_pct"]) >= 3.0:
+        sign = "+" if weight_info["delta_abs"] > 0 else ""
+        changes.append(f"Gewichtsveränderung: {sign}{weight_info['delta_abs']} {weight_info['unit']} ({sign}{weight_info['delta_pct']} %)")
+    if trend_pet and trend_pet["status"] in ("spike", "elevated"):
+        changes.append(f"Spuck-Häufigkeit: {trend_pet['summary_text']}")
+    if last_vet_visit:
+        since_cnt = sum(1 for e in all_events if e["timestamp"] > last_vet_visit["timestamp"])
+        changes.append(f"Letzter Tierarztbesuch: {last_vet_visit['timestamp'][:10]} ({last_vet_visit['title']}) – {since_cnt} Ereignis(se) seither")
+
+    return {
+        "pet": pet,
+        "days": days_clean,
+        "period_start": start_dt.date().isoformat(),
+        "period_end": now_dt.date().isoformat(),
+        "weight": weight_info,
+        "med_logs": [dict(r) for r in med_rows],
+        "active_treatments": [dict(r) for r in active_treats],
+        "vaccinations": [dict(r) for r in vacs],
+        "top_foods": top_foods,
+        "top_ingredients": top_ingredients,
+        "vomit_trend": trend_pet,
+        "vomit_period_count": len(v_rows),
+        "vomit_meta_counts": v_meta_counts,
+        "vomit_photo_count": vomit_photo_count,
+        "stool_metrics": stool_m,
+        "stool_photo_count": stool_photo_count,
+        "red_flags": signals["red_flags"],
+        "data_quality": intol["data_quality"],
+        "events": all_events[:8],
+        "last_vet_visit": dict(last_vet_visit) if last_vet_visit else None,
+        "notable_changes": changes,
+    }
+
+
+def _conf_pill(level: str, n: int, lang: str) -> str:
+    cls = "good" if level == "high" else ("ok" if level == "medium" else "neutral")
+    lbl = {"low": ("niedrig", "low"), "medium": ("mittel", "medium"), "high": ("hoch", "high")}.get(level, ("niedrig", "low"))[1 if lang == "en" else 0]
+    return f"<span class='pill {cls}'>{esc(lbl)} (n={int(n)})</span>"
+
+
+@router.get("/vet-summary", response_class=HTMLResponse)
+def export_vet_summary(
+    animal_id: Optional[int] = None,
+    days: int = 30,
+    lang: Optional[str] = None,
+    cc: str = "",
+    autoprint: int = 1,
+):
+    """Kompakter 1-Seiten-Anamnesebogen pro Tier (A4 Portrait, optimiert für Tierarztgespräch)."""
+    conn = _db()
+    try:
+        s_map = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings")}
+        lang = lang if lang in TXT else (s_map.get("language") if s_map.get("language") in TXT else "de")
+        t = {**TXT[lang], **EXTRA[lang]}
+        en = lang == "en"
+        now = datetime.now()
+        days_clean = 90 if days == 90 else (max(7, min(365, int(days))) if days else 30)
+
+        rows = conn.execute(
+            "SELECT id, name, species, birthday, breed, gender_fixed, vet_clinic_id, attending_doctor, "
+            "allergies, conditions, permanent_meds, lifestyle FROM cats ORDER BY sort, id"
+        ).fetchall()
+        clinics = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM vet_clinics")}
+        custom = {}
+        for part in cc.split(","):
+            m = re.fullmatch(r"(\d+)-([0-9a-fA-F]{6})", part.strip())
+            if m:
+                custom[int(m.group(1))] = "#" + m.group(2).lower()
+
+        pets = []
+        for i, r in enumerate(rows):
+            if animal_id is not None and r["id"] != animal_id:
+                continue
+            pets.append(dict(r, color=custom.get(r["id"], DEFAULT_COLORS[i % 6])))
+
+        if animal_id is not None and not pets:
+            raise HTTPException(status_code=404, detail="Tier nicht gefunden")
+
+        summaries = [build_vet_summary_data(conn, p, days=days_clean, now=now) for p in pets]
+    finally:
+        conn.close()
+
+    ev_labels = EVENT_TYPE_LABELS_EN if en else EVENT_TYPE_LABELS_DE
+
+    def render_sheet(sd: dict) -> str:
+        p = sd["pet"]
+        dog = p["species"] == "dog"
+        sub_parts = [t["species"]["dog" if dog else "cat"]]
+        if p.get("breed"):
+            sub_parts.append(esc(p["breed"]))
+        if p.get("birthday"):
+            try:
+                b = date.fromisoformat(p["birthday"])
+                a = _age(b, now.date(), t)
+                if a:
+                    sub_parts.append(f"{'Age' if en else 'Alter'}: <strong>{esc(a)}</strong>")
+            except ValueError:
+                pass
+        vet = " · ".join(x for x in (p.get("attending_doctor") or "", (clinics.get(p.get("vet_clinic_id")) or {}).get("name", "")) if x)
+        if vet:
+            sub_parts.append(f"{t['vet']}: {esc(vet)}")
+
+        # Gewicht
+        w = sd["weight"]
+        if w["latest_value"] is not None:
+            w_val = f"<span class='bigval'>{_num(w['latest_value'], lang)} {esc(w['unit'])}</span> <span class='muted'>({_fmt_dt(w['latest_ts'], t)[:10]})</span>"
+            if not w["insufficient"]:
+                sign = "+" if w["delta_abs"] > 0 else ""
+                pct_s = f" ({sign}{_num(w['delta_pct'], lang)} %)" if w["delta_pct"] is not None else ""
+                w_sub = f"<div class='kv'><span>{'Delta in period' if en else 'Veränderung im Zeitraum'} ({w['count_in_period']}×)</span><strong>{sign}{_num(w['delta_abs'], lang)} {esc(w['unit'])}{pct_s}</strong></div>"
+            else:
+                w_sub = f"<div class='muted'>{'Fewer than 2 weighings in period – no trend calculated.' if en else 'Weniger als 2 Wiegungen im Zeitraum – kein Verlauf berechenbar.'}</div>"
+        else:
+            w_val = f"<span class='muted'>{'No weight entries yet.' if en else 'Noch keine Gewichtseinträge vorhanden.'}</span>"
+            w_sub = ""
+
+        # Meds / Supplements / Impfstatus
+        med_lines = []
+        if (p.get("permanent_meds") or "").strip():
+            med_lines.append(f"<div class='kv'><span>{'Permanent' if en else 'Dauermedikation'}</span><strong>{esc(p['permanent_meds'][:140])}</strong></div>")
+        for tr in sd["active_treatments"][:2]:
+            med_lines.append(f"<div class='kv'><span>{'Active treatment' if en else 'Aktive Behandlung'}</span><strong>{esc(tr['title'])}</strong></div>")
+        for ml in sd["med_logs"][:3]:
+            d_txt = f" ({esc(ml['dose'])})" if ml["dose"] else ""
+            med_lines.append(f"<div class='kv'><span>{esc(ml['med_name'])}{d_txt}</span><span>{ml['cnt']}×</span></div>")
+        if sd["vaccinations"]:
+            today = now.date()
+            v_chips = []
+            for v in sd["vaccinations"][:4]:
+                cls = "neutral"
+                if v["no_expiry"]:
+                    cls = "good"
+                elif v["valid_until"]:
+                    try:
+                        left = (date.fromisoformat(v["valid_until"]) - today).days
+                        cls = "bad" if left < 0 else ("ok" if left <= 30 else "good")
+                    except ValueError:
+                        pass
+                v_chips.append(f"<span class='pill {cls}'>{esc(v['vaccine_name'])}</span>")
+            med_lines.append(f"<div style='margin-top:4px'>{'Vaccinations' if en else 'Impfstatus'}: {' '.join(v_chips)}</div>")
+        med_html = "".join(med_lines) or f"<p class='muted' style='margin:0'>{'No active medications or vaccinations recorded.' if en else 'Keine aktiven Medikamente oder Impfungen hinterlegt.'}</p>"
+
+        # Top-3-Verdächtige (Sorten + Proteine) mit n, Rate/10 & Konfidenz
+        if sd["top_foods"]:
+            tf_rows = "".join(
+                f"<tr><td><strong>{esc(x['manufacturer_name'])}</strong> – {esc(x['food_name'])}</td>"
+                f"<td class='nw'>{_num(x['rate_per_10_feedings'], lang) if x['rate_per_10_feedings'] is not None else '–'} / 10</td>"
+                f"<td class='nw'>{_conf_pill(x['confidence'], x['feeding_count'], lang)}</td></tr>"
+                for x in sd["top_foods"]
+            )
+            tf_html = (
+                f"<table class='mini-tbl'><thead><tr><th>{'Top-3 Suspects (Varieties)' if en else 'Top-3-Verdächtige (Sorten)'}</th>"
+                f"<th>{'Rate / 10' if en else 'Rate / 10 Fütt.'}</th><th>{'Confidence' if en else 'Konfidenz'}</th></tr></thead>"
+                f"<tbody>{tf_rows}</tbody></table>"
+            )
+        else:
+            tf_html = f"<p class='muted' style='margin:2px 0'>{'No correlated food suspects in this period.' if en else 'Keine korrelierten Futter-Verdächtigen im Zeitraum.'}</p>"
+
+        if sd["top_ingredients"]:
+            ti_chips = " ".join(
+                f"<span class='pill {'bad' if not x['low_sample'] else 'neutral'}'>{esc(x['label_en'] if en else x['label'])}: "
+                f"{x['vomit_count']}/{x['feeding_count']} ({_num(x['vomit_rate_pct'], lang)} %, {esc(x['confidence_label_en'] if en else x['confidence_label'])})</span>"
+                for x in sd["top_ingredients"]
+            )
+            tf_html += f"<div style='margin-top:5px'><strong style='font-size:10px'>{'Protein triggers' if en else 'Protein-Trigger'}:</strong> {ti_chips}</div>"
+
+        # Frequenz Spucken & Kot (7/30/90 T.)
+        vt = sd["vomit_trend"]
+        v7, v30, v90 = (vt["count_7d"], vt["count_30d"], vt["count_90d"]) if vt else (0, 0, 0)
+        sm = sd["stool_metrics"]
+        hrs_txt = f"{_num(sm['hours_since_last_stool'], lang)} h" if sm["hours_since_last_stool"] is not None else ("no entries" if en else "kein Eintrag")
+        photo_note = []
+        if sd["vomit_photo_count"]:
+            photo_note.append(f"{sd['vomit_photo_count']} {'vomit photo(s)' if en else 'Spuck-Foto(s)'}")
+        if sd["stool_photo_count"]:
+            photo_note.append(f"{sd['stool_photo_count']} {'stool photo(s)' if en else 'Kot-Foto(s)'}")
+        photo_line = (f"<div class='muted' style='margin-top:4px'>{'Photos in app gallery (not printed): ' if en else 'Fotos in der App-Galerie (nicht gedruckt): '}{', '.join(photo_note)}</div>") if photo_note else ""
+
+        vm = sd["vomit_meta_counts"]
+        vm_pills = []
+        if vm["has_blood"]:
+            vm_pills.append(f"<span class='pill bad'>{'Blood' if en else 'Blut'}: {vm['has_blood']}×</span>")
+        if vm["has_foreign_body"]:
+            vm_pills.append(f"<span class='pill bad'>{'Foreign body' if en else 'Fremdkörper'}: {vm['has_foreign_body']}×</span>")
+        if vm["has_hair"]:
+            vm_pills.append(f"<span class='pill neutral'>{'Hair' if en else 'Haare'}: {vm['has_hair']}×</span>")
+        if vm["has_food_pieces"]:
+            vm_pills.append(f"<span class='pill neutral'>{'Food pieces' if en else 'Futterstücke'}: {vm['has_food_pieces']}×</span>")
+        vm_line = f"<div style='margin-top:4px'>{' '.join(vm_pills)}</div>" if vm_pills else ""
+
+        freq_html = (
+            f"<div class='kv'><span>{'Vomiting (7 / 30 / 90 d)' if en else 'Spucken (7 / 30 / 90 T.)'}</span><strong>{v7} / {v30} / {v90}</strong></div>"
+            f"<div class='kv'><span>{'Stool (7 / 30 / 90 d)' if en else 'Kotabsatz (7 / 30 / 90 T.)'}</span><strong>{sm['count_7d']} / {sm['count_30d']} / {sm['count_90d']}</strong></div>"
+            f"<div class='kv'><span>{'Hours since last stool' if en else 'Seit letztem Kotabsatz'}</span><strong>{esc(hrs_txt)}</strong></div>"
+            f"{vm_line}{photo_line}"
+        )
+
+        # Red-Flags (falls vorhanden)
+        rf = sd["red_flags"]
+        rf_html = ""
+        if rf["has_red_flags"]:
+            rf_items = "".join(
+                f"<li><strong>{esc(a['title_en'] if en else a['title_de'])}</strong> – {esc(a['detail_en'] if en else a['detail_de'])}</li>"
+                for a in rf["alerts"][:4]
+            )
+            rf_html = (
+                f"<div class='box alert' style='margin-bottom:9px'>"
+                f"<h3>{'⚠ Warning signals (please consider vet review)' if en else '⚠ Auffällige Warnsignale (tierärztliche Abklärung erwägen)'}</h3>"
+                f"<ul class='ev-list'>{rf_items}</ul></div>"
+            )
+
+        # Auffälligste Änderungen & Ereignisse
+        ch_html = "".join(f"<li><strong>{esc(c)}</strong></li>" for c in sd["notable_changes"][:3])
+        ev_html = "".join(
+            f"<li><span class='muted'>{esc(e['timestamp'][:10])}</span> · "
+            f"<span class='pill neutral'>{esc(ev_labels.get(e['event_type'], e['event_type']))}</span> "
+            f"<strong>{esc(e['title'])}</strong>{(' · ' + esc(e['notes'][:60])) if e.get('notes') else ''}</li>"
+            for e in sd["events"][:5]
+        )
+        events_box_body = (
+            (f"<ul class='ev-list'>{ch_html}{ev_html}</ul>")
+            if (ch_html or ev_html)
+            else f"<p class='muted' style='margin:0'>{'No notable changes or context events in this period.' if en else 'Keine besonderen Änderungen oder Ereignisse im Zeitraum.'}</p>"
+        )
+
+        dq = sd["data_quality"]
+        dq_badge = _conf_pill(dq["overall_confidence"], dq["total_feedings"], lang)
+
+        allergies = (p.get("allergies") or "").strip()
+        conds = (p.get("conditions") or "").strip()
+        em_line = ""
+        if allergies or conds:
+            parts = []
+            if allergies:
+                parts.append(f"<strong>{esc(t['allergies'])}:</strong> {esc(allergies[:120])}")
+            if conds:
+                parts.append(f"<strong>{esc(t['conditions'])}:</strong> {esc(conds[:120])}")
+            em_line = f"<div class='box' style='margin-bottom:9px'>{' · '.join(parts)}</div>"
+
+        return (
+            f"<article class='sheet'>"
+            f"<header class='sh-head'>"
+            f"<div class='sh-pet'>{_avatar(p['name'][:1].upper(), p['color'], dog)}"
+            f"<div><h1>{esc(p['name'])}</h1><div class='sub'>{' · '.join(sub_parts)}</div></div></div>"
+            f"<div class='sh-period'><strong>{'Vet 1-Page Summary' if en else 'Tierarzt-1-Seiten-Briefing'} ({sd['days']} {'days' if en else 'Tage'})</strong>"
+            f"{esc(sd['period_start'])} – {esc(sd['period_end'])} · {'Data quality' if en else 'Datenqualität'}: {dq_badge}</div>"
+            f"</header>"
+            f"{rf_html}{em_line}"
+            f"<div class='grid2'>"
+            f"<div class='box'><h3>{'Weight summary' if en else 'Gewichtsverlauf'}</h3>{w_val}{w_sub}</div>"
+            f"<div class='box'><h3>{'Medications, Supplements & Vaccines' if en else 'Medikamente, Supplements & Impfstatus'}</h3>{med_html}</div>"
+            f"</div>"
+            f"<div class='grid2'>"
+            f"<div class='box'><h3>{'Top-3 Suspects & Triggers' if en else 'Top-3-Verdächtige & Trigger'}</h3>{tf_html}</div>"
+            f"<div class='box'><h3>{'Vomiting & Stool Frequency' if en else 'Spuck- & Ausscheidungs-Frequenz'}</h3>{freq_html}</div>"
+            f"</div>"
+            f"<div class='box'><h3>{'Notable changes & context events' if en else 'Auffälligste Änderungen & Ereignisse'}</h3>{events_box_body}</div>"
+            f"<footer class='disc-foot'><span>{esc(app_name())} · {now.strftime(t['dfmt'])}</span>"
+            f"<span>{esc(t['intol_disc'])}</span></footer>"
+            f"</article>"
+        )
+
+    sheets_html = "".join(render_sheet(s) for s in summaries) or (
+        f"<article class='sheet'><p class='muted'>{'No animals configured yet.' if en else 'Noch keine Tiere angelegt.'}</p></article>"
+    )
+
+    aid_q = f"&animal_id={animal_id}" if animal_id is not None else ""
+    cc_q = f"&cc={esc(cc)}" if cc else ""
+    sw_30 = f"/api/export/vet-summary?days=30&lang={lang}&autoprint=0{aid_q}{cc_q}"
+    sw_90 = f"/api/export/vet-summary?days=90&lang={lang}&autoprint=0{aid_q}{cc_q}"
+
+    doc = f"""<!DOCTYPE html><html lang="{lang}"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{esc(app_name())} – {'Vet 1-Page Summary' if en else 'Tierarzt-1-Seiten-Anamnesebogen'}</title>{FONT_LINK}<style>{ONEPAGER_CSS}</style></head><body>
+<div class="no-print">
+  <div><strong>🐾 {esc(app_name())} – {'1-Page Vet Summary' if en else '1-Seiten-Anamnesebogen'}</strong></div>
+  <div class="toggle-grp">
+    <a class="btn {' ' if days_clean == 30 else 'gh'}" style="text-decoration:none" href="{sw_30}">30 {'days' if en else 'Tage'}</a>
+    <a class="btn {' ' if days_clean == 90 else 'gh'}" style="text-decoration:none" href="{sw_90}">90 {'days' if en else 'Tage'}</a>
+    <button class="btn" onclick="window.print()">{t['print_btn']}</button>
+    <button class="btn gh" onclick="window.close()">{t['close']}</button>
+  </div>
+</div>
+<div class="wrap">{sheets_html}</div>
+{"<script>window.addEventListener('load',()=>{setTimeout(()=>window.print(),500)});</script>" if autoprint else ''}
+</body></html>"""
+    return HTMLResponse(content=doc)
+
+
+@router.get("/vet-summary.pdf")
+def export_vet_summary_pdf(
+    animal_id: Optional[int] = None,
+    days: int = 30,
+    lang: Optional[str] = None,
+    cc: str = "",
+):
+    """Serverseitiges PDF für den 1-Seiten-Anamnesebogen (WeasyPrint)."""
+    if not HAVE_PDF:
+        raise HTTPException(status_code=501, detail="PDF-Erzeugung ist auf dem Server nicht installiert (Paket weasyprint)")
+    resp = export_vet_summary(animal_id=animal_id, days=days, lang=lang, cc=cc, autoprint=0)
+    pdf = HTML(string=_prepare_for_pdf(resp.body.decode("utf-8")), base_url="file:///").write_pdf()
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="vet-summary.pdf"', "Cache-Control": "no-store"})
