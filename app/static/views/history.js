@@ -4,8 +4,9 @@ const histSubs=()=>[['list','Verlauf','list'],ft('stats')?['stats','Auswertung',
 function vHist(){
   const subs=histSubs();if(!subs.some(x=>x[0]==S.hist))S.hist='list';
   let o=subs.length>1?seg(subs,S.hist,'hsub'):'';
-  return o+(S.hist=='stats'?vStats():S.hist=='gallery'&&typeof vGallery=='function'?vGallery():S.hist=='report'?vReport():vList())}
-A.hsub=d=>{S.hist=d.v};
+  const body=S.hist=='stats'?vStats():S.hist=='gallery'&&typeof vGallery=='function'?vGallery():S.hist=='report'?vReport():vList();
+  return o+`<div class="subview">${body}</div>`}
+A.hsub=d=>{if(typeof saveScrollPos=='function')saveScrollPos();S.hist=d.v};
 const hasHidden=()=>CATS.length>0;
 function vList(){
   const f=S.fl,ks=histKinds(),ok=k=>ks.some(x=>x[0]==k);
@@ -17,7 +18,7 @@ function vList(){
   o+=it.slice(0,f.n).map(histItem).join('')||empty('list','Noch keine Einträge','Mit „Aktionen“ legst du den ersten Eintrag an.',`<button class="btn primary" data-a="addmenu">${ico('plus',18)} Aktionen</button>`);
   if(it.length>f.n)o+=`<button class="btn ghost block" data-a="more">Weitere anzeigen (${it.length-f.n})</button>`;
   return o}
-A.hfc=d=>{S.fl.cat=d.v;S.fl.n=60};A.hfk=d=>{S.fl.kind=d.v;S.fl.n=60};A.more=()=>{S.fl.n+=60};
+A.hfc=d=>{S.fl.cat=d.v;S.fl.n=60;if(typeof resetScrollPos=='function')resetScrollPos('hist:list')};A.hfk=d=>{S.fl.kind=d.v;S.fl.n=60;if(typeof resetScrollPos=='function')resetScrollPos('hist:list')};A.more=()=>{S.fl.n+=60};
 const acts=(k,id)=>String(id)[0]=='p'?`<div class="acts">${pill('Wartet auf Sync','ok')}</div>`:`<div class="acts"><button class="ib" data-a="edit" data-k="${k}" data-id="${esc(id)}" aria-label="Bearbeiten">${ico('edit',16)}</button><button class="ib dng" data-a="del" data-k="${k}" data-id="${esc(id)}" aria-label="Löschen">${ico('trash',16)}</button></div>`;
 const thumbsH=f=>f.imgs&&f.imgs.length?`<div class="thumbs">${f.imgs.map(u=>`<img src="${esc(u)}" loading="lazy" alt="Foto" data-a="zoom" data-src="${esc(u)}">`).join('')}</div>`:'';
 function histItem(i){const x=i.x;
@@ -83,11 +84,11 @@ A.rpgo=()=>{const r=S.rp,k=RPKA().map(x=>x[0]).filter(x=>r.k[x]),an=CATS.filter(
   q.set('mode',r.mix?'mixed':'split');xoOpen(q,an.map(c=>c.id))};
 
 /* Export-Dialog: PDF speichern · drucken · per E-Mail senden */
-let XO=null;
+let XO=null,xoOn=false;
 const xoName=()=>((window.APP_NAME||'report').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'report')+'_'+(LANG=='en'?'report':'bericht')+'_'+new Date().toISOString().slice(0,10)+(BACKEND.local?'.html':'.pdf');
 const xoClinics=()=>{const m={};XO.an.forEach(id=>{const p=PRF[id]||{},v=VETS.find(x=>x.id==p.vet_clinic_id);if(v&&v.email)(m[v.id]=m[v.id]||{v,names:[]}).names.push((CATS.find(c=>c.id==id)||{}).name||'')});return Object.values(m)};
 function xoOpen(q,an){XO={q:q.toString(),an,step:'choose',busy:0,cl:[],sel:{},pending:null};xoRender()}
-function xoRender(){const el=$('#xo');if(!XO){el.className='';el.innerHTML='';return}el.className='on';
+function xoRender(){const el=$('#xo');if(!XO){xoOn=false;el.className='';el.innerHTML='';return}const fresh=!xoOn;xoOn=true;el.className=fresh?'on fresh':'on';
   const opt=(a,i,t,d)=>`<button class="opt wide" data-a="${a}"><b>${ico(i,16)} ${t}</b><small>${d}</small></button>`;let inner;
   if(XO.busy)inner='<h3>PDF wird erstellt …</h3><p class="muted">Das dauert einen Moment.</p>';
   else if(XO.step=='vet')inner=`<h3>An welche Praxis soll der Bericht gesendet werden?</h3><p class="muted">Die ausgewählten Tiere gehören zu verschiedenen Praxen. Wähle die E-Mail-Adressen.</p>${XO.cl.map(x=>swc(`data-xo="${x.v.id}"`,esc(x.v.name),XO.sel[x.v.id],esc(x.v.email)+' · '+x.names.map(esc).join(', '))).join('')}<div class="row nowrap" style="margin-top:14px"><button class="btn ghost" data-a="xoback">Zurück</button><button class="btn primary" data-a="xovetgo">Weiter</button></div>`;

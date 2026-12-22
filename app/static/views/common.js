@@ -22,7 +22,8 @@ const iconBtn=(a,i,l,x='')=>`<button type="button" class="ib" data-a="${a}" aria
 /* Bestätigungs- & Info-Dialog */
 function ask(title,msg,fn,ok='Ja, löschen',danger=true){S.dlg={title,msg,fn,ok,danger};renderDlg()}
 function showInfo(title,lines,formula=''){S.dlg={title,lines:Array.isArray(lines)?lines:[lines],formula,infoOnly:true};renderDlg()}
-function renderDlg(){const el=$('#dlg'),d=S.dlg;if(!d){el.innerHTML='';el.hidden=true;return}el.hidden=false;
+let dlgOn=false;
+function renderDlg(){const el=$('#dlg'),d=S.dlg;if(!d){dlgOn=false;el.className='';el.innerHTML='';el.hidden=true;return}const fresh=!dlgOn;dlgOn=true;el.hidden=false;el.className=fresh?'fresh':'';
   if(d.infoOnly){
     const ps=(d.lines||[]).map(t=>`<p>${esc(t)}</p>`).join('');
     const fm=d.formula?`<div class="infobox an-formula">${esc(d.formula)}</div>`:'';
