@@ -51,8 +51,8 @@ function vInventory(){
   if(!tabs.some(x=>x[0]==S.invTab))S.invTab='stock';
   let o=`<div class="row nowrap" style="margin-bottom:12px"><button class="btn primary grow" data-a="m_purchase">${ico('cart',18)} Einkauf verbuchen</button></div>`;
   o+=seg(tabs,S.invTab,'invtab');
-  if(S.invTab=='shopping')return o+vShoppingList();
-  return o+invGlobalDefaultCard()+vStockList();
+  const body=S.invTab=='shopping'?vShoppingList():invGlobalDefaultCard()+vStockList();
+  return o+`<div class="subview">${body}</div>`;
 }
 
 function groupByManufacturer(items){
@@ -247,7 +247,7 @@ A.invfk=d=>{S.invFl.kind=d.v};
 A.invfs=d=>{S.invFl.status=d.v};
 A.invqclr=()=>{S.invFl.q=''};
 A.invcoll=d=>{S.invCo[d.id]=!S.invCo[d.id]};
-A.invopen=d=>{S.tab='more';S.more='inventory';if(d&&d.sub)S.invTab=d.sub;window.scrollTo(0,0)};
+A.invopen=d=>{if(typeof saveScrollPos=='function')saveScrollPos();S.tab='more';S.more='inventory';if(d&&d.sub)S.invTab=d.sub};
 A.invhomeexp=()=>{S.invHomeExp=!S.invHomeExp};
 A.invgdefq=T(async d=>{
   const v=Number(d.v),k=d.k=='snack'?'default_amount_snacks':'default_amount_food';
