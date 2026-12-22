@@ -56,4 +56,6 @@
          Ohne die zweite Erlaubnis löst Android Alarme ungenau aus; die App funktioniert trotzdem. Das Plugin ergänzt BOOT_COMPLETED und WAKE_LOCK selbst. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- Dezentes Haptik-Feedback beim Haupttab-Wechsel (Fallback für navigator.vibrate im WebView) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>

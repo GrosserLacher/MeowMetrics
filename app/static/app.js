@@ -26,6 +26,7 @@ function resetScrollPos(k){if(k)SCROLL_POS[k]=0;window.scrollTo(0,0)}
 function haptic(kind='selection'){
   if(PREFS&&(PREFS.haptics===false||PREFS.haptics===0))return;
   try{if(typeof matchMedia=='function'&&matchMedia('(prefers-reduced-motion:reduce)').matches)return}catch(_){}
+  try{if(window.MMNative&&typeof MMNative.haptic=='function'){MMNative.haptic(kind);return}}catch(_){}
   try{if(typeof navigator!='undefined'&&typeof navigator.vibrate=='function')navigator.vibrate(kind=='selection'?10:12)}catch(_){}
 }
 A.tab=d=>{saveScrollPos();if(d.v&&d.v!==S.tab)haptic('selection');S.tab=d.v;S.pet=null;S.np=null;S.more='';S.sh=null};

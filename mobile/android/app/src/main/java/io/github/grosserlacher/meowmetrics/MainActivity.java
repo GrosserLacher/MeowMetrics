@@ -4,6 +4,7 @@ import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.HapticFeedbackConstants;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
@@ -48,6 +49,23 @@ public class MainActivity extends BridgeActivity {
                     WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
                     c.setAppearanceLightStatusBars(!dark);
                     c.setAppearanceLightNavigationBars(!dark);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void haptic(final String kind) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    WebView web = getBridge() == null ? null : getBridge().getWebView();
+                    if (web == null) {
+                        return;
+                    }
+                    int code = "selection".equals(kind)
+                        ? HapticFeedbackConstants.CLOCK_TICK
+                        : HapticFeedbackConstants.VIRTUAL_KEY;
+                    web.performHapticFeedback(code);
                 }
             });
         }
