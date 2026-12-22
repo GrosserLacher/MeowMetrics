@@ -159,6 +159,10 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   Object.defineProperty(w.navigator,'vibrate',{value:()=>{throw new Error('blocked')},configurable:true});
   w.eval('A.tab({v:"pets"});render()');await wait(20);
   ok(ev('S.tab')==='pets','Fehler in navigator.vibrate wird still abgefangen');
+  const nativeH=[];w.MMNative={setBars:()=>{},haptic:k=>nativeH.push(k)};
+  w.eval('A.tab({v:"today"});render()');await wait(20);
+  ok(nativeH.length===1&&nativeH[0]==='selection','MMNative.haptic wird in der Android-App bevorzugt aufgerufen');
+  w.MMNative={setBars:()=>{}};
   // CSS-Leitplanken (130-170 ms, translate3d, Side-by-Side ohne Animation, reduced-motion, print)
   const css=require('fs').readFileSync(require('path').join(__dirname,'../../app/static/styles.css'),'utf8');
   ok(/\.view\.anim,\.subview\.anim\{animation:mm-view-in 150ms cubic-bezier\(\.22,1,\.36,1\)/.test(css)&&/translate3d\(0,6px,0\)/.test(css),'CSS nutzt 150ms Crossfade + translate3d(0,6px,0)');
