@@ -17,8 +17,12 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   const vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push('jsdomError: '+(e.detail&&e.detail.message||e.message)));vc.on('error',e=>errors.push('console.error: '+e));
   const dom=await JSDOM.fromURL(BASE+'/',{runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,virtualConsole:vc,
     beforeParse(w){
-      w.matchMedia=q=>({matches:false,media:q,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}});
-      w.scrollTo=()=>{};Object.defineProperty(w.navigator,'language',{value:'de-DE'});
+      w.__rm=false;
+      w.matchMedia=q=>({matches:q.includes('prefers-reduced-motion')?!!w.__rm:false,media:q,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}});
+      w.__scrollY=0;w.__scrollLog=[];
+      Object.defineProperty(w,'scrollY',{get:()=>w.__scrollY,set:v=>{w.__scrollY=v},configurable:true});
+      w.scrollTo=(x,y)=>{w.__scrollY=y||0;w.__scrollLog.push(y||0)};
+      Object.defineProperty(w.navigator,'language',{value:'de-DE'});
       w.fetch=(u,o={})=>fetch(new URL(u,BASE).href,{...mapSignal(o),headers:{...(o.headers||{}),Cookie:cookie}});
       w.HTMLElement.prototype.scrollIntoView=()=>{};
       w.window.addEventListener('error',e=>errors.push('window error: '+e.message+' @'+(e.filename||'').split('/').pop()+':'+e.lineno));
@@ -102,6 +106,65 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(ev('S.dlg&&S.dlg.title')=='Behandlung abschließen?','Knopf fragt vor dem Abschließen nach');
   w.eval('A.dyes()');await wait(700);
   ok(ev('activeTR().length')===0&&!$('#app [data-a="trdone"]'),'nach Bestätigung: Behandlung archiviert, Knopf weg');
+  // Screen Transitions, entkoppelte Sub-Nav, Scroll-Restore, Lightbox, Haptik & CSS-Leitplanken
+  w.eval('S.tab="hist";S.hist="list";render()');
+  ok($('#app').classList.contains('anim')&&!!$('#app .seg')&&!$('#app .subview').classList.contains('anim'),'Verlauf: Hauptwechsel animiert #app, keine Doppel-Animation auf .subview');
+  w.eval('A.hsub({v:"stats"});render()');
+  ok(!$('#app').classList.contains('anim')&&$('#app .subview').classList.contains('anim'),'Sub-Tab-Wechsel: .seg entkoppelt (kein #app.anim), nur .subview.anim');
+  await wait(80);
+  const svBefore=$('#app .subview');
+  w.eval('render()');
+  ok(!$('#app').classList.contains('anim')&&!$('#app .subview').classList.contains('anim')&&$('#app .subview')===svBefore,'gleicher Sub-Tab bei unverändertem HTML: kein Remount und keine Animation');
+  // Scroll-Restore für Verlauf & Fotos, Reset bei Filterwechsel, Haupttabs starten oben
+  w.eval('A.hsub({v:"list"});render()');await wait(20);
+  w.__scrollY=420;
+  w.eval('A.hsub({v:"gallery"});render()');await wait(20);
+  ok(w.__scrollY===0,'Fotos startet beim ersten Öffnen bei 0');
+  w.__scrollY=260;
+  w.eval('A.tab({v:"today"});render()');await wait(20);
+  ok(w.__scrollY===0,'Haupttab Heute startet bei 0');
+  w.eval('A.tab({v:"hist"});render()');await wait(20);
+  ok(w.__scrollY===260,'Rückkehr auf Fotos stellt Scroll-Position (260) wieder her');
+  w.eval('A.hsub({v:"list"});render()');await wait(20);
+  ok(w.__scrollY===420,'Rückkehr auf Verlauf stellt Scroll-Position (420) wieder her');
+  w.eval('A.hfk({v:"f"});render()');await wait(20);
+  ok(w.__scrollY===0&&ev('SCROLL_POS["hist:list"]')===0,'Filterwechsel in Verlauf setzt Scroll-Position auf 0 zurück');
+  w.eval('A.hsub({v:"gallery"});render()');await wait(20);
+  ok(w.__scrollY===260,'Fotos behält Scroll-Position bis Filterwechsel');
+  w.eval('A.galt({v:"vomit"});render()');await wait(20);
+  ok(w.__scrollY===0&&ev('SCROLL_POS["hist:gallery"]')===0,'Filterwechsel in Fotos setzt Scroll-Position auf 0 zurück');
+  w.eval('A.tab({v:"pets"});render()');await wait(20);
+  ok(w.__scrollY===0,'Haupttab Tiere startet bei 0');
+  // Lightbox: dezentes Einblenden, Bildwechsel mit lb-swap, sofortiges Schließen
+  w.eval('S.lb={list:["/a.jpg","/b.jpg"],i:0};render()');await wait(20);
+  ok($('#lb').classList.contains('on')&&$('#lb').classList.contains('fresh'),'Lightbox blendet beim Öffnen mit fresh ein');
+  w.eval('A.lbnx();render()');await wait(20);
+  ok($('#lb').classList.contains('on')&&!$('#lb').classList.contains('fresh')&&$('#lb img').classList.contains('lb-swap'),'Lightbox-Bildwechsel nutzt lb-swap ohne erneutes fresh');
+  w.eval('A.lbc();render()');await wait(20);
+  ok($('#lb').className===''&&$('#lb').innerHTML==='','Lightbox schließt sofort ohne Verzögerung');
+  // Minimale Haptik beim Haupttab-Wechsel
+  const vibs=[];
+  Object.defineProperty(w.navigator,'vibrate',{value:ms=>{vibs.push(ms);return true},configurable:true});
+  w.eval('S.tab="today";render()');await wait(20);
+  w.eval('A.tab({v:"pets"});render()');await wait(20);
+  ok(vibs.length===1&&vibs[0]>=8&&vibs[0]<=12,'Haptik beim Haupttab-Wechsel ausgelöst ('+vibs[0]+' ms)');
+  w.eval('A.tab({v:"pets"});render()');await wait(20);
+  ok(vibs.length===1,'Klick auf aktiven Haupttab löst keine Haptik aus');
+  w.__rm=true;
+  w.eval('A.tab({v:"more"});render()');await wait(20);
+  ok(vibs.length===1,'prefers-reduced-motion unterdrückt Haptik');
+  w.__rm=false;w.eval('PREFS.haptics=false;A.tab({v:"today"});render()');await wait(20);
+  ok(vibs.length===1,'PREFS.haptics=false unterdrückt Haptik');
+  w.eval('delete PREFS.haptics');
+  Object.defineProperty(w.navigator,'vibrate',{value:()=>{throw new Error('blocked')},configurable:true});
+  w.eval('A.tab({v:"pets"});render()');await wait(20);
+  ok(ev('S.tab')==='pets','Fehler in navigator.vibrate wird still abgefangen');
+  // CSS-Leitplanken (130-170 ms, translate3d, Side-by-Side ohne Animation, reduced-motion, print)
+  const css=require('fs').readFileSync(require('path').join(__dirname,'../../app/static/styles.css'),'utf8');
+  ok(/\.view\.anim,\.subview\.anim\{animation:mm-view-in 150ms cubic-bezier\(\.22,1,\.36,1\)/.test(css)&&/translate3d\(0,6px,0\)/.test(css),'CSS nutzt 150ms Crossfade + translate3d(0,6px,0)');
+  ok(/\.gal-cmp-box,\.gal-cmp-box \*,\.gal-cmp-grid,\.gal-cmp-grid \*\{animation:none!important;transition:none!important\}/.test(css),'CSS deaktiviert Animationen im Side-by-Side-Vergleich');
+  ok(/@media \(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{animation:none!important;transition:none!important/.test(css),'CSS deaktiviert Animationen/Transitionen bei prefers-reduced-motion');
+  ok(/@media print\{\*,\*::before,\*::after\{animation:none!important;transition:none!important\}/.test(css),'CSS deaktiviert Animationen/Transitionen in @media print');
   // Navigation-Karte in der App ausgeblendet
   const real=errors.filter(e=>!/fonts\.(googleapis|gstatic)/.test(e));
   real.forEach(e=>console.log('JSERR:',String(e).slice(0,300)));
