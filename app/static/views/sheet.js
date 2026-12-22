@@ -63,7 +63,7 @@ function renderSheet(){const el=$('#sheet'),s=S.sh;
   if(!s){el.className='';el.innerHTML='';document.body.classList.remove('lock');shT=null;return}
   const old=el.querySelector('.body'),st=old&&shT==s.t?old.scrollTop:0,fresh=!(el.className=='on'&&shT==s.t),[title,body,foot]=SH[s.t](s);
   el.className='on';document.body.classList.add('lock');
-  el.innerHTML=`<div class="backdrop" data-a="shclose"></div><div class="panel${fresh?' fresh':''}" role="dialog" aria-modal="true"><div class="head"><h3>${title}</h3>${iconBtn('shclose','x','Schließen')}</div><div class="body">${body}</div>${foot?`<div class="foot">${foot}</div>`:''}</div>`;
+  el.innerHTML=`<div class="backdrop${fresh?' fresh':''}" data-a="shclose"></div><div class="panel${fresh?' fresh':''}" role="dialog" aria-modal="true"><div class="head"><h3>${title}</h3>${iconBtn('shclose','x','Schließen')}</div><div class="body">${body}</div>${foot?`<div class="foot">${foot}</div>`:''}</div>`;
   const nb=el.querySelector('.body');if(nb)nb.scrollTop=st;shT=s.t}
 
 /* ---------- Menü ---------- */
@@ -484,7 +484,7 @@ SH.pinfo=s=>{
     body=v||p.attending_doctor?(v?`<b>${esc(v.name)}</b>`:'')+(p.attending_doctor?`<div class="muted">Behandelnder Arzt: ${esc(p.attending_doctor)}</div>`:'')+(v&&v.address?`<div class="muted pre">${esc(v.address)}</div>`:'')+(v&&v.phone?`<div class="muted">${esc(v.phone)}</div>`:'')+(v&&v.email?`<div class="muted">${esc(v.email)}</div>`:'')+`<div class="row" style="margin-top:10px">${tel?`<a class="btn sm primary" href="tel:${esc(tel)}">${ico('phone',16)} Anrufen</a>`:''}${v&&v.email?`<a class="btn sm ghost" href="mailto:${esc(v.email)}">${ico('mail',16)} E-Mail senden</a>`:''}${map?`<a class="btn sm ghost" href="${map}" target="_blank" rel="noopener">${ico('pin',16)} Navigation starten</a>`:''}</div>`:'<p class="muted">Noch keine Praxis zugeordnet.</p>'}
   return['Tierinfo',b+`<div>${body}</div>`,`<button class="btn ghost block" data-a="pinfoopen">Tier-Akte öffnen</button>`]};
 A.pcat=d=>{S.sh.cat=d.v};A.psec=d=>{S.sh.sec=d.v};
-A.pinfoopen=()=>{const c=catByName(S.sh.cat);S.sh=null;if(c){S.tab='pets';S.pet=c.id;S.pt='profile'}};
+A.pinfoopen=()=>{if(typeof saveScrollPos=='function')saveScrollPos();const c=catByName(S.sh.cat);S.sh=null;if(c){S.tab='pets';S.pet=c.id;S.pt='profile'}};
 SH.tstart=s=>['Behandlung starten',petPick(s,'tcat')+sect('Behandlung',field('Bezeichnung',inp('sh.title',{ph:'z. B. Zahnsanierung & Extraktion'}))+field('Startzeitpunkt',`<div class="inl"><input type="datetime-local" data-b="sh.start" value="${esc(s.start)}"><button type="button" class="btn sm ghost" data-a="tsnow">Jetzt</button></div>`)+field('Erinnerungs-Intervall',sel('sh.int',IVL,{r:true}))+(s.int=='custom'?field('Intervall in Stunden (1–168)',`<input type="number" min="1" max="168" inputmode="numeric" data-b="sh.cint" value="${esc(s.cint)}">`):'')+field('Notizen / Anweisungen',ta('sh.notes','z. B. Kein Springen erlauben, Schmerzmittel alle 8 Std.',3))),
   `<button class="btn primary block" data-a="tssave" ${s.cat&&(s.title||'').trim()?'':'disabled'}>${ico('check',18)} Behandlung starten</button>`];
 A.tcat=d=>{S.sh.cat=d.v};A.tsnow=()=>{S.sh.start=nowIso()};

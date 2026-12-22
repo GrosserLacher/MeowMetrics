@@ -52,7 +52,7 @@ function vMore(){
 /* ---------- Katalog ---------- */
 const catKinds=()=>[['food','Futter','bowl',ft('food')],['snack','Snacks','cookie',ft('snack')],['drink','Getränke','glass',ft('drink')],['meds','Präparate','pill',ft('meds')],['vomit','Spuck-Kategorien','drop',ft('vomit')],['vacc','Impfungen','syringe',ft('vaccination')],['rating','Bewertung','star',ft('food')||ft('snack')||ft('drink')]].filter(x=>x[3]);
 function vCatalog(){const ks=catKinds();if(!ks.some(x=>x[0]==S.ck))S.ck=ks[0]?ks[0][0]:'food';
-  const k=S.ck;let o=`<div class="chips scroll">${ks.map(([id,l,i])=>chip('ck',id,k==id,ico(i,14)+' '+l)).join('')}</div>`;
+  const k=S.ck;const nav=`<div class="chips scroll">${ks.map(([id,l,i])=>chip('ck',id,k==id,ico(i,14)+' '+l)).join('')}</div>`;let o='';
   if(k=='food'||k=='snack'||k=='drink'){
     const bMap=typeof anBrandMap=='function'?anBrandMap(k):{};
     if(k=='drink')o+=card('Standardgetränk',sel('pr.dd',CAT.drink.flatMap(m=>m.foods).map(f=>[f.name,f.name]),{ch:'pdrink'}));
@@ -68,7 +68,7 @@ function vCatalog(){const ks=catKinds();if(!ks.some(x=>x[0]==S.ck))S.ck=ks[0]?ks
   if(k=='vacc')o+=card('Impfarten',`<p class="muted">Grundimmunisierung und Tollwut sind fest. Alle weiteren Impfarten legst du selbst an; sie stehen dann beim Eintragen im Impfpass zur Auswahl.</p>${VTYPES.map(t=>t.builtin?`<div class="row nowrap rowgap"><input type="text" value="${esc(t.name)}" disabled><span class="ti">${ico('lock',16)}</span></div>`:`<div class="row nowrap rowgap"><input type="text" data-e="vtn" data-i="${t.id}" value="${esc(t.name)}"><button class="ib dng" data-a="delvtype" data-id="${t.id}" aria-label="Löschen">${ico('trash',16)}</button></div>`).join('')}<div class="inl">${inp('nv.vt',{ph:'Neue Impfart …'})}<button class="btn sm primary" data-a="addvtype">Anlegen</button></div>`);
   if(k=='rating')o+=card('',`${RL.map(r=>`<div class="row nowrap rowgap"><input type="text" class="em" data-e="rte" data-i="${r.score}" value="${esc(r.emoji)}" aria-label="Symbol"><input type="text" data-e="rtl" data-i="${r.score}" value="${esc(r.label)}"><span class="muted">${r.score}</span></div>`).join('')}
     <div class="row"><button class="btn sm ghost" data-a="addrt">${ico('plus',14)} Stufe hinzufügen</button>${NR()>2?`<button class="btn sm ghost" data-a="delrt">Oberste Stufe entfernen</button>`:''}</div><p class="muted fine">Oben = beste Bewertung (${NR()}), unten = schlechteste (1).</p>`);
-  return o}
+  return nav+`<div class="subview">${o}</div>`}
 A.ck=d=>{S.ck=d.v};A.coll=d=>{S.co[d.id]=!S.co[d.id]};
 A.addman=T(async()=>{const n=(S.nv.man||'').trim();if(!n)return;await API('POST','/api/catalog/manufacturers',{name:n,kind:S.ck});S.nv.man='';return()=>toast('Hersteller angelegt')});
 A.addfood=T(async d=>{const n=(S.nv['f'+d.id]||'').trim();if(!n)return;await API('POST','/api/foods',{manufacturer_id:ID(d.id),name:n});S.nv['f'+d.id]=''});
@@ -154,8 +154,8 @@ A.ftcollall=d=>{const on=d.v=='open';S.ftOpen={};if(on)FT_ALL_IDS.forEach(id=>{S
 A.wzcoll=d=>{S.wzOpen=S.wzOpen||{};S.wzOpen[d.k]=!S.wzOpen[d.k]};
 A.wzcollall=d=>{const on=d.v=='open';S.wzOpen={};if(on)FT_ALL_IDS.forEach(id=>{S.wzOpen[id]=true})};
 /* Erst-Auswahl (einmalig pro Benutzer) */
-let WZON=0,WZ_INV=null;
-function renderWizard(){const el=$('#wz');if(!WZ){el.className='';el.innerHTML='';return}el.className='on';
+let WZON=0,WZ_INV=null,wzOn=false;
+function renderWizard(){const el=$('#wz');if(!WZ){wzOn=false;el.className='';el.innerHTML='';return}const fresh=!wzOn;wzOn=true;el.className=fresh?'on fresh':'on';
   const wi=WZ_INV||{inventory_enabled_food:false,inventory_enabled_snacks:false};
   const openMap=S.wzOpen||{};
   const anyOpen=FT_ALL_IDS.some(id=>!!openMap[id]);

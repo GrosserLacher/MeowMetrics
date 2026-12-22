@@ -5,8 +5,8 @@ const vacState=v=>{const today=new Date(nowIso().slice(0,10)+'T00:00');
   if(v.planned_date&&!v.date_given){const d=Math.round((new Date(v.planned_date+'T00:00')-today)/864e5);return{d,c:d<0?'bad':'ok',t:d<0?'überfällig':'geplant'}}
   if(v.no_expiry)return{d:null,c:'good',t:'kein Ablauf'};
   if(!v.valid_until)return null;const d=Math.round((new Date(v.valid_until+'T00:00')-today)/864e5);return d<0?{d,c:'bad',t:'abgelaufen'}:d<=30?{d,c:'ok',t:'läuft bald ab'}:{d,c:'good',t:'gültig'}};
-A.openpet=d=>{S.tab='pets';S.pet=ID(d.id);S.pt='profile';S.np=null};
-A.newpet=()=>{S.sh=null;S.tab='pets';S.pet=null;S.np={name:'',bd:''}};
+A.openpet=d=>{if(typeof saveScrollPos=='function')saveScrollPos();S.tab='pets';S.pet=ID(d.id);S.pt='profile';S.np=null};
+A.newpet=()=>{if(typeof saveScrollPos=='function')saveScrollPos();S.sh=null;S.tab='pets';S.pet=null;S.np={name:'',bd:''}};
 A.petback=()=>{S.pet=null;S.np=null};
 A.ptab=d=>{S.pt=d.v};
 const petTabs=()=>[['profile','Profil','paw'],ft('vaccination')?['vac','Impfpass','syringe']:null,ft('values')?['val','Werte','ruler']:null,ft('treatment')?['treat','Behandlungen','pulse']:null].filter(Boolean);
@@ -32,7 +32,7 @@ A.addpet=T(async d=>{const n=(S.np.name||'').trim();if(!n){toast('Bitte einen Na
 function vPetDetail(c){
   const tabs=petTabs();if(!tabs.some(x=>x[0]==S.pt))S.pt='profile';
   const body=S.pt=='vac'?pVac(c):S.pt=='val'?pVal(c):S.pt=='treat'?pTreat(c):pProfile(c);
-  return`<button class="back" data-a="petback">${ico('back',18)} Alle Tiere</button><div class="pethead">${pav(c,'lg')}<div><h2 class="ph">${esc(c.name)}</h2><span class="muted">${c.sp=='dog'?'Hund':'Katze'}${c.sp!='dog'&&LIFE[c.life]?' · '+LIFE[c.life]:''}${(HF.birthdays[c.id]||(PRF[c.id]||{}).birthday)?' · '+ageText(HF.birthdays[c.id]||PRF[c.id].birthday):''}</span></div></div>${tabs.length>1?seg(tabs,S.pt,'ptab'):''}${body}`}
+  return`<button class="back" data-a="petback">${ico('back',18)} Alle Tiere</button><div class="pethead">${pav(c,'lg')}<div><h2 class="ph">${esc(c.name)}</h2><span class="muted">${c.sp=='dog'?'Hund':'Katze'}${c.sp!='dog'&&LIFE[c.life]?' · '+LIFE[c.life]:''}${(HF.birthdays[c.id]||(PRF[c.id]||{}).birthday)?' · '+ageText(HF.birthdays[c.id]||PRF[c.id].birthday):''}</span></div></div>${tabs.length>1?seg(tabs,S.pt,'ptab'):''}<div class="subview">${body}</div>`}
 
 /* ----- Profil ----- */
 const pf=(c,k,l,t='text')=>{const p=PRF[c.id]||{};return field(l,`<input type="${t}" data-e="pf" data-i="${c.id}" data-f="${k}" value="${esc(p[k]||'')}" ${t=='date'?`max="${nowIso().slice(0,10)}"`:''}>`)};

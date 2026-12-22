@@ -184,10 +184,10 @@ function vGallery() {
   return o;
 }
 
-A.galc = d => { S.gal.cat = d.v; };
-A.galt = d => { S.gal.type = d.v; };
-A.gald = d => { S.gal.days = d.v; };
-A.galrel = d => { S.gal.relevant = d.v; };
+A.galc = d => { S.gal.cat = d.v; if (typeof resetScrollPos === 'function') resetScrollPos('hist:gallery'); };
+A.galt = d => { S.gal.type = d.v; if (typeof resetScrollPos === 'function') resetScrollPos('hist:gallery'); };
+A.gald = d => { S.gal.days = d.v; if (typeof resetScrollPos === 'function') resetScrollPos('hist:gallery'); };
+A.galrel = d => { S.gal.relevant = d.v; if (typeof resetScrollPos === 'function') resetScrollPos('hist:gallery'); };
 A.galcmp = d => {
   const list = S.gal.cmp || (S.gal.cmp = []);
   const idx = list.indexOf(d.id);
