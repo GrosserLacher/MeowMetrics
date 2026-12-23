@@ -7,7 +7,7 @@ const T=f=>async(...a)=>{QN=false;try{const cb=await f(...a);await load(BACKEND.
 
 A.dur=d=>{setPath(d.p+'.dur',d.v)};
 const chip=(a,v,on,txt,x='')=>`<button type="button" class="chip ${on?'on':''}" data-a="${a}" data-v="${esc(v)}" ${x}>${txt}</button>`;
-const achip=(name,on,a)=>{const c=catByName(name);return`<button type="button" class="chip pet ${on?'on':''}" style="${avStyle(c)}" data-a="${a}" data-v="${esc(name)}">${photoOn(c)?`<i class="ini ph" style="${avStyle(c)};background-image:url('${esc(c.photo)}')"></i>`:`<i class="ini ${spc(c)}">${esc(name[0]||'?')}</i>`}<span class="cn">${esc(name)}</span></button>`};
+const achip=(name,on,a,val=name)=>{const c=catByName(name);return`<button type="button" class="chip pet ${on?'on':''}" style="${avStyle(c)}" data-a="${a}" data-v="${esc(val)}">${photoOn(c)?`<i class="ini ph" style="${avStyle(c)};background-image:url('${esc(c.photo)}')"></i>`:`<i class="ini ${spc(c)}">${esc(name[0]||'?')}</i>`}<span class="cn">${esc(name)}</span></button>`};
 const seg=(items,cur,a)=>`<div class="seg" role="tablist">${items.map(([k,l,i])=>`<button type="button" role="tab" class="${cur==k?'on':''}" data-a="${a}" data-v="${k}">${i?ico(i,16):''}<span>${l}</span></button>`).join('')}</div>`;
 const field=(l,inner,cls='')=>`<label class="fld ${cls}"><span class="lbl">${l}</span>${inner}</label>`;
 const inp=(p,o={})=>`<input type="${o.t||'text'}" data-b="${p}" value="${esc(getPath(p)==null?'':getPath(p))}" ${o.ph?`placeholder="${esc(o.ph)}"`:''} ${o.x||''}>`;
@@ -15,6 +15,7 @@ const sel=(p,opts,o={})=>`<select data-b="${p}" ${o.r?'data-r':''} ${o.ch?`data-
 const sw=(p,label,r)=>`<label class="row-sw"><span>${label}</span><span class="sw"><input type="checkbox" data-b="${p}" ${getPath(p)?'checked':''} ${r?'data-r':''}><i></i></span></label>`;
 const swc=(attr,label,on,sub='')=>`<label class="row-sw"><span><b>${label}</b>${sub?`<small>${sub}</small>`:''}</span><span class="sw"><input type="checkbox" ${attr} ${on?'checked':''}><i></i></span></label>`;
 const card=(title,body,cls='')=>`<section class="card ${cls}">${title?`<h2>${title}</h2>`:''}${body}</section>`;
+const cardH=(title,infoKey,body,cls='')=>`<section class="card ${cls}"><div class="row between nowrap an-head" style="margin-bottom:10px"><h2>${title}</h2>${typeof anInfoBtn=='function'?anInfoBtn(infoKey,title):''}</div>${body}</section>`;
 const empty=(ic,t,sub,btn)=>`<div class="empty">${ico(ic,34)}<b>${t}</b>${sub?`<p>${sub}</p>`:''}${btn||''}</div>`;
 const pill=(t,c='neutral')=>`<span class="pill ${c}">${t}</span>`;
 const iconBtn=(a,i,l,x='')=>`<button type="button" class="ib" data-a="${a}" aria-label="${l}" title="${l}" ${x}>${ico(i,18)}</button>`;
@@ -27,9 +28,11 @@ function renderDlg(){const el=$('#dlg'),d=S.dlg;if(!d){dlgOn=false;el.className=
   if(d.infoOnly){
     const ps=(d.lines||[]).map(t=>`<p>${esc(t)}</p>`).join('');
     const fm=d.formula?`<div class="infobox an-formula">${esc(d.formula)}</div>`:'';
-    el.innerHTML=`<div class="box" role="dialog" aria-modal="true"><h3>${esc(d.title)}</h3>${ps}${fm}<div class="row nowrap" style="margin-top:14px"><button class="btn primary block" data-a="dno">Schließen</button></div></div>`;
+    el.innerHTML=`<div class="box" role="dialog" aria-modal="true"><h3>${esc(d.title)}</h3>${ps}${fm}<div class="row nowrap mt-m"><button class="btn primary block" data-a="dno">Schließen</button></div></div>`;
+    el.onclick=e=>{if(e.target===el)A.dno()};
   }else{
     el.innerHTML=`<div class="box" role="alertdialog" aria-modal="true"><h3>${esc(d.title)}</h3><p>${esc(d.msg)}</p><div class="row nowrap"><button class="btn ghost" data-a="dno">Abbrechen</button><button class="btn ${d.danger?'danger':'primary'}" data-a="dyes">${esc(d.ok)}</button></div></div>`;
+    el.onclick=null;
   }
   const b=el.querySelector('[data-a=dno]');if(b)b.focus()}
 A.dno=()=>{S.dlg=null;renderDlg();return false};
@@ -41,7 +44,6 @@ const durTxt=ms=>{const m=Math.max(0,Math.floor(ms/6e4)),d=Math.floor(m/1440),h=
 const tickTxt=(k,ts)=>{if(k=='since')return durTxt(Date.now()-ts);const en=LANG=='en',tm=hm(ts);return ts<=Date.now()?(en?'overdue for ':'überfällig seit ')+durTxt(Date.now()-ts):(en?'in ':'in ')+durTxt(ts-Date.now())+' ('+tm+')'};
 const trNext=t=>{if(!t.interval_hours)return null;const last=t.logs.length?t.logs[t.logs.length-1].timestamp:'',ref=last>t.start_timestamp?last:t.start_timestamp;return tms(ref)+t.interval_hours*36e5};
 /* Großer grüner Knopf "Behandlung abschließen" (Heute und Tier-Akte) */
-const BTN_GOOD='background:var(--good);color:var(--card);box-shadow:0 6px 16px color-mix(in srgb,var(--good) 28%,transparent)';
-const doneBtn=t=>`<button type="button" class="btn big block" style="margin-top:14px;${BTN_GOOD}" data-a="trdone" data-id="${t.id}">${ico('check',22)} Behandlung abschließen</button>`;
+const doneBtn=t=>`<button type="button" class="btn good big block mt-m" data-a="trdone" data-id="${t.id}">${ico('check',22)} Behandlung abschließen</button>`;
 const byT=x=>MULTI&&x&&x.by?` · ${esc(x.by)}`:'';
 const LOGT=[['Medikament','pill','Name & Dosis'],['Wundkontrolle','eye','z. B. trocken, leicht gerötet'],['Futteraufnahme','bowl','z. B. halbe Portion gefressen'],['Allgemeinbefinden','paw','z. B. munter, etwas müde'],['Sonstiges','edit','Beschreibung']];
