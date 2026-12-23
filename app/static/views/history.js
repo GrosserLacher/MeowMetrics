@@ -53,18 +53,18 @@ const hasUnk=()=>V0.some(v=>v.cat=='Unbekannt')||FD0.some(f=>f.cat=='Unbekannt')
 function rpInit(){if(!S.rp)S.rp={k:Object.fromEntries(RPK.map(([k])=>[k,1])),an:Object.fromEntries(RPAN.map(([k])=>[k,1])),x:{},u:1,days:30,cust:0,from:'',to:'',mix:0};if(!S.rp.an)S.rp.an=Object.fromEntries(RPAN.map(([k])=>[k,1]))}
 function vReport(){rpInit();const r=S.rp,td=nowIso().slice(0,10),all=CATS.every(c=>!r.x[c.id]),anList=r.k.vomit&&ft('vomit')?RPANA():[];
   const vp=S.vp||(S.vp={animal:'all',days:30});
-  const onePagerCard=BACKEND.local?'':`<section class="card"><div class="row between nowrap an-head" style="margin-bottom:10px"><h2>Tierarzt-1-Seiten-Anamnesebogen</h2>${typeof anInfoBtn=='function'?anInfoBtn('vetsummary','Tierarzt-1-Seiten-Anamnesebogen'):''}</div><p class="muted">Kompakter A4-Snapshot (1 Seite pro Tier) mit Gewichtsverlauf, aktiven Medikamenten, Top-3-Verdächtigen inkl. Konfidenz, Spuck-/Kot-Frequenz, Red-Flags und Ereignissen.</p>
-  <div class="lbl">Tier</div><div class="chips">${chip('vpa','all',vp.animal=='all','Alle Tiere')}${CATS.map(c=>chip('vpa',String(c.id),String(vp.animal)==String(c.id),esc(c.name))).join('')}</div>
-  <div class="lbl" style="margin-top:10px">Zeitraum</div><div class="chips">${chip('vpd','30',vp.days==30,'30 Tage')}${chip('vpd','90',vp.days==90,'90 Tage')}</div>
-  <div class="row" style="margin-top:12px"><button class="btn primary" data-a="vpprint">${ico('printer',16)} 1-Seiten-Bogen drucken</button><button class="btn ghost" data-a="vppdf">${ico('download',16)} Als PDF laden</button></div></section>`;
-  return onePagerCard+card('Detailbericht zusammenstellen',`<p class="muted">Wähle Kategorien, Tiere und Zeitraum. Der Bericht kann als PDF gespeichert, gedruckt oder per E-Mail an die Praxis gesendet werden. Das Alter eines Tieres steht einmal im Tierkopf (Stand: heute).</p>
+  const onePagerCard=BACKEND.local?'':cardH('Tierarzt-1-Seiten-Anamnesebogen','vetsummary',`<p class="muted">Kompakter A4-Snapshot (1 Seite pro Tier) mit Gewichtsverlauf, aktiven Medikamenten, Top-3-Verdächtigen inkl. Konfidenz, Spuck-/Kot-Frequenz, Red-Flags und Ereignissen.</p>
+  <div class="lbl">Tier</div><div class="chips">${chip('vpa','all',vp.animal=='all','Alle Tiere')}${CATS.map(c=>achip(c.name,String(vp.animal)==String(c.id),'vpa',String(c.id))).join('')}</div>
+  <div class="lbl mt-s">Zeitraum</div><div class="chips">${chip('vpd','30',vp.days==30,'30 Tage')}${chip('vpd','90',vp.days==90,'90 Tage')}</div>
+  <button class="btn primary block mt-m" data-a="vpgo">${ico('file',18)} 1-Seiten-Bogen erstellen</button>`);
+  return onePagerCard+cardH('Detailbericht zusammenstellen','detailreport',`<p class="muted">Wähle Kategorien, Tiere und Zeitraum. Der Bericht kann als PDF gespeichert, gedruckt oder per E-Mail an die Praxis gesendet werden. Das Alter eines Tieres steht einmal im Tierkopf (Stand: heute).</p>
   <div class="lbl">Kategorien</div><div class="chips">${RPKA().map(([k,l])=>chip('rpk',k,r.k[k],l)).join('')}</div>
-  ${anList.length?`<div class="lbl" style="margin-top:14px">Auswertungen im Bericht (Spucken)</div><div class="chips">${anList.map(([k,l])=>chip('rpan',k,r.an[k],l)).join('')}</div>`:''}
-  <div class="lbl" style="margin-top:14px">Tiere</div><div class="chips">${chip('rpall','',all,'Alle Tiere')}${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}</div>
-  <div class="lbl" style="margin-top:14px">Zeitraum</div><div class="chips">${[7,14,30,90,365].map(d=>chip('rpd',d,!r.cust&&r.days==d,d+' Tage')).join('')}${chip('rpc','',r.cust,'Eigener Zeitraum')}</div>
-  ${r.cust?`<div class="grid2" style="margin-top:10px">${field('Von',`<input type="date" data-b="rp.from" value="${r.from}" max="${td}">`)}${field('Bis',`<input type="date" data-b="rp.to" value="${r.to}" max="${td}">`)}</div>`:`<div class="inl" style="margin-top:10px"><span class="muted">Letzte</span><input type="number" min="1" max="3650" inputmode="numeric" data-b="rp.days" value="${r.days}" style="width:96px"><span class="muted">Tage</span></div>`}
+  ${anList.length?`<div class="lbl mt-m">Auswertungen im Bericht (Spucken)</div><div class="chips">${anList.map(([k,l])=>chip('rpan',k,r.an[k],l)).join('')}</div>`:''}
+  <div class="lbl mt-m">Tiere</div><div class="chips">${chip('rpall','',all,'Alle Tiere')}${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}</div>
+  <div class="lbl mt-m">Zeitraum</div><div class="chips">${[7,14,30,90,365].map(d=>chip('rpd',d,!r.cust&&r.days==d,d+' Tage')).join('')}${chip('rpc','',r.cust,'Eigener Zeitraum')}</div>
+  ${r.cust?`<div class="grid2 mt-s">${field('Von',`<input type="date" data-b="rp.from" value="${r.from}" max="${td}">`)}${field('Bis',`<input type="date" data-b="rp.to" value="${r.to}" max="${td}">`)}</div>`:`<div class="inl mt-s"><span class="muted">Letzte</span><input type="number" min="1" max="3650" inputmode="numeric" data-b="rp.days" value="${r.days}" style="width:96px"><span class="muted">Tage</span></div>`}
   ${sw('rp.mix','Zeitlich gemischt')}<p class="muted fine">Aus: Kategorien getrennt. An: alle Einträge eines Tieres in zeitlicher Abfolge (Gesundheit bleibt oben).</p>
-  <button class="btn primary block" data-a="rpgo">${ico('file',18)} Bericht erstellen</button>`)}
+  <button class="btn primary block mt-s" data-a="rpgo">${ico('file',18)} Bericht erstellen</button>`)}
 A.rpk=d=>{S.rp.k[d.v]=S.rp.k[d.v]?0:1};
 A.rpan=d=>{S.rp.an[d.v]=S.rp.an[d.v]?0:1};
 A.rpa=d=>{if(d.v=='Unbekannt'){S.rp.u=S.rp.u?0:1;return}const c=catByName(d.v);if(c)S.rp.x[c.id]=S.rp.x[c.id]?0:1};
@@ -73,6 +73,7 @@ A.rpd=d=>{S.rp.days=+d.v;S.rp.cust=0};
 A.vpa=d=>{S.vp.animal=d.v};
 A.vpd=d=>{S.vp.days=+d.v};
 const vpQuery=()=>{const vp=S.vp||{animal:'all',days:30};const q=new URLSearchParams({days:String(vp.days==90?90:30),lang:LANG,cc:CATS.map(c=>c.id+'-'+ccol(c).slice(1)).join(',')});if(vp.animal&&vp.animal!='all')q.set('animal_id',String(vp.animal));return q.toString()};
+A.vpgo=()=>{const vp=S.vp||{animal:'all',days:30};const an=vp.animal&&vp.animal!='all'?[ID(vp.animal)]:CATS.map(c=>c.id);xoOpen(vpQuery(),an,{pdfPath:'/api/export/vet-summary.pdf',printPath:'/api/export/vet-summary',filePrefix:'vet_summary',title:'1-Seiten-Bogen erstellen'});return false};
 A.vpprint=()=>{window.open(BACKEND.url('/api/export/vet-summary?'+vpQuery()+'&autoprint=1'),'_blank');return false};
 A.vppdf=()=>{download('/api/export/vet-summary.pdf?'+vpQuery(),'vet_summary_'+new Date().toISOString().slice(0,10)+'.pdf');return false};
 A.rpc=()=>{const r=S.rp;if(!r.cust){r.from=r.from||new Date(Date.now()-(Math.max(1,r.days)-1)*864e5-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);r.to=r.to||nowIso().slice(0,10)}r.cust=r.cust?0:1};
@@ -85,25 +86,26 @@ A.rpgo=()=>{const r=S.rp,k=RPKA().map(x=>x[0]).filter(x=>r.k[x]),an=CATS.filter(
 
 /* Export-Dialog: PDF speichern · drucken · per E-Mail senden */
 let XO=null,xoOn=false;
-const xoName=()=>((window.APP_NAME||'report').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'report')+'_'+(LANG=='en'?'report':'bericht')+'_'+new Date().toISOString().slice(0,10)+(BACKEND.local?'.html':'.pdf');
+const xoName=()=>((XO&&XO.filePrefix)||((window.APP_NAME||'report').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'')||'report')+'_'+(LANG=='en'?'report':'bericht'))+'_'+new Date().toISOString().slice(0,10)+(BACKEND.local?'.html':'.pdf');
 const xoClinics=()=>{const m={};XO.an.forEach(id=>{const p=PRF[id]||{},v=VETS.find(x=>x.id==p.vet_clinic_id);if(v&&v.email)(m[v.id]=m[v.id]||{v,names:[]}).names.push((CATS.find(c=>c.id==id)||{}).name||'')});return Object.values(m)};
-function xoOpen(q,an){XO={q:q.toString(),an,step:'choose',busy:0,cl:[],sel:{},pending:null};xoRender()}
-function xoRender(){const el=$('#xo');if(!XO){xoOn=false;el.className='';el.innerHTML='';return}const fresh=!xoOn;xoOn=true;el.className=fresh?'on fresh':'on';
+function xoOpen(q,an,opts={}){XO={q:typeof q=='string'?q:q.toString(),an,pdfPath:opts.pdfPath||'/api/export/report.pdf',printPath:opts.printPath||'/api/export/report',filePrefix:opts.filePrefix||'',title:opts.title||'Bericht erstellen',step:'choose',busy:0,cl:[],sel:{},pending:null};xoRender()}
+function xoRender(){const el=$('#xo');if(!XO){xoOn=false;el.className='';el.innerHTML='';el.onclick=null;return}const fresh=!xoOn;xoOn=true;el.className=fresh?'on fresh':'on';
+  el.onclick=e=>{if(e.target===el&&!XO.busy)A.xoclose()};
   const opt=(a,i,t,d)=>`<button class="opt wide" data-a="${a}"><b>${ico(i,16)} ${t}</b><small>${d}</small></button>`;let inner;
   if(XO.busy)inner='<h3>PDF wird erstellt …</h3><p class="muted">Das dauert einen Moment.</p>';
-  else if(XO.step=='vet')inner=`<h3>An welche Praxis soll der Bericht gesendet werden?</h3><p class="muted">Die ausgewählten Tiere gehören zu verschiedenen Praxen. Wähle die E-Mail-Adressen.</p>${XO.cl.map(x=>swc(`data-xo="${x.v.id}"`,esc(x.v.name),XO.sel[x.v.id],esc(x.v.email)+' · '+x.names.map(esc).join(', '))).join('')}<div class="row nowrap" style="margin-top:14px"><button class="btn ghost" data-a="xoback">Zurück</button><button class="btn primary" data-a="xovetgo">Weiter</button></div>`;
+  else if(XO.step=='vet')inner=`<h3>An welche Praxis soll der Bericht gesendet werden?</h3><p class="muted">Die ausgewählten Tiere gehören zu verschiedenen Praxen. Wähle die E-Mail-Adressen.</p>${XO.cl.map(x=>swc(`data-xo="${x.v.id}"`,esc(x.v.name),XO.sel[x.v.id],esc(x.v.email)+' · '+x.names.map(esc).join(', '))).join('')}<div class="row nowrap mt-m"><button class="btn ghost" data-a="xoback">Zurück</button><button class="btn primary" data-a="xovetgo">Weiter</button></div>`;
   else if(XO.step=='ready'){const em=XO.pending.em;inner=`<h3>Bericht ist bereit</h3>${em.length?`<div class="lbl">Empfänger</div><div class="chips">${em.map(a=>`<span class="chip static">${esc(a)}</span>`).join('')}</div>`:'<p class="muted">Für die gewählten Tiere ist keine Praxis-E-Mail hinterlegt.</p>'}
     <p class="muted fine">Das Teilen-Menü kann keine Empfängeradresse an die Mail-App übergeben (Einschränkung von Android und iOS). Kopiere die Adresse vorher – oder öffne die Mail-App direkt mit Empfänger und hänge das heruntergeladene PDF an.</p>
     <div style="display:grid;gap:8px;margin-top:12px">${em.length?`<button class="btn primary block" data-a="xomailto">${ico('mail',18)} Mail-App mit Empfänger öffnen</button><button class="btn ghost block" data-a="xocopy">Adresse kopieren</button>`:''}<button class="btn ${em.length?'ghost':'primary'} block" data-a="xosharenow">${ico('download',18)} PDF teilen …</button><button class="btn ghost block" data-a="xoclose">Schließen</button></div>`}
-  else inner=`<h3>Bericht erstellen</h3><p class="muted">Wie möchtest du den Bericht verwenden?</p>${opt('xopdf','download',BACKEND.local?'Als HTML-Datei speichern':'Nur PDF speichern',BACKEND.local?'Öffnet den Teilen-Dialog. Die Datei im Browser öffnen und dort als PDF drucken.':'Lädt den Bericht als PDF-Datei herunter.')}${BACKEND.bundled?'':opt('xoprint','printer','Direkt drucken','Öffnet den Druckdialog deines Browsers.')}${opt('xomail','mail','Per E-Mail versenden','Mail-App mit der Praxis als Empfänger oder PDF teilen.')}<button class="btn ghost block" data-a="xoclose">Abbrechen</button>`;
+  else inner=`<h3>${esc(XO.title||'Bericht erstellen')}</h3><p class="muted">Wie möchtest du den Bericht verwenden?</p>${opt('xopdf','download',BACKEND.local?'Als HTML-Datei speichern':'Nur PDF speichern',BACKEND.local?'Öffnet den Teilen-Dialog. Die Datei im Browser öffnen und dort als PDF drucken.':'Lädt den Bericht als PDF-Datei herunter.')}${BACKEND.bundled?'':opt('xoprint','printer','Direkt drucken','Öffnet den Druckdialog deines Browsers.')}${opt('xomail','mail','Per E-Mail versenden','Mail-App mit der Praxis als Empfänger oder PDF teilen.')}<button class="btn ghost block" data-a="xoclose">Abbrechen</button>`;
   el.innerHTML=`<div class="box">${inner}</div>`}
-async function xoFetch(){if(BACKEND.local){const f=await BACKEND.local.file('/api/export/report?'+XO.q+'&autoprint=0&photos=0');return new Blob([f.bytes],{type:f.type})}const r=await BACKEND.raw('GET','/api/export/report.pdf?'+XO.q,{timeout:90000});if(!r.ok){let m='PDF konnte nicht erstellt werden';try{const j=await r.json();if(j.detail)m=j.detail}catch(_){}throw new Error(m)}return r.blob()}
+async function xoFetch(){if(BACKEND.local){const f=await BACKEND.local.file(XO.printPath+'?'+XO.q+'&autoprint=0&photos=0');return new Blob([f.bytes],{type:f.type})}const r=await BACKEND.raw('GET',XO.pdfPath+'?'+XO.q,{timeout:90000});if(!r.ok){let m='PDF konnte nicht erstellt werden';try{const j=await r.json();if(j.detail)m=j.detail}catch(_){}throw new Error(m)}return r.blob()}
 function xoDownload(blob,name){saveBlob(blob,name).catch(e=>toast((e&&e.message)||'Speichern fehlgeschlagen'))}
 async function xoReady(em){XO.busy=1;xoRender();try{const blob=await xoFetch();XO.pending={blob,name:xoName(),em};XO.step='ready'}catch(e){XO.step='choose';toast(e.message)}XO.busy=0;xoRender()}
 Object.assign(A,{
   xoclose:()=>{XO=null;xoRender();return false},xoback:()=>{if(XO){XO.step='choose';xoRender()}return false},
   xopdf:async()=>{XO.busy=1;xoRender();try{xoDownload(await xoFetch(),xoName());XO=null}catch(e){XO.busy=0;toast(e.message)}xoRender();return false},
-  xoprint:()=>{window.open(BACKEND.url('/api/export/report?'+XO.q+'&autoprint=1'),'_blank');XO=null;xoRender();return false},
+  xoprint:()=>{window.open(BACKEND.url(XO.printPath+'?'+XO.q+'&autoprint=1'),'_blank');XO=null;xoRender();return false},
   xomail:()=>{XO.cl=xoClinics();if(XO.cl.length>1){XO.step='vet';XO.sel=Object.fromEntries(XO.cl.map(x=>[x.v.id,1]));xoRender()}else xoReady(XO.cl.map(x=>x.v.email));return false},
   xovetgo:()=>{const em=XO.cl.filter(x=>XO.sel[x.v.id]).map(x=>x.v.email);if(!em.length){toast('Bitte mindestens eine Praxis wählen');return false}xoReady(em);return false},
   xocopy:async()=>{const em=XO.pending.em.join(', ');try{await navigator.clipboard.writeText(em);toast('Adresse kopiert')}catch(e){toast(em)}return false},

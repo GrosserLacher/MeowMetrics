@@ -50,7 +50,7 @@ const incInit=(ty0)=>{const ty=ty0||(incTypes()[0]&&incTypes()[0][0])||'vomit';r
 const eventInit=(ev)=>ev?{t:'event',edit:ev.id,aid:ev.animal_id==null?'':String(ev.animal_id),et:ev.event_type||'other',title:ev.title||'',ts:toLocal(ev.ts),note:ev.note||''}:{t:'event',aid:CATS.length==1?String(CATS[0].id):'',et:'food_change',title:'',ts:nowIso(),note:''};
 const measInit=()=>({t:'meas',cat:CATS[0]?CATS[0].name:'',f:HF.fields[0]?HF.fields[0].id:'',val:'',ts:nowIso(),note:''});
 const tlogInit=(tid,type)=>{const a=activeTR();return{t:'tlog',tid:tid||(a[0]&&a[0].id),type:type||'Allgemeinbefinden',comment:'',ts:nowIso()}};
-A.addmenu=()=>{const tl=menuTiles();if(!tl.length){toast('Keine Eintragsart aktiv – unter Mehr → Funktionen einschalten');return}
+A.addmenu=()=>{if(typeof haptic=='function')haptic('action');const tl=menuTiles();if(!tl.length){toast('Keine Eintragsart aktiv – unter Mehr → Funktionen einschalten');return}
   if(tl.length==1)return A['m_'+tl[0].k]();S.sh={t:'menu'}};
 A.m_feed=()=>{S.sh=feedInit()};
 A.m_purchase=d=>{if(!invAny()){toast('Bestandsverwaltung zuerst in den Einstellungen aktivieren');return false}S.sh=purchaseInit(d&&d.low=='1')};
@@ -334,13 +334,13 @@ SH.inc=s=>{
   if(ts.length>1)b+=seg(ts,s.ty,'ity');
   b+=sect('Welches Tier?',`<div class="chips">${CATS.map(c=>achip(c.name,s.cat==c.name,'icat')).join('')}${chip('icat','Unbekannt',s.cat=='Unbekannt','Unbekannt')}</div>`);
   const shInfo=(k,t)=>typeof anInfoBtn=='function'?anInfoBtn(k,t):'';
-  if(s.ty=='vomit')b+=sect('Was wurde erbrochen?',`<div class="grid2">${VT.filter(t=>!t.hidden).map(t=>`<button type="button" class="opt ${s.vtype==t.key?'on':''}" data-a="vtype" data-v="${t.key}"><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b><small>${t.relevant?'futterrelevant':'nicht futterrelevant'}</small></button>`).join('')}</div>`)+
+  if(s.ty=='vomit')b+=`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Was wurde erbrochen?</div>${shInfo('vomit_type','Was wurde erbrochen?')}</div><div class="grid2">${VT.filter(t=>!t.hidden).map(t=>`<button type="button" class="opt ${s.vtype==t.key?'on':''}" data-a="vtype" data-v="${t.key}"><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b><small>${t.relevant?'futterrelevant':'nicht futterrelevant'}</small></button>`).join('')}</div></div>`+
     `<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Details (optional, schnell per Chip)</div>${shInfo('vomit_meta','Optionale Spuck-Metadaten')}</div>`+
     `<div class="lbl" style="margin-top:0">Menge</div><div class="chips">${VM_VOL.map(([k,l])=>chip('vvol',k,s.vol==k,l)).join('')}</div>`+
     `<div class="lbl" style="margin-top:8px">Konsistenz</div><div class="chips">${VM_CON.map(([k,l])=>chip('vcon',k,s.con==k,l)).join('')}</div>`+
     `<div class="lbl" style="margin-top:8px">Merkmale</div><div class="chips">${VM_FLG.map(([k,l])=>chip('vflg',k,!!(s.vflags&&s.vflags[k]),l)).join('')}</div></div>`;
   if(s.ty=='stool')b+=`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">1-Tap-Schnellerfassung</div>${shInfo('stool_quick','1-Tap Kot-Log')}</div><div class="chips">${STOOL_QUICK.map(([br,l,sub])=>`<button type="button" class="chip ${s.bristol==br?'on':''}" data-a="sqsave" data-v="${br}" title="${esc(sub)}">${esc(l)} (${br})</button>`).join('')}</div><p class="muted fine">Ein Tipp speichert sofort mit aktueller Uhrzeit – oder wähle unten Bristol 1–7, Auffälligkeiten &amp; Fotos.</p></div>`+
-    sect('Bristol-Stuhlform',`<div class="grid2">${BR.map(x=>`<button type="button" class="opt ${s.bristol==x[0]?'on':''}" data-a="xb" data-v="${x[0]}"><b>${x[0]} · ${x[1]}</b><small>${x[2]}</small></button>`).join('')}</div><div class="lbl" style="margin-top:12px">Auffälligkeiten (optional)</div><div class="chips">${Object.entries(FL).map(([k,l])=>chip('xflag',k,s.flags[k],l)).join('')}</div>`);
+    `<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Bristol-Stuhlform</div>${shInfo('bristol','Bristol-Stuhlform')}</div><div class="grid2">${BR.map(x=>`<button type="button" class="opt ${s.bristol==x[0]?'on':''}" data-a="xb" data-v="${x[0]}"><b>${x[0]} · ${x[1]}</b><small>${x[2]}</small></button>`).join('')}</div><div class="lbl mt-s">Auffälligkeiten (optional)</div><div class="chips">${Object.entries(FL).map(([k,l])=>chip('xflag',k,s.flags[k],l)).join('')}</div></div>`;
   if(s.ty=='finding')b+=sect('Was ist aufgefallen?',`<div class="grid2">${Object.entries(FK).map(([k,[l,i]])=>`<button type="button" class="opt ${s.fkind==k?'on':''}" data-a="xkind" data-v="${k}"><b>${l}</b></button>`).join('')}</div><div style="height:8px"></div>${inp('sh.loc',{ph:'Stelle (optional), z. B. linkes Ohr'})}`);
   b+=sect(s.ty=='vomit'?'Foto':'Fotos (bis zu 4)',photoBox(s));
   b+=sect('Zeitpunkt & Notiz',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`);
@@ -392,16 +392,16 @@ A.tltype=d=>{S.sh.type=d.v};
 A.tlsave=T(async()=>{const s=S.sh;const ts=s.ts||nowIso();await mut('POST','/api/health/treatments/'+s.tid+'/logs',{log_type:s.type,value_comment:s.comment,timestamp:ts},null,{t:'tlog',tid:ID(s.tid),type:s.type,comment:s.comment,ts});S.sh=null;return()=>toast(okMsg('Eintrag gespeichert'))});
 
 /* ---------- Bearbeiten (Verlauf) ---------- */
-SH.emed=s=>['Präparat bearbeiten',`<p class="muted"><b>${esc(s.med)}</b> – ${esc(s.cats.join(', '))}</p>`+sect('Dosis',inp('sh.dose',{ph:'z. B. 1 Tablette'})+sw('sh.wf','Zusammen mit der Fütterung gegeben'))+sect('Zeitpunkt & Anmerkung',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Anmerkung (optional)'})}`),`<button class="btn primary block" data-a="emsave">Änderungen speichern</button>`];
+SH.emed=s=>['Präparat bearbeiten',`<p class="muted"><b>${esc(s.med)}</b> – ${esc(s.cats.join(', '))}</p>`+sect('Dosis',inp('sh.dose',{ph:'z. B. 1 Tablette'})+sw('sh.wf','Zusammen mit der Fütterung gegeben'))+sect('Zeitpunkt & Anmerkung',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Anmerkung (optional)'})}`),`<button class="btn primary block" data-a="emsave">${ico('check',18)} Änderungen speichern</button>`];
 A.emsave=T(async()=>{const s=S.sh;await API('PUT','/api/med-logs/batch/'+encodeURIComponent(s.id),{dose:s.dose,with_food:!!s.wf,timestamp:s.ts,notes:s.note});S.sh=null;return()=>toast('Präparat aktualisiert')});
-SH.evomit=s=>{const names=[...new Set([...CATS.map(c=>c.name),'Unbekannt',s.cat])];
-  return['Spuck-Ereignis bearbeiten',sect('Tier',sel('sh.cat',names.map(n=>[n,n])))+sect('Art',`<div class="grid2">${VT.filter(t=>!t.hidden||t.key==s.vtype).map(t=>`<button type="button" class="opt ${s.vtype==t.key?'on':''}" data-a="vtype" data-v="${t.key}"><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b><small>${t.relevant?'futterrelevant':'nicht futterrelevant'}</small></button>`).join('')}</div>`)+
+SH.evomit=s=>{const names=[...new Set([...CATS.map(c=>c.name),...(s.cat&&s.cat!='Unbekannt'?[s.cat]:[])])];
+  return['Spuck-Ereignis bearbeiten',sect('Welches Tier?',`<div class="chips">${names.map(n=>achip(n,s.cat==n,'icat')).join('')}${chip('icat','Unbekannt',s.cat=='Unbekannt','Unbekannt')}</div>`)+sect('Art',`<div class="grid2">${VT.filter(t=>!t.hidden||t.key==s.vtype).map(t=>`<button type="button" class="opt ${s.vtype==t.key?'on':''}" data-a="vtype" data-v="${t.key}"><b>${t.emoji?esc(t.emoji)+' ':''}${esc(t.label)}</b><small>${t.relevant?'futterrelevant':'nicht futterrelevant'}</small></button>`).join('')}</div>`)+
    sect('Details (optional)',`<div class="lbl" style="margin-top:0">Menge</div><div class="chips">${VM_VOL.map(([k,l])=>chip('vvol',k,s.vol==k,l)).join('')}</div>`+
    `<div class="lbl" style="margin-top:8px">Konsistenz</div><div class="chips">${VM_CON.map(([k,l])=>chip('vcon',k,s.con==k,l)).join('')}</div>`+
    `<div class="lbl" style="margin-top:8px">Merkmale</div><div class="chips">${VM_FLG.map(([k,l])=>chip('vflg',k,!!(s.vflags&&s.vflags[k]),l)).join('')}</div>`)+
    sect('Zeitpunkt & Notiz',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`)+
    sect('Foto',(s.img&&!s.rm?`<img class="thumb" src="${esc(s.img)}" alt="" data-a="zoom" data-src="${esc(s.img)}">`:'')+(s.files.length?`<p class="muted">Neues Foto: ${esc(s.files[0].name)}</p>`:'')+photoPick(true,false)+(s.img&&!s.rm&&!s.files.length?'<button type="button" class="btn sm ghost" data-a="vdrm" style="margin-top:8px">Foto entfernen</button>':'')),
-   `<button class="btn primary block" data-a="evsave">Änderungen speichern</button>`]};
+   `<button class="btn primary block" data-a="evsave">${ico('check',18)} Änderungen speichern</button>`]};
 A.vdrm=()=>{S.sh.rm=true};
 A.evsave=T(async()=>{const s=S.sh,fd=new FormData();fd.append('cat_name',s.cat);fd.append('vomit_type',s.vtype);fd.append('timestamp',s.ts);fd.append('notes',s.note);
   fd.append('volume',s.vol||'');fd.append('consistency',s.con||'');
@@ -412,7 +412,7 @@ SH.event=s=>{
   const ok=!!(s.title||'').trim();
   const shInfo=typeof anInfoBtn=='function'?anInfoBtn('events','Event-Overlays im Zeitstrahl'):'';
   const b=`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Art des Ereignisses</div>${shInfo}</div><div class="chips">${EV_TYPES.map(([k,l])=>chip('evtype',k,s.et==k,l)).join('')}</div></div>`+
-    sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Haushalt (alle)')}${CATS.map(c=>chip('evaid',String(c.id),String(s.aid)==String(c.id),esc(c.name))).join('')}</div>`)+
+    sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Haushalt (alle)')}${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`)+
     sect('Titel, Zeitpunkt & Notiz',`${inp('sh.title',{ph:'z. B. Neues Nassfutter eingeführt / Umzug / Wurmkur'})}<div style="height:8px"></div><input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`);
   return[s.edit?'Ereignis bearbeiten':'Kontext-Ereignis erfassen',b,`<button class="btn primary block" data-a="evtsave" ${ok?'':'disabled'}>${ico('check',18)} ${s.edit?'Änderungen speichern':'Ereignis speichern'}</button>`];
 };
