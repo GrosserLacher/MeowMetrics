@@ -111,8 +111,8 @@ function vGallery() {
   const byId = Object.fromEntries(items.map(x => [x.id, x]));
   g.cmp = (g.cmp || []).filter(id => !!byId[id]).slice(0, 2);
 
-  let o = `<div class="row between nowrap" style="margin:2px 2px 10px">
-    <h2 style="margin:0;font-size:17px">Foto-Vergleichs-Timeline</h2>
+  let o = `<div class="subhead">
+    <h2>Foto-Vergleichs-Timeline</h2>
     ${typeof anInfoBtn === 'function' ? anInfoBtn('gallery', 'Foto-Vergleichs-Timeline') : ''}
   </div>
   <div class="filters">
