@@ -96,7 +96,7 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   await api('POST','/api/health/treatments',{cat_id:mia,title:'Rauchtest',interval_hours:4});
   await ev('load()');w.eval('S.tab="today";S.more="";S.pet=null;S.sh=null;render()');await wait(50);
   const db=$('#app [data-a="trdone"]');
-  ok(!!db&&db.classList.contains('big')&&db.classList.contains('block')&&/var\(--good\)/.test(db.getAttribute('style')),'Heute: großer grüner Knopf "Behandlung abschließen"');
+  ok(!!db&&db.classList.contains('big')&&db.classList.contains('block')&&db.classList.contains('good'),'Heute: großer grüner Knopf "Behandlung abschließen"');
   w.eval('S.tab="pets";S.pet='+mia+';S.pt="treat";render()');await wait(50);
   ok(!!$('#app [data-a="trdone"].big'),'Tier-Akte: derselbe große Knopf');
   w.eval('A.m_tlog({});render()');await wait(50);
@@ -162,9 +162,27 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   const nativeH=[];w.MMNative={setBars:()=>{},haptic:k=>nativeH.push(k)};
   w.eval('A.tab({v:"today"});render()');await wait(20);
   ok(nativeH.length===1&&nativeH[0]==='selection','MMNative.haptic wird in der Android-App bevorzugt aufgerufen');
+  w.eval('A.addmenu();render()');await wait(20);
+  ok(nativeH.length===2&&nativeH[1]==='action','Aktionen-Button (FAB) löst Haptik (action) aus');
+  w.eval('A.shclose();render()');await wait(20);
   w.MMNative={setBars:()=>{}};
-  // CSS-Leitplanken (130-170 ms, translate3d, Side-by-Side ohne Animation, reduced-motion, print)
+  // Einheitliche Berichts-Exports, Tier-Chips mit Avatar & Info-Buttons
+  w.eval('S.tab="hist";S.hist="report";render()');await wait(20);
+  ok($('#app .chip.pet[data-a="vpa"] .ini')!==null,'1-Seiten-Bogen nutzt Tier-Chips mit Avatar (achip)');
+  ok($('#app [data-a="aninfo"][data-k="detailreport"]')!==null,'Detailbericht hat i-Button');
+  w.eval('A.vpgo()');await wait(20);
+  ok($('#xo').classList.contains('on')&&ev('XO.pdfPath')==='/api/export/vet-summary.pdf','1-Seiten-Bogen öffnet einheitlichen Export-Dialog (#xo)');
+  w.eval('A.xoclose()');await wait(20);
+  w.eval('A.m_event();render()');await wait(20);
+  ok($('#sheet .chip.pet[data-a="evaid"] .ini')!==null,'Kontext-Ereignis nutzt Tier-Chips mit Avatar (achip)');
+  w.eval('A.shclose();render()');await wait(20);
+  w.eval('S.tab="pets";S.pet='+mia+';S.pt="profile";render()');await wait(20);
+  ok($('#app [data-a="aninfo"][data-k="pet_profile"]')!==null&&$('#app [data-a="aninfo"][data-k="pet_ident"]')!==null&&$('#app [data-a="aninfo"][data-k="pet_emerg"]')!==null,'Tier-Akte Profil/Identifikation/Notfall-Info haben i-Buttons');
+  // Englische Übersetzungen für neue Überschriften
+  ok(ev('L10N.en["Foto-Vergleichs-Timeline"]')==='Photo comparison timeline'&&ev('L10N.en["Detailbericht zusammenstellen"]')==='Compose detailed report'&&ev('L10N.en["Tierarzt-1-Seiten-Anamnesebogen"]')==='1-Page Vet Summary','i18n.js enthält EN-Übersetzungen für neue Überschriften');
+  // CSS-Leitplanken (130-170 ms, translate3d, Floating-Nav, horizontale Filter, Side-by-Side, reduced-motion, print)
   const css=require('fs').readFileSync(require('path').join(__dirname,'../../app/static/styles.css'),'utf8');
+  ok(/html\.pwa #nav\{[^}]*border-radius:22px/.test(css)&&/\.chips\.scroll\{flex-wrap:nowrap;overflow-x:auto/.test(css),'CSS nutzt Floating Bottom-Nav und horizontal scrollbare Filterzeilen');
   ok(/\.view\.anim,\.subview\.anim\{animation:mm-view-in 150ms cubic-bezier\(\.22,1,\.36,1\)/.test(css)&&/translate3d\(0,6px,0\)/.test(css),'CSS nutzt 150ms Crossfade + translate3d(0,6px,0)');
   ok(/\.gal-cmp-box,\.gal-cmp-box \*,\.gal-cmp-grid,\.gal-cmp-grid \*\{animation:none!important;transition:none!important\}/.test(css),'CSS deaktiviert Animationen im Side-by-Side-Vergleich');
   ok(/@media \(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{animation:none!important;transition:none!important/.test(css),'CSS deaktiviert Animationen/Transitionen bei prefers-reduced-motion');

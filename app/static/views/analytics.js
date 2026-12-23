@@ -171,6 +171,76 @@ const AN_INFO = {
       'Ein Tipp auf Normal (Bristol 4), Weich (5), Flüssig (7) oder Hart (1) speichert den Kotabsatz sofort mit der aktuellen Uhrzeit.',
       'Daraus berechnet die App u. a. die Stunden seit dem letzten Kotabsatz und erkennt – sobald das Kot-Log aktiv genutzt wird – Pausen über 48 Stunden.'
     ]
+  },
+  detailreport: {
+    title: 'Detailbericht zusammenstellen',
+    lines: [
+      'Stellt einen ausführlichen Tierarztbericht nach Kategorien, Tieren und frei wählbarem Zeitraum zusammen – optional inklusive Spuck-Auswertungen und zeitlich gemischter Ansicht.',
+      'Der Bericht lässt sich als PDF speichern (im Lokalmodus als HTML), direkt drucken oder über die hinterlegte Praxis-E-Mail versenden.'
+    ]
+  },
+  pet_profile: {
+    title: 'Stammdaten',
+    lines: [
+      'Hier pflegst du Name, Tierart, Anzeigereihenfolge, Avatar-Farbe, Geburtstag und optional ein eigenes Foto.',
+      'Änderungen am Namen oder der Reihenfolge gelten sofort überall in der App; das Alter wird automatisch aus dem Geburtstag berechnet.'
+    ]
+  },
+  pet_ident: {
+    title: 'Identifikation',
+    lines: [
+      'Speichert Rasse, Fellfarbe, Lebensart, Geschlecht/Kastration, besondere Kennzeichen sowie Mikrochip-Nummer, Implantationsdatum und -stelle.',
+      'Alle Angaben erscheinen in der schreibgeschützten Tierinfo und im Tierarztbericht – hilfreich bei Notfällen oder TASSO-Abfragen.'
+    ]
+  },
+  pet_emerg: {
+    title: 'Notfall-Info',
+    lines: [
+      'Hält Allergien, Unverträglichkeiten, chronische Diagnosen und dauerhafte Medikation griffbereit fest.',
+      'Die Felder sind gegen versehentliches Überschreiben gesperrt und werden über „Bearbeiten“ entsperrt.'
+    ]
+  },
+  pet_vet: {
+    title: 'Tierarzt',
+    lines: [
+      'Ordnet dem Tier seine Stammpraxis (aus Mehr → Tierärzte) und optional die behandelnde Ärztin bzw. den Arzt zu.',
+      'Die hinterlegte Praxis-E-Mail wird beim Versenden von Berichten automatisch als Empfänger vorgeschlagen.'
+    ]
+  },
+  pet_vac: {
+    title: 'Impfpass',
+    lines: [
+      'Dokumentiert verabreichte und geplante Impfungen inkl. Gültigkeitsdauer und Ablaufstatus.',
+      'Für geplante oder ablaufende Impfungen erinnert dich die App automatisch (14 Tage, 3 Tage vorher und am Tag selbst).'
+    ]
+  },
+  pet_val: {
+    title: 'Messwerte & Messfelder',
+    lines: [
+      'Verfolgt Gewicht, Temperatur oder eigene Messfelder als zeitlichen Verlaufsgraph.',
+      'Messwerte fließen optional in den Detailbericht sowie als Gewichtsverlauf in den Tierarzt-1-Seiten-Anamnesebogen ein.'
+    ]
+  },
+  pet_treat: {
+    title: 'Behandlungen & Post-OP',
+    lines: [
+      'Begleitet laufende Behandlungen oder Post-OP-Phasen mit Intervall-Erinnerungen und kurzen Verlaufs-Logs (Medikament, Wundkontrolle, Futteraufnahme).',
+      'Nach dem Abschließen wird die Behandlung archiviert und bleibt im Verlauf einsehbar.'
+    ]
+  },
+  bristol: {
+    title: 'Bristol-Stuhlform',
+    lines: [
+      'Die 7-stufige Skala hilft, die Kot-Konsistenz einheitlich zu dokumentieren: 1–2 = zu hart/Verstopfung, 3–4 = normal/ideal, 5 = weich, 6–7 = breiig bis flüssig (Durchfall).',
+      'Sie dient der Orientierung und Verlaufskontrolle für das Tierarztgespräch.'
+    ]
+  },
+  vomit_type: {
+    title: 'Was wurde erbrochen?',
+    lines: [
+      'Unterscheidet zwischen futterrelevanten Ereignissen (z. B. unverdautes Futter) und nicht futterrelevanten Ursachen (z. B. Haarballen oder Galle/Gras).',
+      'Nur futterrelevante Kategorien fließen standardmäßig in die 12-Stunden-Futterzuordnung und das Unverträglichkeits-Radar ein.'
+    ]
   }
 };
 
