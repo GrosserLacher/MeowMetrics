@@ -187,6 +187,56 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(/\.gal-cmp-box,\.gal-cmp-box \*,\.gal-cmp-grid,\.gal-cmp-grid \*\{animation:none!important;transition:none!important\}/.test(css),'CSS deaktiviert Animationen im Side-by-Side-Vergleich');
   ok(/@media \(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{animation:none!important;transition:none!important/.test(css),'CSS deaktiviert Animationen/Transitionen bei prefers-reduced-motion');
   ok(/@media print\{\*,\*::before,\*::after\{animation:none!important;transition:none!important\}/.test(css),'CSS deaktiviert Animationen/Transitionen in @media print');
+  ok(/\.panel \.body\{[^}]*overscroll-behavior:contain/.test(css)&&/html\.lock,body\.lock\{overflow:hidden;overscroll-behavior:none\}/.test(css),'Bottom-Sheet erzwingt overscroll-behavior:contain und Scroll-Lock');
+  // 1) 3-Punkte-Menü, Optimistic UI + Undo-Toast & 2) Bidirektionales Touch-Wischen (konfigurierbar)
+  w.eval('S.tab="hist";S.hist="list";S.fl={cat:"all",kind:"all",n:60};render()');await wait(30);
+  const swWrap=$('#app .swipe-wrap');
+  ok(!!swWrap&&!!swWrap.querySelector('.card-menu-btn')&&!!swWrap.querySelector('.card-menu [data-a="edit"]')&&!!swWrap.querySelector('.card-menu [data-a="del"]'),'Verlauf-Einträge rendern 3-Punkte-Menü mit Bearbeiten/Löschen');
+  swWrap.querySelector('.card-menu-btn').click();await wait(20);
+  ok(!swWrap.querySelector('.card-menu').hidden&&swWrap.classList.contains('menu-open'),'3-Punkte-Menü öffnet sich per Klick');
+  $('#top').click();await wait(20);
+  ok(swWrap.querySelector('.card-menu').hidden&&!swWrap.classList.contains('menu-open'),'Tippen außerhalb schließt 3-Punkte-Menü');
+  const swH=[];w.MMNative={setBars:()=>{},haptic:k=>swH.push(k)};
+  const mkTouch=(target,x,y)=>{const ev=new w.Event('touchstart',{bubbles:true,cancelable:true});ev.touches=[{clientX:x,clientY:y}];target.dispatchEvent(ev)};
+  const mkMove=(target,x,y)=>{const ev=new w.Event('touchmove',{bubbles:true,cancelable:true});ev.touches=[{clientX:x,clientY:y}];target.dispatchEvent(ev)};
+  const mkEnd=(target)=>{target.dispatchEvent(new w.Event('touchend',{bubbles:true,cancelable:true}))};
+  // Vertikales Scrollen darf Swipe NICHT auslösen (Directional Lock)
+  w.eval('hideToast()');
+  const swCard=swWrap.querySelector('.card.item');
+  mkTouch(swCard,200,100);mkMove(swCard,195,180);mkEnd(swCard);
+  ok(ev('S.sh')===null&&ev('PENDING_DEL')===null&&!$('#toast').classList.contains('show'),'Vertikales Scrollen löst keine Swipe-Aktion aus (Directional Lock)');
+  // Rechts-Swipe (Default) -> Bearbeiten + Haptik
+  mkTouch(swCard,100,100);mkMove(swCard,190,104);mkEnd(swCard);await wait(20);
+  ok(ev('S.sh&&S.sh.t')==='feed'&&swH.includes('selection'),'Rechts-Swipe öffnet Bearbeiten-Sheet und löst Haptik aus');
+  w.eval('A.shclose();render()');await wait(20);
+  // Links-Swipe (Default) -> Optimistic Delete + Undo-Toast
+  const nBefore=ev('B0.length'),firstId=ev('String(B0[0].id)');
+  const swCard2=$('#app .swipe-wrap .card.item');
+  mkTouch(swCard2,240,100);mkMove(swCard2,140,104);mkEnd(swCard2);await wait(30);
+  ok(ev('S.dlg')===null&&ev('B0.length')===nBefore-1,'Links-Swipe entfernt Eintrag sofort optimistisch ohne Bestätigungs-Dialog');
+  ok($('#toast').classList.contains('show')&&$('#toast .tact')&&$('#toast .tact').textContent.trim()==='Rückgängig','Undo-Toast mit Rückgängig-Button sichtbar');
+  $('#toast .tact').click();await wait(30);
+  ok(ev('B0.length')===nBefore&&ev('String(B0[0].id)')===firstId&&!$('#toast').classList.contains('show'),'Rückgängig stellt Eintrag exakt an Ursprungsposition wieder her');
+  // Swipe-Einstellungen: Richtung deaktivieren + Einstellungen unter Mehr -> Darstellung sichtbar
+  w.eval('PREFS.swipeRight="none";render()');await wait(20);
+  const swCard3=$('#app .swipe-wrap .card.item');
+  mkTouch(swCard3,100,100);mkMove(swCard3,200,102);mkEnd(swCard3);await wait(20);
+  ok(ev('S.sh')===null,'Deaktivierter Rechts-Swipe (none) öffnet nichts');
+  w.eval('delete PREFS.swipeRight;S.tab="more";S.more="look";render()');await wait(20);
+  ok(!!$('#app select[data-e="swr"]')&&!!$('#app select[data-e="swl"]'),'Einstellungen enthalten Auswahl für Rechts- und Links-Wischen');
+  w.eval('S.tab="today";S.more="";render()');await wait(20);
+  // 3) Smooth Bottom-Sheet: Drag-Handle, Scroll-Lock, Drag-to-Dismiss & Escape
+  w.eval('A.addmenu();render()');await wait(30);
+  const shPanel=$('#sheet .panel');
+  ok(!!shPanel&&!!shPanel.querySelector('.sheet-handle')&&shPanel.getAttribute('aria-modal')==='true'&&w.document.documentElement.classList.contains('lock'),'Bottom-Sheet rendert Drag-Handle, aria-modal und sperrt Hintergrund-Scroll');
+  const shH=[];w.MMNative={setBars:()=>{},haptic:k=>shH.push(k)};
+  const shHandle=shPanel.querySelector('.sheet-handle');
+  mkTouch(shHandle,160,100);mkMove(shHandle,160,240);mkEnd(shHandle);await wait(30);
+  ok(ev('S.sh')===null&&!w.document.documentElement.classList.contains('lock')&&shH.includes('selection'),'Drag-to-Dismiss schließt Bottom-Sheet, hebt Scroll-Lock auf und triggert Haptik');
+  w.eval('A.addmenu();render()');await wait(20);
+  w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(20);
+  ok(ev('S.sh')===null,'Escape-Taste schließt Bottom-Sheet weiterhin');
+  w.MMNative={setBars:()=>{}};
   // Navigation-Karte in der App ausgeblendet
   const real=errors.filter(e=>!/fonts\.(googleapis|gstatic)/.test(e));
   real.forEach(e=>console.log('JSERR:',String(e).slice(0,300)));

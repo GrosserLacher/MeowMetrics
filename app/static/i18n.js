@@ -1124,7 +1124,15 @@ window.I18N = {
     'Die 7-stufige Skala hilft, die Kot-Konsistenz einheitlich zu dokumentieren: 1–2 = zu hart/Verstopfung, 3–4 = normal/ideal, 5 = weich, 6–7 = breiig bis flüssig (Durchfall).': 'The 7-point scale documents stool consistency consistently: 1–2 = too hard/constipation, 3–4 = normal/ideal, 5 = soft, 6–7 = mushy to liquid (diarrhea).',
     'Sie dient der Orientierung und Verlaufskontrolle für das Tierarztgespräch.': 'It serves as orientation and trend tracking for vet visits.',
     'Unterscheidet zwischen futterrelevanten Ereignissen (z. B. unverdautes Futter) und nicht futterrelevanten Ursachen (z. B. Haarballen oder Galle/Gras).': 'Distinguishes food-related incidents (e.g. undigested food) from non-food-related causes (e.g. hairballs or bile/grass).',
-    'Nur futterrelevante Kategorien fließen standardmäßig in die 12-Stunden-Futterzuordnung und das Unverträglichkeits-Radar ein.': 'Only food-related categories are included in the 12-hour feeding match and intolerance radar by default.'
+    'Nur futterrelevante Kategorien fließen standardmäßig in die 12-Stunden-Futterzuordnung und das Unverträglichkeits-Radar ein.': 'Only food-related categories are included in the 12-hour feeding match and intolerance radar by default.',
+    'Eintrag gelöscht': 'Entry deleted',
+    'Impfung gelöscht': 'Vaccination deleted',
+    'Messwert gelöscht': 'Measurement deleted',
+    'Rückgängig': 'Undo',
+    'Löschen fehlgeschlagen – Eintrag wiederhergestellt': 'Delete failed – entry restored',
+    'Weitere Aktionen': 'More actions',
+    'Nach rechts wischen (Verlauf)': 'Swipe right (History)',
+    'Nach links wischen (Verlauf)': 'Swipe left (History)'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */
