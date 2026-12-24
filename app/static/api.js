@@ -1,8 +1,11 @@
 /* api.js – Hilfsfunktionen und REST-Aufrufe (nutzt ausschließlich die bestehenden Endpunkte) */
 const $=s=>typeof document!=='undefined'&&document?document.querySelector(s):null,$$=s=>typeof document!=='undefined'&&document?[...document.querySelectorAll(s)]:[];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let toastT;
-function toast(m){const t=$('#toast');t.innerHTML=`<span>${esc(m)}</span><button class="tx" data-a="tclose" aria-label="Schließen">${ico('x',14)}</button>`;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),4500)}
+let toastT,toastAct=null;
+function hideToast(){const t=$('#toast');if(t)t.classList.remove('show');clearTimeout(toastT);toastAct=null}
+function toast(m,opts){const t=$('#toast');if(!t)return;opts=opts||{};toastAct=typeof opts.onAction=='function'?opts.onAction:null;
+  t.innerHTML=`<span>${esc(m)}</span>${opts.actionLabel&&toastAct?`<button type="button" class="tact" data-a="tact">${esc(opts.actionLabel)}</button>`:''}<button type="button" class="tx" data-a="tclose" aria-label="Schließen">${ico('x',14)}</button>`;
+  t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(hideToast,opts.duration||4500)}
 /* ---------- Datenzugriff ----------
    Die Oberfläche spricht nur über BACKEND mit den Daten. Anbindungen:
    - Browser/PWA: derselbe Server, Anmeldung per Cookie.
@@ -20,6 +23,7 @@ const BACKEND={
   useLocal(api,urlFn){this.local=api;this.localUrl=urlFn;this.base=''},
   async raw(method,path,o){if(this.local)return new Response(JSON.stringify({detail:'Im lokalen Modus noch nicht verfügbar'}),{status:501,headers:{'Content-Type':'application/json'}});o=o||{};const init={method,credentials:this.bundled?'omit':'same-origin',headers:{...(o.headers||{})}};
     if(this.bundled&&this.cfg.token)init.headers['Authorization']='Bearer '+this.cfg.token;
+    if(o.keepalive)init.keepalive=true;
     if(o.form)init.body=o.form;else if(o.json!==undefined){init.headers['Content-Type']='application/json';init.body=JSON.stringify(o.json)}
     // In der App nie ewig auf einen nicht erreichbaren Server warten (Uploads ausgenommen)
     const tmo=o.timeout!==undefined?o.timeout:(this.bundled&&!o.form?12000:0);let ctl,t;

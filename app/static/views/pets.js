@@ -80,7 +80,8 @@ A.vadd=T(async d=>{const V=S.vac;let n=V.t=='__new'?(V.nt||'').trim():V.t;if(!n)
   await API('POST','/api/health/vaccinations',{cat_id:ID(d.c),vaccine_name:n,date_given:V.plan?null:(V.g||null),valid_until:V.plan?null:durUntil(V.g,V.dur,V.u),no_expiry:V.dur=='none'&&!V.plan,planned_date:V.plan?V.pd:null});
   S.vac={t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''};return()=>toast(V.plan?'Impfung geplant':'Impfung eingetragen')});
 A.vdone=d=>{const v=VAC.find(x=>x.id==d.id);if(!v)return;const c=CATS.find(x=>x.id==v.cat_id)||{};S.sh={t:'vdone',id:v.id,name:v.vaccine_name,cat:c.name||'',g:nowIso().slice(0,10),u:'',dur:'1y'}};
-A.vdel=d=>{const v=VAC.find(x=>x.id==d.id)||{};ask('Impfung löschen?',`„${v.vaccine_name||''}“ wird aus dem Impfpass entfernt.`,T(async()=>{await API('DELETE','/api/health/vaccinations/'+d.id)}));return false};
+A.vdel=(d,el)=>{const idx=VAC.findIndex(x=>String(x.id)==String(d.id));if(idx<0)return false;const item=VAC[idx],url='/api/health/vaccinations/'+encodeURIComponent(d.id);
+  scheduleUndoDelete({label:'Impfung gelöscht',url,rowEl:el&&el.closest('tr,.li'),remove:()=>{VAC.splice(idx,1)},restore:()=>{VAC.splice(Math.min(idx,VAC.length),0,item)},commit:()=>API('DELETE',url)});return false};
 
 /* ----- Werte & Trend ----- */
 const RNG=[[90,'3 Mon.'],[180,'6 Mon.'],[365,'1 Jahr'],[0,'Alles']];
@@ -121,7 +122,8 @@ function pVal(c){
   return o}
 A.hvf=d=>{S.hv.f=ID(d.v)};A.hvr=d=>{S.hv.r=+d.v};
 A.valadd=d=>{const c=CATS.find(x=>x.id==d.c);S.sh={...measInit(),cat:c.name,f:ID(d.f)}};
-A.hvdel=d=>{ask('Wert löschen?','Dieser Messwert wird endgültig gelöscht.',T(async()=>{await API('DELETE','/api/health/values/'+d.id)}));return false};
+A.hvdel=(d,el)=>{const idx=HV.findIndex(x=>String(x.id)==String(d.id));if(idx<0)return false;const item=HV[idx],url='/api/health/values/'+encodeURIComponent(d.id);
+  scheduleUndoDelete({label:'Messwert gelöscht',url,rowEl:el&&el.closest('.li'),remove:()=>{HV.splice(idx,1)},restore:()=>{HV.splice(Math.min(idx,HV.length),0,item)},commit:()=>API('DELETE',url)});return false};
 A.hfadd=T(async()=>{const n=(S.nfld.n||'').trim();if(!n)return;await API('POST','/api/health/fields',{name:n,unit:S.nfld.u||''});S.nfld={n:'',u:''};return()=>toast('Feld angelegt')});
 A.hfdel=d=>{const f=HF.fields.find(x=>x.id==d.id)||{};ask('Feld löschen?',`„${f.name}“ wird ausgeblendet. Bereits erfasste Werte bleiben gespeichert.`,T(async()=>{await API('DELETE','/api/health/fields/'+d.id)}));return false};
 
@@ -141,7 +143,8 @@ A.trlogs=d=>{S.tx[d.id]=!S.tx[d.id]};
 A.trdone=d=>{const t=TR.find(x=>x.id==d.id)||{};ask('Behandlung abschließen?',`„${t.title||''}“ wird archiviert und bleibt für den Tierarztbericht erhalten.`,T(async()=>{await API('PUT','/api/health/treatments/'+d.id,{is_active:false});return()=>toast('Behandlung abgeschlossen und archiviert')}),'Abschließen',false);return false};
 A.trreact=T(async d=>{await API('PUT','/api/health/treatments/'+d.id,{is_active:true})});
 A.trdel=d=>{const t=TR.find(x=>x.id==d.id)||{};ask('Behandlung löschen?',`„${t.title||''}“ wird samt aller Log-Einträge endgültig gelöscht.`,T(async()=>{await API('DELETE','/api/health/treatments/'+d.id)}));return false};
-A.tldel=d=>{ask('Eintrag löschen?','Dieser Log-Eintrag wird entfernt.',T(async()=>{await API('DELETE','/api/health/treatments/'+d.t+'/logs/'+d.id)}));return false};
+A.tldel=(d,el)=>{const tr=TR.find(x=>String(x.id)==String(d.t));if(!tr||!tr.logs)return false;const idx=tr.logs.findIndex(x=>String(x.id)==String(d.id));if(idx<0)return false;const item=tr.logs[idx],url='/api/health/treatments/'+encodeURIComponent(d.t)+'/logs/'+encodeURIComponent(d.id);
+  scheduleUndoDelete({label:'Eintrag gelöscht',url,rowEl:el&&el.closest('.li'),remove:()=>{tr.logs.splice(idx,1)},restore:()=>{tr.logs.splice(Math.min(idx,tr.logs.length),0,item)},commit:()=>API('DELETE',url)});return false};
 
 /* Tierfoto: verkleinern und hochladen */
 async function shrinkImg(file,max=640){const url=URL.createObjectURL(file);try{const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});const k=Math.min(1,max/Math.max(img.width,img.height)),cv=document.createElement('canvas');cv.width=Math.round(img.width*k);cv.height=Math.round(img.height*k);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);return await new Promise(r=>cv.toBlob(r,'image/jpeg',.86))}finally{URL.revokeObjectURL(url)}}
