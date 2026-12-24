@@ -90,7 +90,57 @@ window.addEventListener('popstate',()=>{
   if(backStep())render()});
 
 /* ---------- Ereignisse ---------- */
-document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t||t.disabled)return;const f=A[t.dataset.a];if(!f)return;if(f(t.dataset,t)!==false)render()});
+document.addEventListener('click',e=>{if(SWIPE_OPEN_EL&&!e.target.closest('.swipe-acts'))closeOpenSwipe();const t=e.target.closest('[data-a]');if(!t||t.disabled)return;const f=A[t.dataset.a];if(!f)return;if(f(t.dataset,t)!==false)render()});
+
+/* ---------- Touch Swipe-to-Reveal auf Verlaufs-Einträgen ---------- */
+const SWIPE_MAX=148,SWIPE_THRESH=64,SWIPE_DEAD=10;
+let SWIPE_OPEN_EL=null,SW_STATE=null;
+function setSwipePos(wrap,px,open){
+  const fg=wrap&&wrap.querySelector('.card.item'),actsEl=wrap&&wrap.querySelector('.swipe-acts');
+  if(fg)fg.style.transform=px?`translate3d(${px}px,0,0)`:'';
+  if(wrap)wrap.classList.toggle('is-open',!!open);
+  if(actsEl)actsEl.setAttribute('aria-hidden',open?'false':'true');
+}
+function closeOpenSwipe(except){
+  if(SWIPE_OPEN_EL&&SWIPE_OPEN_EL!==except){setSwipePos(SWIPE_OPEN_EL,0,false);SWIPE_OPEN_EL=null}
+}
+document.addEventListener('touchstart',e=>{
+  if(!e.touches||e.touches.length!==1)return;
+  const wrap=e.target.closest('.swipe-wrap');
+  if(!wrap){closeOpenSwipe();SW_STATE=null;return}
+  if(e.target.closest('.swipe-acts'))return;
+  closeOpenSwipe(wrap);
+  const startOff=wrap.classList.contains('is-open')?-SWIPE_MAX:0;
+  SW_STATE={wrap,sx:e.touches[0].clientX,sy:e.touches[0].clientY,startOff,off:startOff,dir:'',ticked:startOff<=-SWIPE_THRESH};
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+  if(!SW_STATE||!e.touches||e.touches.length!==1)return;
+  const dx=e.touches[0].clientX-SW_STATE.sx,dy=e.touches[0].clientY-SW_STATE.sy;
+  if(!SW_STATE.dir){
+    if(Math.abs(dx)<SWIPE_DEAD&&Math.abs(dy)<SWIPE_DEAD)return;
+    SW_STATE.dir=Math.abs(dx)>Math.abs(dy)?'h':'v';
+    if(SW_STATE.dir==='h')SW_STATE.wrap.classList.add('swiping');
+  }
+  if(SW_STATE.dir!=='h')return;
+  e.preventDefault();
+  const next=Math.max(-SWIPE_MAX,Math.min(0,SW_STATE.startOff+dx));
+  SW_STATE.off=next;
+  if(!SW_STATE.ticked&&next<=-SWIPE_THRESH){SW_STATE.ticked=true;haptic('selection')}
+  else if(SW_STATE.ticked&&next>-SWIPE_THRESH+12){SW_STATE.ticked=false}
+  const fg=SW_STATE.wrap.querySelector('.card.item');
+  if(fg)fg.style.transform=`translate3d(${next}px,0,0)`;
+},{passive:false});
+function endSwipe(){
+  if(!SW_STATE)return;
+  const st=SW_STATE;SW_STATE=null;
+  st.wrap.classList.remove('swiping');
+  if(st.dir!=='h')return;
+  const open=st.off<=-SWIPE_THRESH;
+  setSwipePos(st.wrap,open?-SWIPE_MAX:0,open);
+  SWIPE_OPEN_EL=open?st.wrap:null;
+}
+document.addEventListener('touchend',endSwipe,{passive:true});
+document.addEventListener('touchcancel',endSwipe,{passive:true});
 document.addEventListener('input',e=>{const t=e.target;
   if(t.dataset.catqty&&S.sh){S.sh.catPortions=S.sh.catPortions||{};S.sh.catPortions[t.dataset.catqty]=t.value;
     const p=$('#feed-inv-prev');if(p&&typeof feedInvPreviewHtml=='function')p.innerHTML=feedInvPreviewHtml(S.sh);

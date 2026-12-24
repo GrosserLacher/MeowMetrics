@@ -37,7 +37,63 @@ function renderDlg(){const el=$('#dlg'),d=S.dlg;if(!d){dlgOn=false;el.className=
   const b=el.querySelector('[data-a=dno]');if(b)b.focus()}
 A.dno=()=>{S.dlg=null;renderDlg();return false};
 A.dyes=()=>{const d=S.dlg;S.dlg=null;renderDlg();if(d&&d.fn)d.fn();return false};
-A.tclose=()=>{$('#toast').classList.remove('show');return false};
+A.tclose=()=>{if(typeof hideToast=='function')hideToast();else $('#toast').classList.remove('show');return false};
+A.tact=()=>{const fn=typeof toastAct=='function'?toastAct:null;if(typeof hideToast=='function')hideToast();if(fn)fn();return false};
+
+/* Optimistic UI & Undo-Toast für Log-Löschungen */
+let PENDING_DEL=null;
+const isReducedMotion=()=>{try{return typeof matchMedia=='function'&&matchMedia('(prefers-reduced-motion:reduce)').matches}catch(_){return false}};
+function flushPendingDelete(keepalive=false){
+  const p=PENDING_DEL;if(!p)return Promise.resolve();
+  PENDING_DEL=null;clearTimeout(p.timer);clearTimeout(p.animTimer);
+  if(typeof hideToast=='function')hideToast();
+  if(keepalive&&!BACKEND.local&&p.url){
+    try{BACKEND.raw('DELETE',p.url,{keepalive:true}).catch(()=>{})}catch(_){}
+    return Promise.resolve();
+  }
+  return(async()=>{
+    try{
+      await p.commit();
+      try{await load(BACKEND.bundled&&QN)}catch(_){}
+      render();
+    }catch(e){
+      p.restore();
+      if(typeof applyHide=='function')applyHide();
+      render();
+      toast('Löschen fehlgeschlagen – Eintrag wiederhergestellt');
+    }
+  })();
+}
+function undoPendingDelete(){
+  const p=PENDING_DEL;if(!p)return false;
+  PENDING_DEL=null;clearTimeout(p.timer);clearTimeout(p.animTimer);
+  p.restore();
+  if(typeof applyHide=='function')applyHide();
+  if(typeof haptic=='function')haptic('selection');
+  render();
+  return true;
+}
+function scheduleUndoDelete({label='Eintrag gelöscht',url,remove,restore,commit,rowEl}){
+  if(PENDING_DEL)flushPendingDelete(false);
+  remove();
+  if(typeof applyHide=='function')applyHide();
+  let animTimer=null;
+  if(rowEl&&rowEl.offsetHeight>0&&!isReducedMotion()){
+    rowEl.style.maxHeight=rowEl.offsetHeight+'px';
+    void rowEl.offsetHeight;
+    rowEl.classList.add('row-removing');
+    animTimer=setTimeout(()=>{if(PENDING_DEL&&PENDING_DEL.animTimer===animTimer){PENDING_DEL.animTimer=null;render()}},175);
+  }else{
+    render();
+  }
+  const entry={url,restore,commit,animTimer,timer:setTimeout(()=>{if(PENDING_DEL===entry)flushPendingDelete(false)},4500)};
+  PENDING_DEL=entry;
+  toast(label,{actionLabel:'Rückgängig',onAction:undoPendingDelete,duration:4500});
+}
+if(typeof document!=='undefined'&&document){
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='hidden'&&PENDING_DEL)flushPendingDelete(true)});
+  window.addEventListener('pagehide',()=>{if(PENDING_DEL)flushPendingDelete(true)});
+}
 
 /* Zeit- und Behandlungs-Helfer (Heute und Tier-Akte) */
 const durTxt=ms=>{const m=Math.max(0,Math.floor(ms/6e4)),d=Math.floor(m/1440),h=Math.floor(m%1440/60),mi=m%60,u=LANG=='en'?['d','h','min']:['Tg.','Std.','Min.'];return d?`${d} ${u[0]} ${h} ${u[1]}`:h?`${h} ${u[1]} ${mi} ${u[2]}`:`${mi} ${u[2]}`};
