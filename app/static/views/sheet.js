@@ -503,16 +503,20 @@ A.del=(d,el)=>{
   const arrMap={f:B0,m:MG0,v:V0,s:FD0,b:FD0,e:EV0};
   const arr=arrMap[d.k];
   if(!urlBase||!arr)return false;
-  const idx=arr.findIndex(x=>String(x.id)==String(d.id));
-  if(idx<0)return false;
-  const item=arr[idx],url=urlBase+encodeURIComponent(d.id);
-  scheduleUndoDelete({
-    label:'Eintrag gelöscht',
-    url,
-    rowEl:el&&el.closest('.swipe-wrap,.gal-card,.card.item'),
-    remove:()=>{arr.splice(idx,1)},
-    restore:()=>{arr.splice(Math.min(idx,arr.length),0,item)},
-    commit:()=>API('DELETE',url)
+  if(arr.findIndex(x=>String(x.id)==String(d.id))<0)return false;
+  const rowEl=el&&el.closest('.swipe-wrap,.gal-card,.card.item');
+  ask('Eintrag löschen?','Dieser Eintrag wird endgültig gelöscht.',()=>{
+    const idx=arr.findIndex(x=>String(x.id)==String(d.id));
+    if(idx<0)return;
+    const item=arr[idx],url=urlBase+encodeURIComponent(d.id);
+    scheduleUndoDelete({
+      label:'Eintrag gelöscht',
+      url,
+      rowEl,
+      remove:()=>{arr.splice(idx,1)},
+      restore:()=>{arr.splice(Math.min(idx,arr.length),0,item)},
+      commit:()=>API('DELETE',url)
+    });
   });
   return false;
 };

@@ -133,6 +133,10 @@ textarea{resize:vertical}input.em{width:56px;flex:none;text-align:center;font-si
 .swipe-bg.sw-edit{background:var(--ok)}
 .swipe-bg.sw-del{background:var(--bad)}
 .swipe-wrap.sw-ready .swipe-bg{opacity:1}
+.swipe-acts{position:absolute;top:0;right:0;bottom:0;width:148px;display:flex;z-index:0}
+.sw-btn{flex:1;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11.5px;font-weight:700;padding:8px 4px;color:#fff}
+.sw-btn.sw-edit{background:var(--ok)}
+.sw-btn.sw-del{background:var(--bad)}
 .card-menu-wrap{position:relative}
 .card-menu-btn{width:34px;height:34px;border-color:transparent;background:none;color:var(--mut)}
 .card-menu-btn:hover,.card-menu-wrap.open .card-menu-btn{color:var(--ink);background:var(--bg);border-color:var(--line)}

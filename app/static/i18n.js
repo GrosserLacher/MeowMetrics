@@ -1131,6 +1131,10 @@ window.I18N = {
     'Rückgängig': 'Undo',
     'Löschen fehlgeschlagen – Eintrag wiederhergestellt': 'Delete failed – entry restored',
     'Weitere Aktionen': 'More actions',
+    'Wischgesten (Verlauf)': 'Swipe gestures (History)',
+    'Rechts/Links getrennt': 'Separate right/left',
+    'Beide Aktionen per Linkswisch': 'Both actions on left swipe',
+    'Aus (nur 3-Punkte-Menü)': 'Off (3-dot menu only)',
     'Nach rechts wischen (Verlauf)': 'Swipe right (History)',
     'Nach links wischen (Verlauf)': 'Swipe left (History)'
   },
