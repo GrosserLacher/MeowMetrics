@@ -209,22 +209,33 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   mkTouch(swCard,100,100);mkMove(swCard,190,104);mkEnd(swCard);await wait(20);
   ok(ev('S.sh&&S.sh.t')==='feed'&&swH.includes('selection'),'Rechts-Swipe öffnet Bearbeiten-Sheet und löst Haptik aus');
   w.eval('A.shclose();render()');await wait(20);
-  // Links-Swipe (Default) -> Optimistic Delete + Undo-Toast
+  // Links-Swipe (Default) -> Sicherheits-Popup -> nach Bestätigung Optimistic Delete + Undo-Toast
   const nBefore=ev('B0.length'),firstId=ev('String(B0[0].id)');
   const swCard2=$('#app .swipe-wrap .card.item');
-  mkTouch(swCard2,240,100);mkMove(swCard2,140,104);mkEnd(swCard2);await wait(30);
-  ok(ev('S.dlg')===null&&ev('B0.length')===nBefore-1,'Links-Swipe entfernt Eintrag sofort optimistisch ohne Bestätigungs-Dialog');
+  mkTouch(swCard2,240,100);mkMove(swCard2,140,104);mkEnd(swCard2);await wait(20);
+  ok(ev('S.dlg&&S.dlg.title')==='Eintrag löschen?'&&ev('B0.length')===nBefore,'Links-Swipe öffnet Sicherheits-Popup bevor gelöscht wird');
+  w.eval('A.dyes()');await wait(30);
+  ok(ev('S.dlg')===null&&ev('B0.length')===nBefore-1,'Nach Bestätigung im Popup wird Eintrag optimistisch entfernt');
   ok($('#toast').classList.contains('show')&&$('#toast .tact')&&$('#toast .tact').textContent.trim()==='Rückgängig','Undo-Toast mit Rückgängig-Button sichtbar');
   $('#toast .tact').click();await wait(30);
   ok(ev('B0.length')===nBefore&&ev('String(B0[0].id)')===firstId&&!$('#toast').classList.contains('show'),'Rückgängig stellt Eintrag exakt an Ursprungsposition wieder her');
-  // Swipe-Einstellungen: Richtung deaktivieren + Einstellungen unter Mehr -> Darstellung sichtbar
-  w.eval('PREFS.swipeRight="none";render()');await wait(20);
-  const swCard3=$('#app .swipe-wrap .card.item');
-  mkTouch(swCard3,100,100);mkMove(swCard3,200,102);mkEnd(swCard3);await wait(20);
-  ok(ev('S.sh')===null,'Deaktivierter Rechts-Swipe (none) öffnet nichts');
-  w.eval('delete PREFS.swipeRight;S.tab="more";S.more="look";render()');await wait(20);
-  ok(!!$('#app select[data-e="swr"]')&&!!$('#app select[data-e="swl"]'),'Einstellungen enthalten Auswahl für Rechts- und Links-Wischen');
-  w.eval('S.tab="today";S.more="";render()');await wait(20);
+  // Wischmodus: Linkswisch-Drawer (beide Aktionen) & Aus (nur 3-Punkte-Menü)
+  w.eval('PREFS.swipeMode="drawer";render()');await wait(20);
+  const drWrap=$('#app .swipe-wrap'),drCard=drWrap.querySelector('.card.item');
+  ok(drWrap.classList.contains('sw-drawer')&&!!drWrap.querySelector('.swipe-acts .sw-edit')&&!!drWrap.querySelector('.swipe-acts .sw-del'),'Modus drawer rendert beide Aktionen im Linkswisch-Drawer');
+  mkTouch(drCard,240,100);mkMove(drCard,140,104);mkEnd(drCard);await wait(20);
+  ok(drWrap.classList.contains('is-open'),'Linkswisch öffnet Drawer im Modus drawer');
+  $('#top').click();await wait(20);
+  ok(!drWrap.classList.contains('is-open'),'Tippen außerhalb schließt Drawer');
+  w.eval('PREFS.swipeMode="off";render()');await wait(20);
+  const offWrap=$('#app .swipe-wrap');
+  ok(offWrap.classList.contains('sw-off')&&!offWrap.querySelector('.swipe-bg')&&!offWrap.querySelector('.swipe-acts')&&!!offWrap.querySelector('.card-menu-btn'),'Modus off deaktiviert Wischen und belässt 3-Punkte-Menü');
+  // Swipe-Einstellungen unter Mehr -> Darstellung
+  w.eval('PREFS.swipeMode="split";S.tab="more";S.more="look";render()');await wait(20);
+  ok(!!$('#app select[data-e="swm"]')&&!!$('#app select[data-e="swr"]')&&!!$('#app select[data-e="swl"]'),'Einstellungen zeigen Wischmodus + Rechts-/Links-Auswahl im Modus split');
+  w.eval('PREFS.swipeMode="drawer";render()');await wait(20);
+  ok(!!$('#app select[data-e="swm"]')&&!$('#app select[data-e="swr"]')&&!$('#app select[data-e="swl"]'),'Im Modus drawer werden Rechts-/Links-Unterauswahlen ausgeblendet');
+  w.eval('delete PREFS.swipeMode;S.tab="today";S.more="";render()');await wait(20);
   // 3) Smooth Bottom-Sheet: Drag-Handle, Scroll-Lock, Drag-to-Dismiss & Escape
   w.eval('A.addmenu();render()');await wait(30);
   const shPanel=$('#sheet .panel');
