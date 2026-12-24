@@ -59,12 +59,73 @@ A.m_pinfo=()=>{S.sh={t:'pinfo',cat:CATS[0].name,sec:'profile'}};
 A.m_tstart=()=>{S.sh={t:'tstart',cat:CATS.length==1?CATS[0].name:'',title:'',start:nowIso(),int:'4',cint:'',notes:''}};
 A.m_tlog=d=>{S.sh=tlogInit(d&&d.tid?ID(d.tid):null,d&&d.type)};
 A.shclose=()=>{if(S.sh&&S.sh.pv)S.sh.pv.forEach(u=>URL.revokeObjectURL(u));S.sh=null};
+let shCloseT=null,shPrevFocus=null;
+function restoreSheetFocus(){const f=shPrevFocus;shPrevFocus=null;if(f&&typeof f.focus=='function'&&document.contains(f))try{f.focus({preventScroll:true})}catch(_){}}
+function bindSheetDrag(el){
+  const panel=el.querySelector('.panel'),bd=el.querySelector('.backdrop'),body=el.querySelector('.body');
+  if(!panel)return;
+  if(body){body.addEventListener('focusin',e=>{if(e.target&&/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))setTimeout(()=>{try{e.target.scrollIntoView({block:'center',behavior:'smooth'})}catch(_){}},220)})}
+  let sy=0,sx=0,dy=0,t0=0,drag=false,locked='';
+  const onStart=e=>{
+    if(!e.touches||e.touches.length!==1)return;
+    const inHandle=!!e.target.closest('.sheet-handle,.head');
+    if(!inHandle&&(!body||body.scrollTop>0))return;
+    sy=e.touches[0].clientY;sx=e.touches[0].clientX;dy=0;t0=Date.now();drag=true;locked='';
+  };
+  const onMove=e=>{
+    if(!drag||!e.touches||e.touches.length!==1)return;
+    const cdy=e.touches[0].clientY-sy,cdx=e.touches[0].clientX-sx;
+    if(!locked){
+      if(Math.abs(cdy)<8&&Math.abs(cdx)<8)return;
+      if(cdy>0&&Math.abs(cdy)>Math.abs(cdx))locked='y';
+      else{drag=false;return}
+    }
+    if(locked==='y'){
+      dy=Math.max(0,cdy);
+      e.preventDefault();
+      panel.style.transition='none';
+      panel.style.transform=`translate3d(0,${dy}px,0)`;
+      if(bd){bd.style.transition='none';bd.style.opacity=String(Math.max(0.08,1-dy/340))}
+    }
+  };
+  const onEnd=()=>{
+    if(!drag)return;
+    drag=false;
+    if(locked!=='y')return;
+    const vel=dy/Math.max(1,Date.now()-t0);
+    if(dy>=96||vel>0.55){
+      if(typeof haptic=='function')haptic('selection');
+      panel.style.transition='transform 160ms cubic-bezier(.4,0,1,1)';
+      panel.style.transform='translate3d(0,100%,0)';
+      if(bd){bd.style.transition='opacity 160ms ease';bd.style.opacity='0'}
+      A.shclose();render();
+    }else{
+      panel.style.transition='transform 200ms cubic-bezier(.22,1,.36,1)';
+      panel.style.transform='translate3d(0,0,0)';
+      if(bd){bd.style.transition='opacity 200ms ease';bd.style.opacity=''}
+      setTimeout(()=>{panel.style.transition='';panel.style.transform='';if(bd)bd.style.transition=''},210);
+    }
+  };
+  panel.addEventListener('touchstart',onStart,{passive:true});
+  panel.addEventListener('touchmove',onMove,{passive:false});
+  panel.addEventListener('touchend',onEnd,{passive:true});
+  panel.addEventListener('touchcancel',onEnd,{passive:true});
+}
 function renderSheet(){const el=$('#sheet'),s=S.sh;
-  if(!s){el.className='';el.innerHTML='';document.body.classList.remove('lock');shT=null;return}
+  if(!s){
+    if(shCloseT)return;
+    if(el.classList.contains('on')&&!isReducedMotion()&&el.offsetHeight>0){
+      el.classList.add('closing');
+      shCloseT=setTimeout(()=>{shCloseT=null;el.className='';el.innerHTML='';document.documentElement.classList.remove('lock');document.body.classList.remove('lock');shT=null;restoreSheetFocus()},175);
+      return;
+    }
+    el.className='';el.innerHTML='';document.documentElement.classList.remove('lock');document.body.classList.remove('lock');shT=null;restoreSheetFocus();return}
+  if(shCloseT){clearTimeout(shCloseT);shCloseT=null;el.classList.remove('closing')}
   const old=el.querySelector('.body'),st=old&&shT==s.t?old.scrollTop:0,fresh=!(el.className=='on'&&shT==s.t),[title,body,foot]=SH[s.t](s);
-  el.className='on';document.body.classList.add('lock');
-  el.innerHTML=`<div class="backdrop${fresh?' fresh':''}" data-a="shclose"></div><div class="panel${fresh?' fresh':''}" role="dialog" aria-modal="true"><div class="head"><h3>${title}</h3>${iconBtn('shclose','x','Schließen')}</div><div class="body">${body}</div>${foot?`<div class="foot">${foot}</div>`:''}</div>`;
-  const nb=el.querySelector('.body');if(nb)nb.scrollTop=st;shT=s.t}
+  if(fresh&&!shPrevFocus&&document.activeElement&&!el.contains(document.activeElement))shPrevFocus=document.activeElement;
+  el.className='on';document.documentElement.classList.add('lock');document.body.classList.add('lock');
+  el.innerHTML=`<div class="backdrop${fresh?' fresh':''}" data-a="shclose"></div><div class="panel${fresh?' fresh':''}" role="dialog" aria-modal="true" aria-labelledby="sh-title"><div class="sheet-handle" aria-hidden="true"><span></span></div><div class="head"><h3 id="sh-title">${title}</h3>${iconBtn('shclose','x','Schließen')}</div><div class="body">${body}</div>${foot?`<div class="foot">${foot}</div>`:''}</div>`;
+  const nb=el.querySelector('.body');if(nb)nb.scrollTop=st;shT=s.t;bindSheetDrag(el)}
 
 /* ---------- Menü ---------- */
 SH.menu=()=>['Was möchtest du tun?',`<div class="tiles">${menuTiles().map(t=>`<button class="tile" data-a="m_${t.k}" ${t.k=='tlog'?'':''}><span class="ti">${ico(t.i,26)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`,''];
@@ -437,8 +498,24 @@ A.edit=d=>{
   else if(d.k=='v'){const v=V0.find(x=>String(x.id)==String(d.id));if(v)S.sh={t:'evomit',id:v.id,cat:v.cat,vtype:v.type,vol:v.volume||'',con:v.consistency||'',vflags:{has_hair:!!v.has_hair,has_food_pieces:!!v.has_food_pieces,has_blood:!!v.has_blood,has_foreign_body:!!v.has_foreign_body},ts:toLocal(v.ts),note:v.note,img:v.img,rm:false,files:[]}}
   else if(d.k=='e'){const ev=EV0.find(x=>String(x.id)==String(d.id));if(ev)S.sh=eventInit(ev)}
   else{const f=FD0.find(x=>String(x.id)==String(d.id));if(f)S.sh={t:'efind',id:f.id,kind:f.kind,cat:f.cat,bristol:f.bristol,flags:Object.fromEntries(f.flags.map(k=>[k,true])),loc:f.loc,note:f.note,ts:toLocal(f.ts)}}};
-A.del=d=>{const url={f:'/api/feedings/batch/',m:'/api/med-logs/batch/',v:'/api/vomits/',s:'/api/findings/',b:'/api/findings/',e:'/api/events/'}[d.k];
-  ask('Eintrag löschen?','Dieser Eintrag wird endgültig gelöscht.',T(async()=>{await API('DELETE',url+encodeURIComponent(d.id));return()=>toast('Gelöscht')}));return false};
+A.del=(d,el)=>{
+  const urlBase={f:'/api/feedings/batch/',m:'/api/med-logs/batch/',v:'/api/vomits/',s:'/api/findings/',b:'/api/findings/',e:'/api/events/'}[d.k];
+  const arrMap={f:B0,m:MG0,v:V0,s:FD0,b:FD0,e:EV0};
+  const arr=arrMap[d.k];
+  if(!urlBase||!arr)return false;
+  const idx=arr.findIndex(x=>String(x.id)==String(d.id));
+  if(idx<0)return false;
+  const item=arr[idx],url=urlBase+encodeURIComponent(d.id);
+  scheduleUndoDelete({
+    label:'Eintrag gelöscht',
+    url,
+    rowEl:el&&el.closest('.swipe-wrap,.gal-card,.card.item'),
+    remove:()=>{arr.splice(idx,1)},
+    restore:()=>{arr.splice(Math.min(idx,arr.length),0,item)},
+    commit:()=>API('DELETE',url)
+  });
+  return false;
+};
 /* Schnell-Aktionen (Heute) */
 const lastFood=()=>[...B0].filter(x=>x.kind=='food').sort((a,c)=>c.ts-a.ts)[0];
 const repPost=T(async(b,sel,ts,catPortions)=>{const t2=ts||nowIso();
