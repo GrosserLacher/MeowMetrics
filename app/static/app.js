@@ -90,28 +90,46 @@ window.addEventListener('popstate',()=>{
   if(backStep())render()});
 
 /* ---------- Ereignisse ---------- */
-document.addEventListener('click',e=>{if(SWIPE_OPEN_EL&&!e.target.closest('.swipe-acts'))closeOpenSwipe();const t=e.target.closest('[data-a]');if(!t||t.disabled)return;const f=A[t.dataset.a];if(!f)return;if(f(t.dataset,t)!==false)render()});
+let OPEN_CMENU=null;
+function closeCardMenu(except){
+  if(OPEN_CMENU&&OPEN_CMENU!==except){
+    OPEN_CMENU.classList.remove('open');
+    const b=OPEN_CMENU.querySelector('.card-menu-btn'),m=OPEN_CMENU.querySelector('.card-menu'),sw=OPEN_CMENU.closest('.swipe-wrap');
+    if(b)b.setAttribute('aria-expanded','false');if(m)m.hidden=true;if(sw)sw.classList.remove('menu-open');
+    OPEN_CMENU=null;
+  }
+}
+A.cmenu=(d,el)=>{
+  const wrap=el&&el.closest('.card-menu-wrap');if(!wrap)return false;
+  const opening=!wrap.classList.contains('open');
+  closeCardMenu(wrap);
+  const m=wrap.querySelector('.card-menu'),sw=wrap.closest('.swipe-wrap');
+  wrap.classList.toggle('open',opening);
+  el.setAttribute('aria-expanded',opening?'true':'false');
+  if(m)m.hidden=!opening;
+  if(sw)sw.classList.toggle('menu-open',opening);
+  OPEN_CMENU=opening?wrap:null;
+  return false;
+};
+document.addEventListener('click',e=>{
+  if(OPEN_CMENU&&!e.target.closest('.card-menu-wrap'))closeCardMenu();
+  const t=e.target.closest('[data-a]');if(!t||t.disabled)return;
+  if(t.dataset.a!=='cmenu'&&OPEN_CMENU)closeCardMenu();
+  const f=A[t.dataset.a];if(!f)return;if(f(t.dataset,t)!==false)render();
+});
 
-/* ---------- Touch Swipe-to-Reveal auf Verlaufs-Einträgen ---------- */
-const SWIPE_MAX=148,SWIPE_THRESH=64,SWIPE_DEAD=10;
-let SWIPE_OPEN_EL=null,SW_STATE=null;
-function setSwipePos(wrap,px,open){
-  const fg=wrap&&wrap.querySelector('.card.item'),actsEl=wrap&&wrap.querySelector('.swipe-acts');
-  if(fg)fg.style.transform=px?`translate3d(${px}px,0,0)`:'';
-  if(wrap)wrap.classList.toggle('is-open',!!open);
-  if(actsEl)actsEl.setAttribute('aria-hidden',open?'false':'true');
-}
-function closeOpenSwipe(except){
-  if(SWIPE_OPEN_EL&&SWIPE_OPEN_EL!==except){setSwipePos(SWIPE_OPEN_EL,0,false);SWIPE_OPEN_EL=null}
-}
+/* ---------- Bidirektionales Touch-Wischen auf Verlaufs-Einträgen ---------- */
+const SWIPE_MAX=112,SWIPE_THRESH=72,SWIPE_DEAD=10;
+let SW_STATE=null;
 document.addEventListener('touchstart',e=>{
   if(!e.touches||e.touches.length!==1)return;
   const wrap=e.target.closest('.swipe-wrap');
-  if(!wrap){closeOpenSwipe();SW_STATE=null;return}
-  if(e.target.closest('.swipe-acts'))return;
-  closeOpenSwipe(wrap);
-  const startOff=wrap.classList.contains('is-open')?-SWIPE_MAX:0;
-  SW_STATE={wrap,sx:e.touches[0].clientX,sy:e.touches[0].clientY,startOff,off:startOff,dir:'',ticked:startOff<=-SWIPE_THRESH};
+  if(!wrap||e.target.closest('.card-menu-wrap')){SW_STATE=null;return}
+  const actR=typeof swipeAct=='function'?swipeAct('right'):'edit';
+  const actL=typeof swipeAct=='function'?swipeAct('left'):'del';
+  if(actR==='none'&&actL==='none'){SW_STATE=null;return}
+  closeCardMenu();
+  SW_STATE={wrap,sx:e.touches[0].clientX,sy:e.touches[0].clientY,off:0,dir:'',actR,actL,ticked:false};
 },{passive:true});
 document.addEventListener('touchmove',e=>{
   if(!SW_STATE||!e.touches||e.touches.length!==1)return;
@@ -123,21 +141,30 @@ document.addEventListener('touchmove',e=>{
   }
   if(SW_STATE.dir!=='h')return;
   e.preventDefault();
-  const next=Math.max(-SWIPE_MAX,Math.min(0,SW_STATE.startOff+dx));
+  const minX=SW_STATE.actL==='none'?0:-SWIPE_MAX;
+  const maxX=SW_STATE.actR==='none'?0:SWIPE_MAX;
+  const next=Math.max(minX,Math.min(maxX,dx));
   SW_STATE.off=next;
-  if(!SW_STATE.ticked&&next<=-SWIPE_THRESH){SW_STATE.ticked=true;haptic('selection')}
-  else if(SW_STATE.ticked&&next>-SWIPE_THRESH+12){SW_STATE.ticked=false}
+  const ready=(next>=SWIPE_THRESH&&SW_STATE.actR!=='none')||(next<=-SWIPE_THRESH&&SW_STATE.actL!=='none');
+  SW_STATE.wrap.classList.toggle('sw-ready',ready);
+  if(ready&&!SW_STATE.ticked){SW_STATE.ticked=true;haptic('selection')}
+  else if(!ready&&SW_STATE.ticked){SW_STATE.ticked=false}
   const fg=SW_STATE.wrap.querySelector('.card.item');
-  if(fg)fg.style.transform=`translate3d(${next}px,0,0)`;
+  if(fg)fg.style.transform=next?`translate3d(${next}px,0,0)`:'';
 },{passive:false});
 function endSwipe(){
   if(!SW_STATE)return;
   const st=SW_STATE;SW_STATE=null;
-  st.wrap.classList.remove('swiping');
+  st.wrap.classList.remove('swiping','sw-ready');
+  const fg=st.wrap.querySelector('.card.item');
+  if(fg)fg.style.transform='';
   if(st.dir!=='h')return;
-  const open=st.off<=-SWIPE_THRESH;
-  setSwipePos(st.wrap,open?-SWIPE_MAX:0,open);
-  SWIPE_OPEN_EL=open?st.wrap:null;
+  const k=st.wrap.dataset.swK,id=st.wrap.dataset.swId;
+  let act='none';
+  if(st.off>=SWIPE_THRESH&&st.actR!=='none')act=st.actR;
+  else if(st.off<=-SWIPE_THRESH&&st.actL!=='none')act=st.actL;
+  if(act==='edit'&&A.edit){A.edit({k,id});render()}
+  else if(act==='del'&&A.del){A.del({k,id},st.wrap)}
 }
 document.addEventListener('touchend',endSwipe,{passive:true});
 document.addEventListener('touchcancel',endSwipe,{passive:true});
@@ -187,7 +214,7 @@ function renderLb(){const el=$('#lb'),l=S.lb;
   lbOn=true;lbSrc=src;el.className=fresh?'on fresh':'on';const n=l.list.length;
   el.innerHTML=`<div class="lbbg" data-a="lbc"></div><button class="lbx" data-a="lbc" aria-label="Schließen">${ico('x',24)}</button>${n>1?`<button class="lbn l" data-a="lbp" aria-label="Zurück">${ico('back',28)}</button><button class="lbn r" data-a="lbnx" aria-label="Weiter">${ico('chev',28)}</button><div class="lbc">${l.i+1} / ${n}</div>`:''}<img${swap?' class="lb-swap"':''} src="${esc(src)}" alt="Foto">`;lbBind(el,l)}
 document.addEventListener('keydown',e=>{if(!S.lb)return;if(e.key=='ArrowLeft'){A.lbp();render()}else if(e.key=='ArrowRight'){A.lbnx();render()}},true);
-document.addEventListener('keydown',e=>{if(e.key=='Escape'){if(S.lb){S.lb=null;render();return}if(S.dlg)A.dno();else if(S.sh){A.shclose();render()}}});
+document.addEventListener('keydown',e=>{if(e.key=='Escape'){if(OPEN_CMENU){closeCardMenu();return}if(S.lb){S.lb=null;render();return}if(S.dlg)A.dno();else if(S.sh){A.shclose();render()}}});
 setInterval(()=>$$('[data-tick]').forEach(e=>{e.textContent=tickTxt(e.dataset.tick,+e.dataset.ts)}),30000);
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{applyTheme();render()});
 

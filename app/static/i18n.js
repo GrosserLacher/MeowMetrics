@@ -1129,7 +1129,10 @@ window.I18N = {
     'Impfung gelöscht': 'Vaccination deleted',
     'Messwert gelöscht': 'Measurement deleted',
     'Rückgängig': 'Undo',
-    'Löschen fehlgeschlagen – Eintrag wiederhergestellt': 'Delete failed – entry restored'
+    'Löschen fehlgeschlagen – Eintrag wiederhergestellt': 'Delete failed – entry restored',
+    'Weitere Aktionen': 'More actions',
+    'Nach rechts wischen (Verlauf)': 'Swipe right (History)',
+    'Nach links wischen (Verlauf)': 'Swipe left (History)'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */
