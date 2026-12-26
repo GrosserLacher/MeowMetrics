@@ -1,6 +1,6 @@
 /* views/more.js – Mehr: Katalog, Tierarztpraxen, Erinnerungen, Funktionen, Darstellung, Daten & Backup, Konto */
 const FG=[
-['Füttern','bowl',[['food','Futter','Fütterungen mit Bewertung je Tier'],['snack','Snacks','Leckerlis separat festhalten'],['drink','Getränke','Getränke und Standardgetränk'],['meds','Präparate','Medikamente, Pasten, Pulver und Supplemente mit Dosis']]],
+['Füttern','bowl',[['food','Futter','Fütterungen mit Bewertung je Tier'],['snack','Snacks','Leckerlis separat festhalten'],['drink','Getränke','Getränke und Standardgetränk'],['meds','Präparate','Medikamente, Pasten, Pulver und Supplemente mit Dosis'],['dry_food_always','Trockenfutter immer verfügbar','Futterwarnung erst nach 36 h (gelber Hinweis) und nach 48 h (roter Warnhinweis)']]],
 ['Vorfall','drop',[['vomit','Spucken','Spuck-Ereignisse mit Foto und Zuordnung zum Futter der letzten 12 Std.'],['stool','Kot','Kotbeschaffenheit mit Bristol-Skala und Fotos'],['finding','Auffälligkeiten','Haut, Wunden und Ohren mit Fotos']]],
 ['Gesundheit','pulse',[['medical','Medizin & Notfall-Info','Allergien, Vorerkrankungen und Dauermedikation'],['vaccination','Impfpass','Impfungen mit Ablaufdatum und Erinnerung'],['values','Messwerte & Trend','Gewicht, Größe, Temperatur und eigene Werte mit Verlaufskurve'],['treatment','Behandlungen','Post-OP- und Behandlungsphasen mit Protokoll und Erinnerungen'],['events','Kontext-Ereignisse','Futterwechsel, Wurmkur, Stress-Events und Tierarztbesuche im Zeitstrahl'],['gallery','Foto-Vergleichs-Timeline','Chronologische Spuck- & Kot-Foto-Galerie mit Side-by-Side-Vergleich'],['petinfo','Tierinfo im Eintragen-Menü','Stammdaten, Impfstatus, Notfall-Info und Tierarzt direkt abrufen (nur lesend)']]],
 ['Spuck- & Unverträglichkeits-Analytics','drop',[
@@ -35,11 +35,11 @@ const moreItems=()=>[
   ['vets','Tierarztpraxen','Adressbuch für Berichte und Tier-Akte','steth',ft('medical')||ft('report')],
   ['push','Erinnerungen','Push-Benachrichtigungen','bell',ft('push')],
   ['features','Funktionen','Funktionen ein- und ausschalten','toggle',true],
-  ['look','Darstellung','Design, Sprache, Header-Tier, Eingabe','palette',true],
+  ['look','Darstellung und Bedienung','Design, Sprache, Header-Tier, Eingabe','palette',true],
   ['backup','Daten & Backup','Sicherung, Export und Synchronisation','db',true],
   ['account','Konto & Benutzer','Anmeldung und weitere Benutzer','user',true]].filter(x=>x[4]);
 A.mopen=d=>{S.more=d.v;if(d.v=='account')loadUsers();if(d.v=='backup')refreshPending().then(render);if(d.v=='push'&&window.Notify&&Notify.available())Notify.refresh().then(render)};A.mback=()=>{S.more=''};
-const MT={sync:'Synchronisation',catalog:'Katalog',inventory:'Inventar',vets:'Tierarztpraxen',push:'Erinnerungen',features:'Funktionen',look:'Darstellung',backup:'Daten & Backup',account:'Konto & Benutzer'};
+const MT={sync:'Synchronisation',catalog:'Katalog',inventory:'Inventar',vets:'Tierarztpraxen',push:'Erinnerungen',features:'Funktionen',look:'Darstellung und Bedienung',backup:'Daten & Backup',account:'Konto & Benutzer'};
 /* GitHub-Symbol (Octicons "mark-github", MIT) als dezentes Wasserzeichen unten auf der Mehr-Seite; Tipp öffnet das Projekt */
 const REPO_URL='https://github.com/GrosserLacher/MeowMetrics';
 const ghMark=()=>`<a href="${REPO_URL}" target="_blank" rel="noopener" aria-label="MeowMetrics auf GitHub öffnen" title="MeowMetrics auf GitHub öffnen" style="display:block;width:44px;height:44px;margin:30px auto 10px;color:var(--mut);opacity:.28"><svg viewBox="0 0 16 16" width="44" height="44" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>`;
@@ -114,7 +114,7 @@ A.addVet=T(async()=>{const n=(S.nv.vn||'').trim();if(!n){toast('Bitte den Namen 
 A.delVet=d=>{const v=VETS.find(x=>x.id==d.id)||{};ask('Praxis entfernen?',`„${v.name||''}“ wird aus dem Adressbuch gelöscht. Tiere, die diese Praxis hatten, verlieren nur die Zuordnung.`,T(async()=>{await API('DELETE','/api/vets/'+d.id)}));return false};
 
 /* ---------- Funktionen (alle Kategorien minimierbar, Default minimiert, mit "Alles an" / "Individuell"-Schalter) ---------- */
-const ftRows=(g,src,attr)=>g[2].map(([k,l,d])=>swc(`data-e="${attr}" data-k="${k}"`,l,src[k]!==false,d)).join('');
+const ftRows=(g,src,attr)=>g[2].map(([k,l,d])=>swc(`data-e="${attr}" data-k="${k}"`,l,k=='dry_food_always'?src[k]===true:src[k]!==false,d)).join('');
 function ftGroupCard({id,title,icon,items,isOnFn,bodyHtml,open,collAction,masterAttr,cls=''}){
   const nTot=items.length,nOn=items.filter(isOnFn).length;
   const allOn=nTot>0&&nOn===nTot,isMixed=nTot>1&&nOn>0&&nOn<nTot;
@@ -141,12 +141,12 @@ function vFeatures(){
   return`<p class="muted">Blende Funktionen aus, die du nicht brauchst. Es wird nur die Anzeige ausgeblendet – alle gespeicherten Daten bleiben erhalten und sind nach dem Wieder-Einschalten sofort da.</p><div class="infobox">Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</div>
 <div class="row between" style="margin:10px 0 8px"><span class="muted fine">Kategorien zum Anpassen aufklappen</span><button type="button" class="chip sm" data-a="ftcollall" data-v="${anyOpen?'close':'open'}">${anyOpen?'Alle zuklappen':'Alle aufklappen'}</button></div>
 ${FG.map((g,i)=>ftGroupCard({
-  id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>FT[k]!==false,
+  id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>ft(k),
   bodyHtml:ftRows(g,FT,'ft'),open:!!openMap['g'+i],collAction:'ftcoll',
   masterAttr:`data-e="ftgrp" data-g="${i}"`
 })).join('')}
 ${invCard}
-<p class="muted fine">Immer sichtbar: Verlauf, Tiere, Darstellung, Konto und die Datensicherung.</p>`}
+<p class="muted fine">Immer sichtbar: Verlauf, Tiere, Darstellung und Bedienung, Konto und die Datensicherung.</p>`}
 let ftT=null;
 const ftSave=()=>{clearTimeout(ftT);ftT=setTimeout(async()=>{try{await API('PUT','/api/features',{features:FT})}catch(e){try{FT=(await API('GET','/api/features')).features||{}}catch(_){}}render()},250)};
 A.ftcoll=d=>{S.ftOpen=S.ftOpen||{};S.ftOpen[d.k]=!S.ftOpen[d.k]};
@@ -173,7 +173,7 @@ function renderWizard(){const el=$('#wz');if(!WZ){wzOn=false;el.className='';el.
   <p class="muted">Nicht gewählte Funktionen werden nur ausgeblendet. Gespeicherte Daten gehen nie verloren. Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</p><div class="infobox">Du kannst das jederzeit unter Mehr → Funktionen ändern.</div>
   <div class="row between" style="margin:14px 0 10px"><div class="row"><button class="chip sm" data-a="wzall">Alles aktivieren</button><button class="chip sm" data-a="wzbasic">Nur Basis (Füttern & Spucken)</button></div><button type="button" class="chip sm" data-a="wzcollall" data-v="${anyOpen?'close':'open'}">${anyOpen?'Alle zuklappen':'Alle aufklappen'}</button></div>
   ${FG.map((g,i)=>ftGroupCard({
-    id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>WZ[k]!==false,
+    id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>(k=='dry_food_always'?WZ[k]===true:WZ[k]!==false),
     bodyHtml:ftRows(g,WZ,'wz'),open:!!openMap['g'+i],collAction:'wzcoll',
     masterAttr:`data-e="wzgrp" data-g="${i}"`,cls:'wz-ft-card'
   })).join('')}${invGrp}<button class="btn primary block" data-a="wzdone">Los geht’s</button></div>`}

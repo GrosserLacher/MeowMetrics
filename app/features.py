@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api")
 
 # Alle schaltbaren Funktionen (Schlüssel). Gruppen und Texte stehen im Frontend.
 FEATURE_KEYS = (
-    "food", "snack", "drink", "meds",                 # Füttern
+    "food", "snack", "drink", "meds", "dry_food_always",  # Füttern
     "vomit", "stool", "finding",                      # Vorfall
     "medical", "vaccination", "values", "treatment",  # Gesundheit
     "events", "gallery",                              # Kontext-Ereignisse & Foto-Timeline
@@ -65,9 +65,12 @@ def migrate_features():
     conn.close()
 
 
+DEFAULT_OFF_FEATURES = frozenset({"dry_food_always"})
+
+
 def get_features(user_id: Optional[int]) -> Dict[str, bool]:
-    """Alle Schlüssel mit True/False für diesen Benutzer; fehlende Werte gelten als aktiv."""
-    out = {k: True for k in FEATURE_KEYS}
+    """Alle Schlüssel mit True/False für diesen Benutzer; fehlende Werte gelten als aktiv (außer DEFAULT_OFF_FEATURES)."""
+    out = {k: (k not in DEFAULT_OFF_FEATURES) for k in FEATURE_KEYS}
     if user_id is None:
         return out
     try:

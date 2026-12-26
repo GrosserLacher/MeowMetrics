@@ -14,7 +14,7 @@ const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
 /* ---------- Hilfsfunktionen ---------- */
 /* IDs sind für die Oberfläche undurchsichtig: Zahlen bleiben Zahlen, alles andere (z. B. UUIDs) bleibt Text */
 const ID=v=>/^\d+$/.test(String(v))?+v:v;
-const ft=k=>FT[k]!==false;
+const ft=k=>k=='dry_food_always'?FT[k]===true:FT[k]!==false;
 const feedOn=()=>ft('food')||ft('snack')||ft('drink')||ft('meds'),incOn=()=>ft('vomit')||ft('stool')||ft('finding'),healthOn=()=>ft('medical')||ft('vaccination')||ft('values')||ft('treatment');
 const NR=()=>RL.length||3,rc=v=>v>NR()*2/3?3:v>NR()/3?2:1;
 const rl=s=>(RL.find(x=>x.score==s)||{label:String(s),emoji:''});
