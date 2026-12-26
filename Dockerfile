@@ -11,8 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt* ./
 RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic python-multipart pywebpush weasyprint
 
-# Anwendungsdaten kopieren
+# Anwendungsdaten kopieren (inkl. mobile/package.json als gemeinsame Versionsquelle für Server & App)
 COPY ./app /app/app
+COPY ./mobile/package.json /app/mobile/package.json
 
 # Verzeichnisse für SQLite und Bilder vorbereiten
 RUN mkdir -p /app/data/uploads /app/app/static

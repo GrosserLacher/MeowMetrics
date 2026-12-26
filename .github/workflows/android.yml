@@ -112,3 +112,7 @@ jobs:
         with:
           files: mobile/meowmetrics-${{ steps.ver.outputs.name }}.apk
           generate_release_notes: true
+
+      - name: Temporären Keystore aufräumen
+        if: ${{ always() && startsWith(github.ref, 'refs/tags/v') }}
+        run: rm -f "$RUNNER_TEMP/release.keystore"
