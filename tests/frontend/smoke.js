@@ -80,7 +80,7 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   w.eval('A.tab({v:"today"});render()');await wait(30);
   // Synchronisation unter Daten & Backup
   w.eval('S.tab="more";S.more="";render()');await wait(30);
-  ok(!!$('#app a[href="https://github.com/GrosserLacher/MeowMetrics"] svg')&&!$('#app').textContent.includes('Version '),'Mehr (Browser): GitHub-Symbol, keine App-Version');
+  ok(!!$('#app a[href="https://github.com/GrosserLacher/MeowMetrics"] svg')&&$('#app').textContent.includes('Version '),'Mehr (Browser): GitHub-Symbol und Server-Version sichtbar');
   ok(![...$('#app').querySelectorAll('.li.link b')].some(b=>b.textContent=='Synchronisation'),'Mehr: kein eigener Punkt Synchronisation mehr');
   w.eval('S.more="backup";render()');await wait(30);
   ok([...$('#app').querySelectorAll('h2')].some(h=>h.textContent.trim()=='Synchronisation'),'Daten & Backup enthält Synchronisation');
@@ -182,7 +182,7 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(ev('L10N.en["Foto-Vergleichs-Timeline"]')==='Photo comparison timeline'&&ev('L10N.en["Detailbericht zusammenstellen"]')==='Compose detailed report'&&ev('L10N.en["Tierarzt-1-Seiten-Anamnesebogen"]')==='1-Page Vet Summary','i18n.js enthält EN-Übersetzungen für neue Überschriften');
   // CSS-Leitplanken (130-170 ms, translate3d, Floating-Nav, horizontale Filter, Side-by-Side, reduced-motion, print)
   const css=require('fs').readFileSync(require('path').join(__dirname,'../../app/static/styles.css'),'utf8');
-  ok(/html\.pwa #nav\{[^}]*border-radius:22px/.test(css)&&/\.chips\.scroll\{flex-wrap:nowrap;overflow-x:auto/.test(css),'CSS nutzt Floating Bottom-Nav und horizontal scrollbare Filterzeilen');
+  ok(/html\.pwa #nav\{[^}]*border-radius:26px/.test(css)&&/--nav:var\(--card\)/.test(css)&&/\.chips\.scroll\{flex-wrap:nowrap;overflow-x:auto/.test(css),'CSS nutzt flache abgerundete Floating-Nav (--nav) und horizontal scrollbare Filterzeilen');
   ok(/\.view\.anim,\.subview\.anim\{animation:mm-view-in 150ms cubic-bezier\(\.22,1,\.36,1\)/.test(css)&&/translate3d\(0,6px,0\)/.test(css),'CSS nutzt 150ms Crossfade + translate3d(0,6px,0)');
   ok(/\.gal-cmp-box,\.gal-cmp-box \*,\.gal-cmp-grid,\.gal-cmp-grid \*\{animation:none!important;transition:none!important\}/.test(css),'CSS deaktiviert Animationen im Side-by-Side-Vergleich');
   ok(/@media \(prefers-reduced-motion:reduce\)\{\*,\*::before,\*::after\{animation:none!important;transition:none!important/.test(css),'CSS deaktiviert Animationen/Transitionen bei prefers-reduced-motion');
@@ -230,12 +230,16 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   w.eval('PREFS.swipeMode="off";render()');await wait(20);
   const offWrap=$('#app .swipe-wrap');
   ok(offWrap.classList.contains('sw-off')&&!offWrap.querySelector('.swipe-bg')&&!offWrap.querySelector('.swipe-acts')&&!!offWrap.querySelector('.card-menu-btn'),'Modus off deaktiviert Wischen und belässt 3-Punkte-Menü');
-  // Swipe-Einstellungen unter Mehr -> Darstellung
+  // Swipe-Einstellungen & Menüleisten-Farbe unter Mehr -> Darstellung und Bedienung
+  w.eval('S.tab="more";S.more="";render()');await wait(20);
+  ok($('#app').textContent.includes('Darstellung und Bedienung')&&ev('L10N.en["Darstellung und Bedienung"]')==='Appearance & Controls','Darstellung wurde zu "Darstellung und Bedienung" (EN: Appearance & Controls) umbenannt');
   w.eval('PREFS.swipeMode="split";S.tab="more";S.more="look";render()');await wait(20);
-  ok(!!$('#app select[data-e="swm"]')&&!!$('#app select[data-e="swr"]')&&!!$('#app select[data-e="swl"]'),'Einstellungen zeigen Wischmodus + Rechts-/Links-Auswahl im Modus split');
+  ok(!!$('#app input[data-col="nav"]')&&!!$('#app select[data-e="swm"]')&&!!$('#app select[data-e="swr"]')&&!!$('#app select[data-e="swl"]'),'Darstellung und Bedienung zeigt Menüleisten-Farbe + Wischmodus + Rechts-/Links-Auswahl');
   w.eval('PREFS.swipeMode="drawer";render()');await wait(20);
   ok(!!$('#app select[data-e="swm"]')&&!$('#app select[data-e="swr"]')&&!$('#app select[data-e="swl"]'),'Im Modus drawer werden Rechts-/Links-Unterauswahlen ausgeblendet');
-  w.eval('delete PREFS.swipeMode;S.tab="today";S.more="";render()');await wait(20);
+  w.eval('delete PREFS.swipeMode;S.tab="more";S.more="features";S.ftOpen={g0:true};render()');await wait(20);
+  ok(!!$('#app input[data-e="ft"][data-k="dry_food_always"]')&&!$('#app input[data-e="ft"][data-k="dry_food_always"]').checked,'Trockenfutter-Option unter Füttern vorhanden und standardmäßig aus');
+  w.eval('S.tab="today";S.more="";S.ftOpen={};render()');await wait(20);
   // 3) Smooth Bottom-Sheet: Drag-Handle, Scroll-Lock, Drag-to-Dismiss & Escape
   w.eval('A.addmenu();render()');await wait(30);
   const shPanel=$('#sheet .panel');

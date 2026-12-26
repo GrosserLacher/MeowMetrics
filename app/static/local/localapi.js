@@ -10,11 +10,12 @@
   const LC = () => (isNode ? require('./synccore.js') : root.SyncCore);
   const LS = () => root.LOCAL_SYNC;
   const ZERO = '0000000000000-0000-0';
-  const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'vomit', 'stool', 'finding', 'medical', 'vaccination',
+  const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'dry_food_always', 'vomit', 'stool', 'finding', 'medical', 'vaccination',
     'values', 'treatment', 'events', 'gallery', 'petinfo', 'stats', 'an_matrix', 'an_radar', 'report',
     'an_intol_trend', 'an_intol_risk', 'an_intol_ingredients', 'an_intol_latency', 'an_intol_fasting',
     'an_quality', 'an_redflags', 'an_events',
     'an_ranking', 'an_heatmap', 'an_fatigue', 'an_brands', 'an_rotation', 'push'];
+  const DEFAULT_OFF_FEATURES = new Set(['dry_food_always']);
   const UNKNOWN = ['Unbekannt', 'Unknown'];
   const TEXT_FIELDS = ['breed', 'color', 'chip_number', 'chip_location', 'markings', 'allergies', 'conditions',
     'permanent_meds', 'attending_doctor'];
@@ -120,7 +121,7 @@
       let stored = {};
       try { stored = JSON.parse(row ? row.value : '{}'); } catch (_) {}
       const features = {};
-      for (const k of FEATURE_KEYS) features[k] = k in stored ? !!stored[k] : true;
+      for (const k of FEATURE_KEYS) features[k] = k in stored ? !!stored[k] : !DEFAULT_OFF_FEATURES.has(k);
       return { features, setup_done: !!(done && done.value === '1'), users: 1 };
     },
 

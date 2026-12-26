@@ -27,6 +27,21 @@ from pydantic import BaseModel
 APP_NAME = os.environ.get("APP_NAME", "MeowMetrics")
 os.environ["APP_NAME"] = APP_NAME   # damit auch push.py / report.py den Namen kennen
 
+
+def _load_app_version() -> str:
+    env_v = (os.environ.get("APP_VERSION") or "").strip()
+    if env_v:
+        return env_v
+    try:
+        pkg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mobile", "package.json")
+        with open(pkg, encoding="utf-8") as f:
+            return str(json.load(f).get("version") or "").strip()
+    except (OSError, ValueError):
+        return ""
+
+
+APP_VERSION = _load_app_version()
+
 try:
     from app.extras import (router as extras_router, migrate, vomit_keys, relevant_keys,
                             vomit_label, rating_labels, max_score)
@@ -1544,7 +1559,9 @@ def serve_index():
     # {{APP_NAME}} und <!--APP_CONFIG--> in index.html werden hier durch den Namen aus APP_NAME ersetzt
     with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
         page = f.read()
-    cfg = "<script>window.APP_NAME=" + json.dumps(APP_NAME).replace("</", "<\\/") + ";</script>"
+    cfg = "<script>window.APP_NAME=" + json.dumps(APP_NAME).replace("</", "<\\/") + (
+        ";window.APP_VERSION=" + json.dumps(APP_VERSION).replace("</", "<\\/") if APP_VERSION else ""
+    ) + ";</script>"
     page = page.replace("<!--APP_CONFIG-->", cfg).replace("{{APP_NAME}}", html.escape(APP_NAME))
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
