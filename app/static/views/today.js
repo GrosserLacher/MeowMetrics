@@ -45,13 +45,23 @@ function redFlagBanner(){
   const rf=entry&&entry.data&&entry.data.red_flags;
   if(!rf||!rf.has_red_flags||!(rf.alerts&&rf.alerts.length))return'';
   const en=LANG=='en';
+  const hasDanger=rf.alerts.some(a=>a.severity!=='notice');
   const disc=en?rf.disclaimer_en:rf.disclaimer_de;
+  if(!hasDanger){
+    return`<section class="card rf-banner rf-warn" role="status">
+      <div class="row between nowrap" style="margin-bottom:6px">
+        <div class="row" style="gap:8px"><span class="ti warn">${ico('info',18)}</span><div><b>Fütterungs-Hinweis</b><small class="muted">${rf.count} ${rf.count==1?'Hinweis':'Hinweise'}</small></div></div>
+        <div class="row nowrap" style="gap:6px">${pill('Hinweis','warn')}${typeof anInfoBtn=='function'?anInfoBtn('redflags','Red-Flag-Checkliste & Kot-Abstand'):''}</div>
+      </div>
+      <div class="rows">${rf.alerts.slice(0,4).map(a=>`<div class="li rf-item"><span class="grow"><b>${esc(en?a.title_en:a.title_de)}</b><small class="muted">${esc(en?a.detail_en:a.detail_de)}</small></span></div>`).join('')}</div>
+    </section>`;
+  }
   return`<section class="card rf-banner" role="alert">
     <div class="row between nowrap" style="margin-bottom:6px">
       <div class="row" style="gap:8px"><span class="ti bad">${ico('alert',18)}</span><div><b>Bitte tierärztliche Abklärung erwägen</b><small class="muted">${rf.count} ${rf.count==1?'Warnsignal erkannt':'Warnsignale erkannt'}</small></div></div>
-      <div class="row nowrap" style="gap:6px">${pill('Hinweis','bad')}${typeof anInfoBtn=='function'?anInfoBtn('redflags','Red-Flag-Checkliste & Kot-Abstand'):''}</div>
+      <div class="row nowrap" style="gap:6px">${pill('Warnhinweis','bad')}${typeof anInfoBtn=='function'?anInfoBtn('redflags','Red-Flag-Checkliste & Kot-Abstand'):''}</div>
     </div>
-    <div class="rows">${rf.alerts.slice(0,4).map(a=>`<div class="li rf-item"><span class="grow"><b>${esc(en?a.title_en:a.title_de)}</b><small class="muted">${esc(en?a.detail_en:a.detail_de)}</small></span></div>`).join('')}</div>
+    <div class="rows">${rf.alerts.slice(0,4).map(a=>`<div class="li rf-item"><span class="grow"><b>${esc(en?a.title_en:a.title_de)}</b><small class="muted">${esc(en?a.detail_en:a.detail_de)}</small></span>${a.severity==='notice'?pill('Hinweis','warn'):''}</div>`).join('')}</div>
     <p class="muted fine" style="margin:8px 0 0">${esc(disc)}</p>
   </section>`;
 }

@@ -125,7 +125,7 @@ const AN_INFO = {
   redflags: {
     title: 'Red-Flag-Checkliste & Kot-Abstand',
     lines: [
-      'Regelbasierte, deterministische Warnsignale ohne medizinische Diagnose: Blut/Fremdkörper (7 Tage), ≥ 3× Spucken in 24 h, keine positive Fütterung > 24 h (bei aktiver Fütterung in den letzten 7 Tagen) sowie kein Kotabsatz > 48 h (nur wenn das Kot-Log aktiv genutzt wird: ≥ 2 Einträge in 14 Tagen).',
+      'Regelbasierte, deterministische Warnsignale ohne medizinische Diagnose: Blut/Fremdkörper (7 Tage), ≥ 3× Spucken in 24 h, keine positive Fütterung > 24 h (mit aktiver Trockenfutter-Option: gelber Hinweis ab 36 h, roter Warnhinweis ab 48 h) sowie kein Kotabsatz > 48 h (nur wenn das Kot-Log aktiv genutzt wird: ≥ 2 Einträge in 14 Tagen).',
       'Jeder Hinweis nennt transparent den konkreten Datenpunkt, der ihn ausgelöst hat.',
       AN_DISCLAIMER
     ]
@@ -405,7 +405,7 @@ const anAnyBehOn = () => AN_BEH_FKEYS.some(ft);
 function anSigKey(opts) {
   const aid = opts && opts.animalId != null ? String(opts.animalId) : 'all';
   const d = (opts && opts.days) || '30';
-  return `${aid}|${d}`;
+  return `${aid}|${d}|${ft('dry_food_always') ? '1' : '0'}`;
 }
 
 async function anSigFetch(opts, force) {
@@ -419,6 +419,7 @@ async function anSigFetch(opts, force) {
   const q = new URLSearchParams({
     days: (opts && opts.days) || '30',
     include_health_events: 'true',
+    dry_food_always: ft('dry_food_always') ? 'true' : 'false',
     tz: anClientTz(),
   });
   if (opts && opts.animalId != null) q.set('animal_id', String(opts.animalId));
@@ -1141,12 +1142,21 @@ function vAnRedFlags(sig) {
   const rf = (sig && sig.red_flags) || { has_red_flags: false, count: 0, alerts: [] };
   const sm = (sig && sig.stool_metrics) || [];
   const en = LANG === 'en';
-  const meta = rf.has_red_flags ? pill(`${rf.count} Warnsignal${rf.count === 1 ? '' : 'e'}`, 'bad') : pill('Unauffällig', 'good');
+  const hasDanger = rf.has_red_flags && rf.alerts.some(a => a.severity !== 'notice');
+  const meta = !rf.has_red_flags
+    ? pill('Unauffällig', 'good')
+    : (hasDanger ? pill(`${rf.count} Warnsignal${rf.count === 1 ? '' : 'e'}`, 'bad') : pill(`${rf.count} Hinweis${rf.count === 1 ? '' : 'e'}`, 'warn'));
 
   let body = '';
   if (rf.has_red_flags) {
-    body += `<div class="warnbox" style="margin-bottom:10px"><b>Bitte tierärztliche Abklärung erwägen</b></div>`;
-    body += `<div class="rows">${rf.alerts.map(a => `<div class="li"><span class="grow"><b>${esc(en ? a.title_en : a.title_de)}</b><small class="muted">${esc(en ? a.detail_en : a.detail_de)}</small></span>${pill(a.severity === 'high' ? 'Dringend' : 'Prüfen', a.severity === 'high' ? 'bad' : 'ok')}</div>`).join('')}</div>`;
+    body += hasDanger
+      ? `<div class="warnbox" style="margin-bottom:10px"><b>Bitte tierärztliche Abklärung erwägen</b></div>`
+      : `<div class="warnbox is-notice" style="margin-bottom:10px"><b>Fütterungs-Hinweis</b></div>`;
+    body += `<div class="rows">${rf.alerts.map(a => {
+      const bLbl = a.severity === 'high' ? 'Dringend' : a.severity === 'notice' ? 'Hinweis' : 'Prüfen';
+      const bCls = a.severity === 'high' ? 'bad' : a.severity === 'notice' ? 'warn' : 'ok';
+      return `<div class="li"><span class="grow"><b>${esc(en ? a.title_en : a.title_de)}</b><small class="muted">${esc(en ? a.detail_en : a.detail_de)}</small></span>${pill(bLbl, bCls)}</div>`;
+    }).join('')}</div>`;
   } else {
     body += '<p class="muted">Aktuell wurden keine Red-Flag-Warnsignale ausgelöst.</p>';
   }

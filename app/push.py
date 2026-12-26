@@ -44,6 +44,14 @@ except ImportError:  # Start ohne Paketstruktur
         get_features = lambda uid=None: {}
 
 try:
+    from app.analytics_quality import compute_health_signals
+except ImportError:
+    try:
+        from analytics_quality import compute_health_signals
+    except ImportError:
+        compute_health_signals = None
+
+try:
     from pywebpush import webpush, WebPushException
     from py_vapid import Vapid
     from cryptography.hazmat.primitives import serialization
@@ -630,11 +638,47 @@ def run_once(now_utc: datetime = None, send=None):
                 for s in (x for x in subs if x["tz"] == tz and allow(x, "vaccination")):
                     if send(s, vaccination_plan_message(s["lang"], ev["stage"], ev["vaccine"], ev["name"], ev["planned"], ev["days"], ev["cat_id"]))[0]:
                         sent += 1
+            for s in (x for x in subs if x["tz"] == tz and allow(x, "an_redflags")):
+                uid = s.get("user_id")
+                dry_food = bool(get_features(uid).get("dry_food_always", False)) if uid is not None else False
+                for ev in _due_red_flags(conn, now_local, tz, uid, dry_food):
+                    conn.execute("INSERT OR IGNORE INTO push_sent (day, slot, tz) VALUES (?, ?, ?)",
+                                 (now_local.date().isoformat(), ev["slot"], tz))
+                    conn.commit()
+                    if send(s, red_flag_message(s["lang"], ev["alert"]))[0]:
+                        sent += 1
         conn.execute("DELETE FROM push_sent WHERE day < ?", ((now_utc - timedelta(days=3)).date().isoformat(),))
         conn.commit()
     finally:
         conn.close()
     return sent
+
+
+def red_flag_message(lang: str, alert: dict) -> dict:
+    en = (lang == "en")
+    title = "⚠️ Warning alert" if en else "⚠️ Warnhinweis"
+    a_title = alert.get("title_en" if en else "title_de") or ""
+    a_det = alert.get("detail_en" if en else "detail_de") or ""
+    body = f"{a_title} – {a_det}".strip(" –")
+    tag = f"redflag-{alert.get('rule_id', 'alert')}-{alert.get('animal_id') or alert.get('cat_name') or 'all'}"
+    return {"title": title, "body": body, "tag": tag, "url": "/", "app": os.environ.get("APP_NAME", "MeowMetrics")}
+
+
+def _due_red_flags(conn, now_local: datetime, tz: int, user_id, dry_food_always: bool) -> list:
+    if compute_health_signals is None:
+        return []
+    try:
+        sig = compute_health_signals(conn, days="30", dry_food_always=dry_food_always, now=now_local)
+    except Exception:
+        return []
+    day = now_local.date().isoformat()
+    alerts = [a for a in (sig.get("red_flags") or {}).get("alerts", []) if a.get("severity") != "notice"]
+    out = []
+    for a in alerts:
+        slot = f"rf:{user_id or 0}:{a.get('rule_id')}:{a.get('animal_id') or a.get('cat_name')}"
+        if not conn.execute("SELECT 1 FROM push_sent WHERE day=? AND slot=? AND tz=?", (day, slot, tz)).fetchone():
+            out.append({"slot": slot, "alert": a})
+    return out
 
 
 async def _loop():

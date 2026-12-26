@@ -524,7 +524,7 @@ window.I18N = {
     'Konto & Benutzer': 'Account & users',
     'Anmeldung und weitere Benutzer': 'Sign-in and more users',
     'Daten & Backup': 'Data & backup',
-    'Darstellung': 'Appearance',
+    'Darstellung': 'Appearance', 'Darstellung und Bedienung': 'Appearance & Controls',
     'Erscheinungsbild': 'Look',
     'Automatisch': 'Automatic',
     'Hell': 'Light',
@@ -538,7 +538,7 @@ window.I18N = {
     'Alle Fütterungen als CSV (Semikolon-getrennt, direkt in Excel nutzbar).': 'All feedings as CSV (semicolon-separated, ready for Excel).',
     'Das Adressbuch gilt für alle Tiere. Welche Praxis zu welchem Tier gehört, stellst du in der Tier-Akte ein.': 'The address book applies to all animals. You assign the clinic per animal in the animal record.',
     'Noch keine Praxis angelegt – das geht unter Mehr → Tierarztpraxen.': 'No clinic added yet – you can do that under More → Vet clinics.',
-    'Immer sichtbar: Verlauf, Tiere, Darstellung, Konto und die Datensicherung.': 'Always visible: history, animals, appearance, account and the backup.',
+    'Immer sichtbar: Verlauf, Tiere, Darstellung und Bedienung, Konto und die Datensicherung.': 'Always visible: history, animals, appearance & controls, account and the backup.',
     'Du kannst das jederzeit unter Mehr → Funktionen ändern.': 'You can change this at any time under More → Features.',
     'Gespeichert – später änderbar unter Mehr → Funktionen': 'Saved – you can change this later under More → Features',
     'Wie zuletzt gefüttert:': 'Fed as last time:',
@@ -548,7 +548,7 @@ window.I18N = {
     'Automatisch: im Browser als Seitenleiste, in der installierten App als untere Leiste.': 'Automatic: sidebar in the browser, bottom bar in the installed app.',
     'Wie war die Akzeptanz?': 'How well was it accepted?',
     'Künftig nicht mehr fragen – Bewertung 1:1 übernehmen': 'Do not ask again – take the rating 1:1',
-    'Das lässt sich jederzeit unter Mehr → Darstellung → Eingabe wieder einschalten.': 'You can switch this back on at any time under More → Appearance → Input.',
+    'Das lässt sich jederzeit unter Mehr → Darstellung und Bedienung → Eingabe wieder einschalten.': 'You can switch this back on at any time under More → Appearance & Controls → Input.',
     'Bei „Wie zuletzt füttern“ die Bewertung abfragen': 'Ask for the rating with “Feed as last time”',
     'Aus: Die Bewertungen der letzten Fütterung werden 1:1 übernommen': 'Off: the ratings of the last feeding are taken over 1:1',
     'Bewertung wird 1:1 übernommen': 'rating taken over 1:1',
@@ -1136,7 +1136,14 @@ window.I18N = {
     'Beide Aktionen per Linkswisch': 'Both actions on left swipe',
     'Aus (nur 3-Punkte-Menü)': 'Off (3-dot menu only)',
     'Nach rechts wischen (Verlauf)': 'Swipe right (History)',
-    'Nach links wischen (Verlauf)': 'Swipe left (History)'
+    'Nach links wischen (Verlauf)': 'Swipe left (History)',
+    'Menüleiste': 'Navigation bar',
+    'Trockenfutter immer verfügbar': 'Dry food always available',
+    'Futterwarnung erst nach 36 h (gelber Hinweis) und nach 48 h (roter Warnhinweis)': 'Feeding alert after 36 h (yellow notice) and 48 h (red warning)',
+    'Fütterungs-Hinweis': 'Feeding notice',
+    'Warnhinweis': 'Warning',
+    'Hinweis': 'Notice',
+    'Hinweise': 'Notices'
   },
 
   /* Sätze mit wechselnden Teilen: [Muster (RegExp), Ersatz]  – $1, $2 … = gefundene Teile */
