@@ -11,7 +11,12 @@ import os
 import sqlite3
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
+
+try:
+    from app.features import get_features
+except ImportError:
+    from features import get_features
 
 try:
     from app.analytics_behavior import compute_behavior_analytics
@@ -86,16 +91,22 @@ def get_behavior_analytics(
 
 @router.get("/health-signals")
 def get_health_signals(
+    request: Request,
     animal_id: Optional[int] = None,
     days: Optional[str] = "30",
     vomit_24h_threshold: int = DEFAULT_VOMIT_24H_THRESHOLD,
     refusal_hours: float = DEFAULT_REFUSAL_HOURS,
+    dry_food_always: Optional[bool] = None,
     stool_hours: float = DEFAULT_STOOL_HOURS,
     blood_days: int = DEFAULT_BLOOD_FOREIGN_DAYS,
     include_health_events: bool = True,
     tz: Optional[str] = None,
 ):
     """Red-Flags, hours_since_last_stool, Datenqualitäts-Flags und Event-Overlays."""
+    if dry_food_always is None:
+        uid = getattr(getattr(request, "state", None), "user", None)
+        uid = uid["id"] if isinstance(uid, dict) and "id" in uid else None
+        dry_food_always = bool(get_features(uid).get("dry_food_always", False)) if uid is not None else False
     conn = _db()
     try:
         return compute_health_signals(
@@ -104,6 +115,7 @@ def get_health_signals(
             days=days,
             vomit_24h_threshold=vomit_24h_threshold,
             refusal_hours=refusal_hours,
+            dry_food_always=dry_food_always,
             stool_hours=stool_hours,
             blood_days=blood_days,
             include_health_events=include_health_events,
@@ -158,16 +170,22 @@ def get_intolerance_analytics(
 
 @router.get("/health-signals")
 def get_health_signals(
+    request: Request,
     animal_id: Optional[int] = None,
     days: Optional[str] = "30",
     vomit_24h_threshold: int = DEFAULT_VOMIT_24H_THRESHOLD,
     refusal_hours: float = DEFAULT_REFUSAL_HOURS,
+    dry_food_always: Optional[bool] = None,
     stool_hours: float = DEFAULT_STOOL_HOURS,
     blood_days: int = DEFAULT_BLOOD_FOREIGN_DAYS,
     include_health_events: bool = True,
     tz: Optional[str] = None,
 ):
     """Red-Flags, hours_since_last_stool, Datenqualitäts-Flags und Event-Overlays."""
+    if dry_food_always is None:
+        uid = getattr(getattr(request, "state", None), "user", None)
+        uid = uid["id"] if isinstance(uid, dict) and "id" in uid else None
+        dry_food_always = bool(get_features(uid).get("dry_food_always", False)) if uid is not None else False
     conn = _db()
     try:
         return compute_health_signals(
@@ -176,6 +194,7 @@ def get_health_signals(
             days=days,
             vomit_24h_threshold=vomit_24h_threshold,
             refusal_hours=refusal_hours,
+            dry_food_always=dry_food_always,
             stool_hours=stool_hours,
             blood_days=blood_days,
             include_health_events=include_health_events,

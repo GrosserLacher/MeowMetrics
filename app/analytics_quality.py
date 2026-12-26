@@ -42,6 +42,8 @@ RED_FLAG_DISCLAIMER_EN = (
 
 DEFAULT_VOMIT_24H_THRESHOLD = 3
 DEFAULT_REFUSAL_HOURS = 24.0
+DEFAULT_DRY_FOOD_REFUSAL_HOURS = 36.0
+DEFAULT_DRY_FOOD_ESCALATION_HOURS = 12.0
 DEFAULT_REFUSAL_ACTIVITY_DAYS = 7
 DEFAULT_STOOL_HOURS = 48.0
 DEFAULT_STOOL_ACTIVE_MIN = 2
@@ -411,12 +413,17 @@ def rule_food_refusal(
     tzinfo=None,
     refusal_hours: float = DEFAULT_REFUSAL_HOURS,
     activity_days: int = DEFAULT_REFUSAL_ACTIVITY_DAYS,
+    dry_food_always: bool = False,
+    escalation_hours: float = DEFAULT_DRY_FOOD_ESCALATION_HOURS,
 ) -> Optional[Dict[str, Any]]:
-    """Regel 3: Keine positive Fütterung (food/snack mit rating > 1) seit > 24 h.
+    """Regel 3: Keine positive Fütterung (food/snack mit rating > 1).
+    - dry_food_always=False: direkt roter Warnhinweis nach refusal_hours (Standard 24 h) inkl. Hinweis auf Trockenfutter-Option.
+    - dry_food_always=True: nach 36 h gelber Hinweis (severity='notice'), 12 h später (48 h) roter Warnhinweis.
     Fehlalarm-Schutz: greift nur, wenn das Tier in den letzten activity_days (7 T.) mind. 1× gefüttert wurde.
     """
+    eff_hours = DEFAULT_DRY_FOOD_REFUSAL_HOURS if (dry_food_always and refusal_hours == DEFAULT_REFUSAL_HOURS) else refusal_hours
     act_cutoff = now_dt - timedelta(days=activity_days)
-    pos_cutoff = now_dt - timedelta(hours=refusal_hours)
+    pos_cutoff = now_dt - timedelta(hours=eff_hours)
 
     any_recent = False
     last_any_dt: Optional[datetime] = None
@@ -453,10 +460,61 @@ def rule_food_refusal(
         if last_pos_dt is not None
         else None
     )
+    hours_since_any = (
+        round((now_dt - last_any_dt).total_seconds() / 3600.0, 1)
+        if last_any_dt is not None
+        else None
+    )
+    elapsed_hours = hours_since_pos if hours_since_pos is not None else (hours_since_any or 0.0)
     cat_hint_de = " (bei Katzen besonders zeitnah abklären)" if species == "cat" else ""
     cat_hint_en = " (especially urgent for cats)" if species == "cat" else ""
     ref_de = f"Letzte positive Fütterung: {_fmt_ts_short(last_pos_ts)} (vor {hours_since_pos:.1f} h)." if last_pos_ts else f"Letzter Eintrag: {_fmt_ts_short(last_any_ts or '')} (verweigert)."
     ref_en = f"Last positive feeding: {last_pos_ts[:16]} ({hours_since_pos:.1f} h ago)." if last_pos_ts else f"Last entry: {(last_any_ts or '')[:16]} (refused)."
+
+    if dry_food_always:
+        red_hours = eff_hours + escalation_hours
+        if elapsed_hours <= red_hours:
+            return {
+                "rule_id": "food_refusal_36h_notice",
+                "animal_id": cat_id,
+                "cat_name": cat_name,
+                "species": species,
+                "severity": "notice",
+                "level": "warning",
+                "title_de": f"{cat_name}: Hinweis – Keine positive Fütterung seit > {int(eff_hours)} h",
+                "title_en": f"{cat_name}: Notice – No positive feeding for > {int(eff_hours)} h",
+                "detail_de": f"{ref_de} Option „Trockenfutter immer verfügbar“ ist aktiv – nach {int(red_hours)} h folgt ein roter Warnhinweis.",
+                "detail_en": f"{ref_en} “Dry food always available” is active – a red warning alert will trigger after {int(red_hours)} h.",
+                "trigger": {
+                    "source": "feeding",
+                    "hours_since_last_positive": hours_since_pos,
+                    "last_positive_timestamp": last_pos_ts,
+                    "last_feeding_timestamp": last_any_ts,
+                    "threshold_hours": eff_hours,
+                    "escalation_hours": red_hours,
+                    "dry_food_always": True,
+                },
+            }
+        return {
+            "rule_id": "food_refusal_48h",
+            "animal_id": cat_id,
+            "cat_name": cat_name,
+            "species": species,
+            "severity": "high" if species == "cat" else "medium",
+            "level": "danger",
+            "title_de": f"{cat_name}: Keine positive Fütterung seit > {int(red_hours)} h{cat_hint_de}",
+            "title_en": f"{cat_name}: No positive feeding for > {int(red_hours)} h{cat_hint_en}",
+            "detail_de": f"{ref_de} Option „Trockenfutter immer verfügbar“ (36 h) ist aktiv – bitte ggf. tierärztlich abklären.",
+            "detail_en": f"{ref_en} “Dry food always available” (36 h) is active – please consider consulting a vet.",
+            "trigger": {
+                "source": "feeding",
+                "hours_since_last_positive": hours_since_pos,
+                "last_positive_timestamp": last_pos_ts,
+                "last_feeding_timestamp": last_any_ts,
+                "threshold_hours": red_hours,
+                "dry_food_always": True,
+            },
+        }
 
     return {
         "rule_id": "food_refusal_24h",
@@ -464,16 +522,18 @@ def rule_food_refusal(
         "cat_name": cat_name,
         "species": species,
         "severity": "high" if species == "cat" else "medium",
-        "title_de": f"{cat_name}: Keine positive Fütterung seit > {int(refusal_hours)} h{cat_hint_de}",
-        "title_en": f"{cat_name}: No positive feeding for > {int(refusal_hours)} h{cat_hint_en}",
-        "detail_de": ref_de,
-        "detail_en": ref_en,
+        "level": "danger",
+        "title_de": f"{cat_name}: Keine positive Fütterung seit > {int(eff_hours)} h{cat_hint_de}",
+        "title_en": f"{cat_name}: No positive feeding for > {int(eff_hours)} h{cat_hint_en}",
+        "detail_de": f"{ref_de} Steht immer Trockenfutter bereit? Unter Mehr → Funktionen → Füttern kannst du die Schwelle auf 36 h anpassen.",
+        "detail_en": f"{ref_en} Is dry food always available? You can adjust the threshold to 36 h under More → Features → Feeding.",
         "trigger": {
             "source": "feeding",
             "hours_since_last_positive": hours_since_pos,
             "last_positive_timestamp": last_pos_ts,
             "last_feeding_timestamp": last_any_ts,
-            "threshold_hours": refusal_hours,
+            "threshold_hours": eff_hours,
+            "dry_food_always": False,
         },
     }
 
@@ -520,6 +580,7 @@ def compute_health_signals(
     days: Optional[Any] = "30",
     vomit_24h_threshold: int = DEFAULT_VOMIT_24H_THRESHOLD,
     refusal_hours: float = DEFAULT_REFUSAL_HOURS,
+    dry_food_always: bool = False,
     stool_hours: float = DEFAULT_STOOL_HOURS,
     blood_days: int = DEFAULT_BLOOD_FOREIGN_DAYS,
     include_health_events: bool = True,
@@ -569,6 +630,7 @@ def compute_health_signals(
         a_ref = rule_food_refusal(
             conn, cat_id=c["id"], cat_name=c["name"], species=c["species"],
             now_dt=now_dt, tzinfo=tzinfo, refusal_hours=refusal_hours,
+            dry_food_always=dry_food_always,
         )
         if a_ref:
             alerts.append(a_ref)
@@ -576,7 +638,7 @@ def compute_health_signals(
         if a_stool:
             alerts.append(a_stool)
 
-    sev_rank = {"high": 0, "medium": 1, "low": 2}
+    sev_rank = {"high": 0, "medium": 1, "notice": 2, "low": 3}
     alerts.sort(key=lambda a: (sev_rank.get(a["severity"], 9), a["cat_name"].lower(), a["rule_id"]))
 
     dq = compute_data_quality(conn, animal_id=animal_id, days=days, tz=tz, now=now)
@@ -602,7 +664,8 @@ def compute_health_signals(
             "disclaimer_en": RED_FLAG_DISCLAIMER_EN,
             "thresholds": {
                 "vomit_24h": vomit_24h_threshold,
-                "refusal_hours": refusal_hours,
+                "refusal_hours": DEFAULT_DRY_FOOD_REFUSAL_HOURS if (dry_food_always and refusal_hours == DEFAULT_REFUSAL_HOURS) else refusal_hours,
+                "dry_food_always": dry_food_always,
                 "stool_hours": stool_hours,
                 "blood_days": blood_days,
             },

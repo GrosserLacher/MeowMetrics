@@ -4,12 +4,12 @@ const histOn=()=>histKinds().length>0||ft('stats')||ft('report');
 const navTabs=()=>[['today','Heute','home'],histOn()?['hist','Verlauf','list']:null,'fab',['pets','Tiere','paw'],['more','Mehr','more']].filter(Boolean);
 const PWA=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const APPSHELL=/MeowMetricsApp/.test(navigator.userAgent);   // läuft in der Android-App: immer die PWA-Ansicht (untere Leiste)
-const CK=[['bg','Hintergrund'],['card','Karten'],['ink','Text'],['mut','Zweittext'],['acc','Akzent / Buttons'],['onacc','Text auf Akzent'],['line','Linien & Rahmen'],['hg1','Header-Verlauf Start'],['hg2','Header-Verlauf Ende'],['good','Bewertung gut'],['ok','Bewertung okay'],['bad','Bewertung schlecht / Warnung']],SOFT={acc:'accs',good:'goods',ok:'oks',bad:'bads'};
+const CK=[['bg','Hintergrund'],['card','Karten'],['nav','Menüleiste'],['ink','Text'],['mut','Zweittext'],['acc','Akzent / Buttons'],['onacc','Text auf Akzent'],['line','Linien & Rahmen'],['hg1','Header-Verlauf Start'],['hg2','Header-Verlauf Ende'],['good','Bewertung gut'],['ok','Bewertung okay'],['bad','Bewertung schlecht / Warnung']],SOFT={acc:'accs',good:'goods',ok:'oks',bad:'bads'};
 const FHL=['Fraunces','Playfair Display','Lora','Georgia','Poppins','Inter','system-ui'],FBL=['Inter','DM Sans','Nunito','Poppins','system-ui'];
 const isDark=()=>{const r=document.documentElement;return r.dataset.theme?r.dataset.theme=='dark':matchMedia('(prefers-color-scheme:dark)').matches};
 const loadFont=n=>{if(n=='Georgia'||n=='system-ui'||document.getElementById('f-'+n))return;const l=document.createElement('link');l.id='f-'+n;l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family='+n.replace(/ /g,'+')+':wght@400;500;600;700&display=swap';document.head.append(l)};
 const fam=n=>`'${n}',${/Fraunces|Playfair|Lora|Georgia/.test(n)?'Georgia,serif':'system-ui,sans-serif'}`;
-const navColor=()=>{const U=PREFS.ui,c=getComputedStyle(document.documentElement).getPropertyValue('--card').trim();return U.tc||(/^#[0-9a-f]{6}$/i.test(c)?c:(isDark()?'#241c18':'#fffdfa'))};
+const navColor=()=>{const U=PREFS.ui,cs=getComputedStyle(document.documentElement),c=(cs.getPropertyValue('--nav')||cs.getPropertyValue('--card')).trim();return U.tc||(/^#[0-9a-f]{6}$/i.test(c)?c:(isDark()?'#241c18':'#fffdfa'))};
 function applyTheme(){const r=document.documentElement,st=r.style,U=PREFS.ui;
   if(PREFS.theme&&PREFS.theme!='auto')r.dataset.theme=PREFS.theme;else delete r.dataset.theme;
   CK.forEach(([k])=>st.removeProperty('--'+k));['accs','goods','oks','bads'].forEach(k=>st.removeProperty('--'+k));

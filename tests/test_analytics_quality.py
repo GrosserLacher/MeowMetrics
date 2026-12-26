@@ -152,7 +152,29 @@ def test_red_flag_food_refusal_and_false_alarm_protection():
     alert = rule_food_refusal(conn, cat_id=1, cat_name="Milo", species="cat", now_dt=now)
     assert alert is not None
     assert alert["rule_id"] == "food_refusal_24h"
+    assert alert["severity"] == "high"
+    assert "Trockenfutter" in alert["detail_de"]
+    assert "dry food" in alert["detail_en"].lower()
     assert alert["trigger"]["hours_since_last_positive"] == 30.0
+
+    # Mit aktiver Trockenfutter-Option (36h): nach 30h noch kein Alert!
+    assert rule_food_refusal(conn, cat_id=1, cat_name="Milo", species="cat", now_dt=now, dry_food_always=True) is None
+
+    # Nach 40h (36h < 40h <= 48h): gelber Hinweis (severity='notice', level='warning')
+    now_40 = now + timedelta(hours=10)
+    a_warn = rule_food_refusal(conn, cat_id=1, cat_name="Milo", species="cat", now_dt=now_40, dry_food_always=True)
+    assert a_warn is not None
+    assert a_warn["rule_id"] == "food_refusal_36h_notice"
+    assert a_warn["severity"] == "notice"
+    assert a_warn["level"] == "warning"
+
+    # Nach 50h (> 48h, +12h nach 36h): roter Warnhinweis (severity='high', level='danger')
+    now_50 = now + timedelta(hours=20)
+    a_red = rule_food_refusal(conn, cat_id=1, cat_name="Milo", species="cat", now_dt=now_50, dry_food_always=True)
+    assert a_red is not None
+    assert a_red["rule_id"] == "food_refusal_48h"
+    assert a_red["severity"] == "high"
+    assert a_red["level"] == "danger"
 
     # Jetzt positive Fütterung (rating=2) vor 2h -> Alert verschwindet
     t_ok = (now - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
@@ -171,4 +193,34 @@ def test_compute_health_signals_aggregation():
     assert res["red_flags"]["count"] == 1
     assert len(res["stool_metrics"]) == 1
     assert res["stool_metrics"][0]["hours_since_last_stool"] is None
+    conn.close()
+
+
+def test_red_flag_push_only_for_red_alerts_not_yellow_notice():
+    from app.push import _due_red_flags, red_flag_message
+
+    conn = _mem_db()
+    conn.execute("CREATE TABLE push_sent (day TEXT, slot TEXT, tz INTEGER, PRIMARY KEY (day, slot, tz))")
+    conn.execute("INSERT INTO cats (name, species) VALUES ('Milo', 'cat')")
+    now = datetime(2026, 6, 15, 18, 0)
+    t_40 = (now - timedelta(hours=40)).strftime("%Y-%m-%dT%H:%M")
+    conn.execute(
+        "INSERT INTO feedings (cat_name, manufacturer_name, food_name, rating, timestamp, kind) "
+        "VALUES ('Milo', 'M', 'F', 3, ?, 'food')",
+        (t_40,),
+    )
+
+    # Mit Trockenfutter-Option nach 40h: nur gelber Hinweis -> KEIN Push!
+    assert _due_red_flags(conn, now, 120, 1, dry_food_always=True) == []
+
+    # Ohne Trockenfutter-Option nach 40h: roter Warnhinweis -> Push fällig!
+    due = _due_red_flags(conn, now, 120, 1, dry_food_always=False)
+    assert len(due) == 1
+    msg = red_flag_message("de", due[0]["alert"])
+    assert "Warnhinweis" in msg["title"]
+    assert "Milo" in msg["body"]
+
+    # Nach 50h mit Trockenfutter-Option: roter Warnhinweis -> Push fällig!
+    due_50 = _due_red_flags(conn, now + timedelta(hours=10), 120, 1, dry_food_always=True)
+    assert len(due_50) == 1
     conn.close()

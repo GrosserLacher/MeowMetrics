@@ -535,7 +535,7 @@ A.repeat=()=>{const b=lastFood();if(!b)return;
   S.sh={t:'rep',b,kind:'food',food:b.fid,sel:{...b.cats},catPortions:b.invTracked?cpStr:{},ts:nowIso(),skip:false,saving:false}};
 SH.rep=s=>['Wie zuletzt füttern',`<p class="muted"><b>${esc(s.b.food)}</b> · ${esc(s.b.man)}</p>`+rateBlock(s,'Wie war die Akzeptanz?')+
   sect('Zeitpunkt',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}">`)+
-  sw('sh.skip','Künftig nicht mehr fragen – Bewertung 1:1 übernehmen')+'<p class="muted fine">Das lässt sich jederzeit unter Mehr → Darstellung → Eingabe wieder einschalten.</p>',
+  sw('sh.skip','Künftig nicht mehr fragen – Bewertung 1:1 übernehmen')+'<p class="muted fine">Das lässt sich jederzeit unter Mehr → Darstellung und Bedienung → Eingabe wieder einschalten.</p>',
   `<button class="btn primary block" id="fsave-btn" data-a="repsave" ${s.saving||(feedShowQty(s)&&!feedCatPortionsCheck(s).valid)?'disabled':''}>${ico('check',18)} Fütterung speichern</button>`];
 A.repsave=T(async()=>{const s=S.sh;if(!s||s.saving)return;const t2=s.ts||nowIso();
   const body={cat_ratings:s.sel,manufacturer_id:s.b.mid,food_id:s.b.fid,notes:'',timestamp:t2,kind:'food'};
