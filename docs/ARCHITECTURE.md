@@ -88,17 +88,17 @@ All `/api/*` and `/uploads/*` routes (except `/api/auth/status`, `/api/login`, `
 
 ## Frontend Architecture (`app/static/`)
 
-The frontend is a build-free single-page application loaded directly by `app/static/index.html` (cache-busted via `?v=23`):
+The frontend is a build-free single-page application loaded directly by `app/static/index.html` (cache-busted via `?v=27`; `window.APP_VERSION` is injected by both the server and the Android bundle):
 - **Data access (`api.js`):** Single `BACKEND` gateway abstracting browser cookies, Android Bearer tokens, and Local Mode (`BACKEND.local`).
 - **State (`state.js`):** Global state loaded via a single `GET /api/bootstrap` call, grouped into in-memory batches (`B0`/`B`, `V0`/`V`, `MG0`/`MG`, `FD0`/`FD`, `CATS`, `CAT`, `RL`, `INV`, `PRF`, `VAC`, `TR`, `VETS`). `applyHide()` respects the `HD` ("Hide deleted animals") toggle.
 - **Rendering (`app.js`, `views/*.js`):** Declarative HTML string rendering with delegated `click`/`input`/`change` listeners (`data-a`, `data-b`, `data-e`). Modular views: `today.js`, `history.js`, `analytics.js`, `gallery.js`, `pets.js`, `inventory.js`, `sheet.js`, `more.js`, `crop.js`, `common.js`.
-- **Screen transitions, scroll restore & haptics (`app.js`, `styles.css`):** Pure CSS crossfade + subtle lift (`150 ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `opacity` + `translate3d`) on decoupled view/subview containers so top/bottom navigation and `.seg` sub-bars stay fixed. Unchanged view HTML skips DOM replacement to avoid remounting charts/heatmaps; sheets, dialogs, and the lightbox use instant close with gentle entry (and zero animation in the side-by-side photo compare box). Scroll position is preserved for `Verlauf` and `Fotos` (reset on filter changes). Main tab switches trigger a best-effort ~10 ms `haptic('selection')` pulse via `navigator.vibrate`, automatically disabled under `prefers-reduced-motion: reduce` (which, together with `@media print`, disables all animations and transitions).
+- **Screen transitions, gestures, bottom-sheets & haptics (`app.js`, `sheet.js`, `common.js`, `styles.css`):** Pure CSS crossfade + subtle lift (`150 ms`, `cubic-bezier(0.22, 1, 0.36, 1)`, `opacity` + `translate3d`) on decoupled view/subview containers so top/bottom navigation and `.seg` sub-bars stay fixed. Unchanged view HTML skips DOM replacement to avoid remounting charts/heatmaps; bottom-sheets support drag-to-dismiss with `overscroll-behavior: contain` and background scroll lock; history cards provide a 3-dot (`⋮`) fallback menu plus configurable touch swipe gestures (*Separate right/left*, *Both actions on left swipe*, or *Off*) and confirmation + 4.5s optimistic Undo-Toast on log deletions. Scroll position is preserved for `Verlauf` and `Fotos` (reset on filter changes). Main tab switches, FAB actions, and gesture thresholds trigger native Android haptics (`MMNative.haptic` via `performHapticFeedback`, no `VIBRATE` permission required) or `navigator.vibrate` fallback, disabled under `prefers-reduced-motion: reduce` (which, together with `@media print`, disables all animations and transitions).
 - **i18n (`i18n.js`):** German source strings translated live into English (or additional languages) via a `MutationObserver` on `document.body` supporting exact matches, substring replacements, and regex patterns.
-- **Theming (`app.js`, `styles.css`):** CSS custom properties (`--bg`, `--card`, `--ink`, `--mut`, `--acc`, `--good`, `--ok`, `--bad`, etc.), automatic/manual Dark & Light modes, 9 Material-inspired presets, custom fonts, and adaptive desktop sidebar vs. mobile PWA bottom bar.
+- **Theming (`app.js`, `styles.css`):** CSS custom properties (`--bg`, `--card`, `--nav`, `--ink`, `--mut`, `--acc`, `--good`, `--ok`, `--warn`, `--bad`, etc.), automatic/manual Dark & Light modes, 9 Material-inspired presets, custom fonts, and adaptive desktop sidebar vs. compact floating rounded mobile PWA bottom bar.
 
 ## Offline PWA Strategy
 
-1. **Service Worker (`app/static/sw.js`, cache `mm-static-v4`):**
+1. **Service Worker (`app/static/sw.js`, cache `mm-static-v8`):**
    - Navigation (`/`): network-first, falls back to cached shell when offline.
    - Static assets & fonts: stale-while-revalidate.
    - `/api/*` and `/sw.js`: never cached by the Service Worker (all data caching lives in IndexedDB).

@@ -638,15 +638,6 @@ def run_once(now_utc: datetime = None, send=None):
                 for s in (x for x in subs if x["tz"] == tz and allow(x, "vaccination")):
                     if send(s, vaccination_plan_message(s["lang"], ev["stage"], ev["vaccine"], ev["name"], ev["planned"], ev["days"], ev["cat_id"]))[0]:
                         sent += 1
-            for s in (x for x in subs if x["tz"] == tz and allow(x, "an_redflags")):
-                uid = s.get("user_id")
-                dry_food = bool(get_features(uid).get("dry_food_always", False)) if uid is not None else False
-                for ev in _due_red_flags(conn, now_local, tz, uid, dry_food):
-                    conn.execute("INSERT OR IGNORE INTO push_sent (day, slot, tz) VALUES (?, ?, ?)",
-                                 (now_local.date().isoformat(), ev["slot"], tz))
-                    conn.commit()
-                    if send(s, red_flag_message(s["lang"], ev["alert"]))[0]:
-                        sent += 1
         conn.execute("DELETE FROM push_sent WHERE day < ?", ((now_utc - timedelta(days=3)).date().isoformat(),))
         conn.commit()
     finally:
@@ -681,10 +672,47 @@ def _due_red_flags(conn, now_local: datetime, tz: int, user_id, dry_food_always:
     return out
 
 
+def run_red_flags(now_utc: datetime = None, send=_send) -> int:
+    """Prüft rote Red-Flag-Warnhinweise (Server-Analytics) und sendet einmal täglich pro Regel & Tier eine Push-Nachricht."""
+    if compute_health_signals is None:
+        return 0
+    now_utc = now_utc or datetime.utcnow()
+    conn = _db()
+    sent = 0
+    try:
+        subs = [dict(r) for r in conn.execute("SELECT * FROM push_subs").fetchall()]
+        if not subs:
+            return 0
+        fcache: Dict = {}
+
+        def allow(sub, key):
+            uid = sub.get("user_id")
+            if uid not in fcache:
+                fcache[uid] = get_features(uid) if uid is not None else {}
+            f = fcache[uid]
+            return f.get("push", True) and f.get(key, True)
+
+        for tz in sorted({s["tz"] for s in subs}):
+            now_local = now_utc + timedelta(minutes=tz)
+            for s in (x for x in subs if x["tz"] == tz and allow(x, "an_redflags")):
+                uid = s.get("user_id")
+                dry_food = bool(fcache.get(uid, {}).get("dry_food_always", False)) if uid is not None else False
+                for ev in _due_red_flags(conn, now_local, tz, uid, dry_food):
+                    conn.execute("INSERT OR IGNORE INTO push_sent (day, slot, tz) VALUES (?, ?, ?)",
+                                 (now_local.date().isoformat(), ev["slot"], tz))
+                    conn.commit()
+                    if send(s, red_flag_message(s["lang"], ev["alert"]))[0]:
+                        sent += 1
+    finally:
+        conn.close()
+    return sent
+
+
 async def _loop():
     while True:
         try:
             await asyncio.to_thread(run_once)
+            await asyncio.to_thread(run_red_flags)
         except Exception as e:
             print("push-loop:", e)
         await asyncio.sleep(300)
