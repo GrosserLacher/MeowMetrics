@@ -10,6 +10,9 @@ uploads/
 __pycache__/
 *.py[cod]
 .env
+*.keystore
+*.jks
+*.p12
 .DS_Store
 
 node_modules/

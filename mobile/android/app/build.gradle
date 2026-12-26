@@ -23,16 +23,39 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Signierung nur, wenn der Keystore über Umgebungsvariablen übergeben wird (GitHub Actions).
+    // Signierung über Umgebungsvariablen (GitHub Actions) oder lokale .env im Repo-Root / mobile/.
     // Ohne Keystore entsteht eine unsignierte Release-APK (so baut auch F-Droid).
-    def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
+    def dotEnv = [:]
+    [new File(rootDir, '../../.env'), new File(rootDir, '../.env')].each { f ->
+        if (f.exists()) {
+            f.eachLine('UTF-8') { line ->
+                def t = line.trim()
+                if (!t || t.startsWith('#')) return
+                def idx = t.indexOf('=')
+                if (idx > 0) {
+                    def k = t.substring(0, idx).trim()
+                    def v = t.substring(idx + 1).trim()
+                    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+                        v = v.substring(1, v.length() - 1)
+                    }
+                    if (v && !dotEnv.containsKey(k)) dotEnv[k] = v
+                }
+            }
+        }
+    }
+    def envOrDot = { String k ->
+        def v = System.getenv(k)
+        return (v != null && v.trim()) ? v.trim() : dotEnv[k]
+    }
+    def keystorePath = envOrDot("ANDROID_KEYSTORE_FILE")
+    def keystoreFile = keystorePath ? (new File(keystorePath).isAbsolute() ? new File(keystorePath) : new File(rootDir, "../../${keystorePath}")) : null
     signingConfigs {
         release {
             if (keystoreFile) {
-                storeFile file(keystoreFile)
-                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                storeFile keystoreFile
+                storePassword envOrDot("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias envOrDot("ANDROID_KEY_ALIAS")
+                keyPassword envOrDot("ANDROID_KEY_PASSWORD")
             }
         }
     }
