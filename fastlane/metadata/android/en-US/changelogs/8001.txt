@@ -1,0 +1,1 @@
+Beta: Automatic calendar sync (local Android calendar & .ics feed with offline QR code), dedicated Vet tab with appointment planning, and unified calendar titles.
