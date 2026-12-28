@@ -23,6 +23,7 @@ const menuTiles=()=>{const t=[];
   if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur und eigene Werte'});
   if(ft('treatment')&&activeTR().length)t.push({k:'tlog',i:'pulse',t:'Behandlungs-Eintrag',d:'Log-Eintrag zur laufenden Behandlung'});
   if(ft('treatment')&&CATS.length)t.push({k:'tstart',i:'steth',t:'Behandlung starten',d:'Neue Behandlung oder Post-OP-Phase'});
+  if(ft('treatment')&&CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
   if(ft('petinfo')&&CATS.length)t.push({k:'pinfo',i:'paw',t:'Tierinfo',d:'Stammdaten, Impfstatus, Notfall-Info und Tierarzt (nur lesend)'});
   return t};
 const feedFoodStock=fid=>{const it=invItem(fid);return it?Math.round((Number(it.current_stock)||0)*100):0};
@@ -47,14 +48,24 @@ const feedInit=kind=>{const ks=['food','snack','drink'].filter(ft);kind=kind||ks
 const purchaseInit=onlyLow=>({t:'purchase',q:'',kind:'all',onlyLow:!!onlyLow,qty:{},co:{},note:'',saving:false});
 const medsInit=()=>({t:'meds',sel:selAll()&&Object.fromEntries(Object.keys(selAll()).map(k=>[k,1])),med:MEDS[0]?MEDS[0].id:'',dose:MEDS[0]?MEDS[0].dose:'',wf:false,ts:nowIso(),note:''});
 const incInit=(ty0)=>{const ty=ty0||(incTypes()[0]&&incTypes()[0][0])||'vomit';return{t:'inc',ty,cat:CATS[0]?CATS[0].name:'Unbekannt',vtype:'food',vol:'',con:'',vflags:{},bristol:null,flags:{},fkind:'skin',loc:'',note:'',ts:nowIso(),files:[],pv:[]}};
-const eventInit=(ev)=>ev?{t:'event',edit:ev.id,aid:ev.animal_id==null?'':String(ev.animal_id),et:ev.event_type||'other',title:ev.title||'',ts:toLocal(ev.ts),note:ev.note||''}:{t:'event',aid:CATS.length==1?String(CATS[0].id):'',et:'food_change',title:'',ts:nowIso(),note:''};
+const eventInit=(ev,preset)=>{
+  if(ev){
+    const ts=toLocal(ev.ts);
+    return{t:'event',edit:ev.id,vetMode:false,aid:ev.animal_id==null?'':String(ev.animal_id),et:ev.event_type||'other',title:ev.title||'',ts,day:ts.slice(0,10),allDay:!!ev.is_all_day,syncCal:!!ev.sync_to_calendar,dur:ev.duration_minutes?String(ev.duration_minutes):'60',note:ev.note||''};
+  }
+  const p=preset||{};
+  const ts=p.ts||nowIso();
+  const et=p.et||'food_change';
+  const aid=p.aid!==undefined?String(p.aid):(CATS.length==1?String(CATS[0].id):'');
+  return{t:'event',vetMode:!!p.vetMode,aid,et,title:p.title||'',ts,day:ts.slice(0,10),allDay:!!p.is_all_day,syncCal:p.sync_to_calendar!==undefined?!!p.sync_to_calendar:(et=='vet_visit'),dur:p.duration_minutes?String(p.duration_minutes):'60',note:p.note||''};
+};
 const measInit=()=>({t:'meas',cat:CATS[0]?CATS[0].name:'',f:HF.fields[0]?HF.fields[0].id:'',val:'',ts:nowIso(),note:''});
 const tlogInit=(tid,type)=>{const a=activeTR();return{t:'tlog',tid:tid||(a[0]&&a[0].id),type:type||'Allgemeinbefinden',comment:'',ts:nowIso()}};
 A.addmenu=()=>{if(typeof haptic=='function')haptic('action');const tl=menuTiles();if(!tl.length){toast('Keine Eintragsart aktiv – unter Mehr → Funktionen einschalten');return}
   if(tl.length==1)return A['m_'+tl[0].k]();S.sh={t:'menu'}};
 A.m_feed=()=>{S.sh=feedInit()};
 A.m_purchase=d=>{if(!invAny()){toast('Bestandsverwaltung zuerst in den Einstellungen aktivieren');return false}S.sh=purchaseInit(d&&d.low=='1')};
-A.m_meds=()=>{S.sh=medsInit()};A.m_inc=d=>{S.sh=incInit(d&&d.ty)};A.m_stoolquick=()=>{S.sh=incInit('stool')};A.m_event=()=>{S.sh=eventInit()};A.m_meas=()=>{S.sh=measInit()};
+A.m_meds=()=>{S.sh=medsInit()};A.m_inc=d=>{S.sh=incInit(d&&d.ty)};A.m_stoolquick=()=>{S.sh=incInit('stool')};A.m_event=()=>{S.sh=eventInit()};A.m_vetvisit=d=>{const aid=d&&d.c?String(d.c):(CATS.length==1?String(CATS[0].id):'');S.sh=eventInit(null,{vetMode:true,aid,et:'vet_visit',sync_to_calendar:true,is_all_day:false})};A.m_meas=()=>{S.sh=measInit()};
 A.m_pinfo=()=>{S.sh={t:'pinfo',cat:CATS[0].name,sec:'profile'}};
 A.m_tstart=()=>{S.sh={t:'tstart',cat:CATS.length==1?CATS[0].name:'',title:'',start:nowIso(),int:'4',cint:'',notes:''}};
 A.m_tlog=d=>{S.sh=tlogInit(d&&d.tid?ID(d.tid):null,d&&d.type)};
@@ -470,20 +481,32 @@ A.evsave=T(async()=>{const s=S.sh,fd=new FormData();fd.append('cat_name',s.cat);
   if(s.rm)fd.append('remove_image','1');if(s.files[0])fd.append('image',s.files[0]);
   await API('PUT','/api/vomits/'+s.id,undefined,fd);S.sh=null;return()=>toast('Spuck-Ereignis aktualisiert')});
 SH.event=s=>{
-  const ok=!!(s.title||'').trim();
+  const vet=!!s.vetMode;
+  const ok=!!(s.title||'').trim()&&(!vet||!!s.aid);
   const shInfo=typeof anInfoBtn=='function'?anInfoBtn('events','Event-Overlays im Zeitstrahl'):'';
-  const b=`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Art des Ereignisses</div>${shInfo}</div><div class="chips">${EV_TYPES.map(([k,l])=>chip('evtype',k,s.et==k,l)).join('')}</div></div>`+
-    sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Haushalt (alle)')}${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`)+
-    sect('Titel, Zeitpunkt & Notiz',`${inp('sh.title',{ph:'z. B. Neues Nassfutter eingeführt / Umzug / Wurmkur'})}<div style="height:8px"></div><input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`);
-  return[s.edit?'Ereignis bearbeiten':'Kontext-Ereignis erfassen',b,`<button class="btn primary block" data-a="evtsave" ${ok?'':'disabled'}>${ico('check',18)} ${s.edit?'Änderungen speichern':'Ereignis speichern'}</button>`];
+  const petChips=vet
+    ? sect('Welches Tier?',`<div class="chips">${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`)
+    : sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Haushalt (alle)')}${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`);
+  const typeSect=vet?'':`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Art des Ereignisses</div>${shInfo}</div><div class="chips">${EV_TYPES.map(([k,l])=>chip('evtype',k,s.et==k,l)).join('')}</div></div>`;
+  const timeInput=s.allDay
+    ? `<input type="date" data-b="sh.day" value="${esc(s.day||(s.ts||'').slice(0,10))}">`
+    : `<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div><div class="inl"><span class="muted">Dauer</span><input type="number" min="5" max="1440" inputmode="numeric" data-b="sh.dur" value="${esc(s.dur||'60')}" style="width:90px"><span class="muted">Min.</span></div>`;
+  const b=(vet?petChips:typeSect+petChips)+
+    sect(vet?'Termin, Zeitpunkt & Notiz':'Titel, Zeitpunkt & Notiz',
+      `${inp('sh.title',{ph:vet?'z. B. Jahrescheck / Zahnkontrolle / Impfung':'z. B. Neues Nassfutter eingeführt / Umzug / Wurmkur'})}<div style="height:8px"></div>${sw('sh.allDay','Ganztägig (ohne Uhrzeit)')}<div style="height:6px"></div>${timeInput}<div style="height:8px"></div>${sw('sh.syncCal','In Kalender synchronisieren')}<div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}`);
+  const head=s.edit?'Ereignis bearbeiten':(vet?'Geplanter TA-Besuch':'Kontext-Ereignis erfassen');
+  return[head,b,`<button class="btn primary block" data-a="evtsave" ${ok?'':'disabled'}>${ico('check',18)} ${s.edit?'Änderungen speichern':(vet?'TA-Besuch speichern':'Ereignis speichern')}</button>`];
 };
-A.evtype=d=>{if(S.sh)S.sh.et=d.v};
+A.evtype=d=>{if(S.sh){S.sh.et=d.v;if(!S.sh.edit)S.sh.syncCal=(d.v=='vet_visit')}};
 A.evaid=d=>{if(S.sh)S.sh.aid=d.v};
 A.evtsave=T(async()=>{const s=S.sh;if(!s||!(s.title||'').trim())return;
-  const body={animal_id:s.aid?ID(s.aid):null,event_type:s.et,title:s.title.trim(),notes:s.note||'',timestamp:s.ts||nowIso()};
+  if(s.vetMode&&!s.aid){toast('Bitte ein Tier auswählen');return}
+  const ts=s.allDay?((s.day||(s.ts||nowIso()).slice(0,10))):(s.ts||nowIso());
+  const dur=s.allDay?null:(parseInt(s.dur,10)||60);
+  const body={animal_id:s.aid?ID(s.aid):null,event_type:s.et,title:s.title.trim(),notes:s.note||'',timestamp:ts,is_all_day:!!s.allDay,sync_to_calendar:!!s.syncCal,duration_minutes:dur};
   if(s.edit)await API('PUT','/api/events/'+s.edit,body);
   else await mut('POST','/api/events',body,null,{t:'event',...body});
-  S.sh=null;return()=>toast(s.edit?'Ereignis aktualisiert':okMsg('Ereignis gespeichert'))});
+  S.sh=null;return()=>toast(s.edit?'Ereignis aktualisiert':okMsg(s.vetMode?'TA-Besuch gespeichert':'Ereignis gespeichert'))});
 SH.efind=s=>{const st=s.kind=='stool';
   return[st?'Kot bearbeiten':'Auffälligkeit bearbeiten',`<p class="muted"><b>${esc(s.cat)}</b></p>`+(st?sect('Bristol',`<div class="chips">${BR.map(x=>chip('xb',x[0],s.bristol==x[0],x[0],`title="${esc(x[1])}"`)).join('')}</div><div class="chips" style="margin-top:8px">${Object.entries(FL).map(([k,l])=>chip('xflag',k,s.flags[k],l)).join('')}</div>`):sect('Stelle',inp('sh.loc')))+
    sect('Zeitpunkt & Notiz',`<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div>${inp('sh.note',{ph:'Notiz (optional)'})}<p class="muted fine">Fotos bleiben unverändert.</p>`),`<button class="btn primary block" data-a="efsave">Änderungen speichern</button>`]};
