@@ -104,7 +104,8 @@ async function load(cacheOnly){
   d.med_logs.forEach(x=>{(g2[x.batch_id]=g2[x.batch_id]||{id:x.batch_id,ts:new Date(x.timestamp).getTime(),med:x.med_name,dose:x.dose||'',wf:!!x.with_food,note:x.notes||'',by:x.created_by_name||'',cats:[]}).cats.push(x.cat_name)});
   MG0=Object.values(g2);
   FD0=d.findings.map(x=>({id:x.id,cat:x.cat_name,kind:x.kind,bristol:x.bristol,flags:x.details||[],loc:x.location||'',ts:new Date(x.timestamp).getTime(),note:x.notes||'',by:x.created_by_name||'',imgs:(x.images||[]).map(MU)}));
-  EV0=(d.context_events||[]).map(x=>({id:x.id,animal_id:x.animal_id==null?null:x.animal_id,animal_name:x.animal_name||'',event_type:x.event_type||'other',title:x.title||'',note:x.notes||'',ts:new Date(x.timestamp).getTime(),timestamp:x.timestamp,by:x.created_by_name||''}));
+  EV0=(d.context_events||[]).map(x=>({id:x.id,uid:x.uid||null,animal_id:x.animal_id==null?null:x.animal_id,animal_name:x.animal_name||'',event_type:x.event_type||'other',title:x.title||'',note:x.notes||'',ts:new Date(x.timestamp).getTime(),timestamp:x.timestamp,is_all_day:!!x.is_all_day,sync_to_calendar:!!x.sync_to_calendar,duration_minutes:x.duration_minutes||null,by:x.created_by_name||''}));
+  window.CAL_CFG=d.calendar||null;
   const fx=d.features||{};FT=fx.features||{};FT_DONE=!!fx.setup_done;MULTI=(fx.users||1)>1;
   HF=d.health_overview||{fields:[],birthdays:{}};HV=d.health_values||[];VAC=d.vaccinations||[];TR=d.treatments||[];VETS=d.vets||[];
   INV=d.inventory||{settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_food:1,default_amount_snacks:1,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
@@ -114,4 +115,5 @@ async function load(cacheOnly){
   if(typeof anInvalidate=='function')anInvalidate(!fromCache);
   if(typeof maybeWizard=='function')maybeWizard();
   if(typeof Notify!='undefined')Notify.dataLoaded(d,{fromCache});   // Erinnerungen neu planen (nur App; nach Abgleich, siehe local/notify.js)
+  if(typeof CalendarSync!='undefined')CalendarSync.dataLoaded(d,{fromCache});   // Lokaler Kalender-Sync (nur App; nach Abgleich)
 }

@@ -89,6 +89,7 @@ Run it as a lightweight **self-hosted Docker web app / PWA**, or install the **A
   - Independent household toggles for **Food** and **Snacks**, with exact decimal arithmetic stored internally in hundredths (`0.25`, `0.5`, `0.75`, `1` pcs) and a hard floor at `0` (feeding is never blocked).
   - **3-Level Default Portion Inheritance:** variety overrides manufacturer, which overrides separate global defaults for Food and Snacks; individual per-pet portions can be entered per feeding round.
   - **Batch Purchase Booking, Movement Log & Dynamic Shopping List:** Book multiple purchased items at once, view automatic stock deductions/reversals on feeding edits or deletes, get low/empty stock alerts on the Today screen, and receive Web Push / local Android stock notifications.
+- **Automatic Calendar Sync (Android & Server `.ics` Feed):** Syncs vaccinations (planned & due, deduplicated), birthdays (yearly incl. leap-day rule), and planned vet visits / calendar-enabled context events — silently into a dedicated local Android calendar (`MeowMetrics`, F-Droid-ready) or via a token-protected `.ics` feed with offline-generated QR code (`https://` / `webcal://`). See [docs/CALENDAR.md](docs/CALENDAR.md).
 - **Non-Destructive Master Data:** Renaming pets, manufacturers, or varieties updates historical records; deleting them removes them from active selection while keeping historical logs intact (optionally hidden via *"Hide deleted animals"*).
 
 ### Behavior, Acceptance & Intolerance Analytics

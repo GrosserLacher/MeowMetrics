@@ -38,7 +38,7 @@ const moreItems=()=>[
   ['look','Darstellung und Bedienung','Design, Sprache, Header-Tier, Eingabe','palette',true],
   ['backup','Daten & Backup','Sicherung, Export und Synchronisation','db',true],
   ['account','Konto & Benutzer','Anmeldung und weitere Benutzer','user',true]].filter(x=>x[4]);
-A.mopen=d=>{S.more=d.v;if(d.v=='account')loadUsers();if(d.v=='backup')refreshPending().then(render);if(d.v=='push'&&window.Notify&&Notify.available())Notify.refresh().then(render)};A.mback=()=>{S.more=''};
+A.mopen=d=>{S.more=d.v;if(d.v=='account')loadUsers();if(d.v=='backup')refreshPending().then(render);if(d.v=='push'){if(window.Notify&&Notify.available())Notify.refresh().then(render);if(window.CalendarSync&&CalendarSync.available())CalendarSync.refresh().then(render);if(!BACKEND.local)calLoadServer().then(render)}};A.mback=()=>{S.more=''};
 const MT={sync:'Synchronisation',catalog:'Katalog',inventory:'Inventar',vets:'Tierarztpraxen',push:'Erinnerungen',features:'Funktionen',look:'Darstellung und Bedienung',backup:'Daten & Backup',account:'Konto & Benutzer'};
 /* GitHub-Symbol (Octicons "mark-github", MIT) als dezentes Wasserzeichen unten auf der Mehr-Seite; Tipp öffnet das Projekt */
 const REPO_URL='https://github.com/GrosserLacher/MeowMetrics';
@@ -153,10 +153,12 @@ A.ftcoll=d=>{S.ftOpen=S.ftOpen||{};S.ftOpen[d.k]=!S.ftOpen[d.k]};
 A.ftcollall=d=>{const on=d.v=='open';S.ftOpen={};if(on)FT_ALL_IDS.forEach(id=>{S.ftOpen[id]=true})};
 A.wzcoll=d=>{S.wzOpen=S.wzOpen||{};S.wzOpen[d.k]=!S.wzOpen[d.k]};
 A.wzcollall=d=>{const on=d.v=='open';S.wzOpen={};if(on)FT_ALL_IDS.forEach(id=>{S.wzOpen[id]=true})};
-/* Erst-Auswahl (einmalig pro Benutzer) */
-let WZON=0,WZ_INV=null,wzOn=false;
+/* Erst-Auswahl (mehrseitig, einmalig pro Benutzer) */
+let WZON=0,WZ_INV=null,WZ_CAL=null,wzOn=false;
 function renderWizard(){const el=$('#wz');if(!WZ){wzOn=false;el.className='';el.innerHTML='';return}const fresh=!wzOn;wzOn=true;el.className=fresh?'on fresh':'on';
+  const step=S.wzStep||0;
   const wi=WZ_INV||{inventory_enabled_food:false,inventory_enabled_snacks:false};
+  const wc=WZ_CAL||(WZ_CAL={local:false,feed:false});
   const openMap=S.wzOpen||{};
   const anyOpen=FT_ALL_IDS.some(id=>!!openMap[id]);
   const invItems=[
@@ -168,28 +170,59 @@ function renderWizard(){const el=$('#wz');if(!WZ){wzOn=false;el.className='';el.
     id:'inv',title:'Bestandsverwaltung (Haushalt)',icon:'box',items:invItems,isOnFn:([k])=>!!wi[k],
     bodyHtml:invBody,open:!!openMap.inv,collAction:'wzcoll',masterAttr:'data-e="wzinvall"',cls:'wz-ft-card'
   });
-  el.innerHTML=`<div class="card wz"><div class="lbl">Sprache / Language</div><div class="chips">${Object.keys((window.I18N||{}).languages||{de:1}).map(k=>chip('wzlang',k,LANG==k,k.toUpperCase())).join('')}</div>
-  <h2 class="ph" style="margin-top:16px">Willkommen${window.APP_NAME?' bei '+esc(window.APP_NAME):''}</h2><p>Diese App kann viel – aber nicht jeder Haushalt braucht alles. Wähle jetzt, welche Funktionen du nutzen möchtest.</p>
-  <p class="muted">Nicht gewählte Funktionen werden nur ausgeblendet. Gespeicherte Daten gehen nie verloren. Diese Auswahl gilt nur für dein Konto – jeder Benutzer hat seine eigene Ansicht, auch beim Design.</p><div class="infobox">Du kannst das jederzeit unter Mehr → Funktionen ändern.</div>
-  <div class="row between" style="margin:14px 0 10px"><div class="row"><button class="chip sm" data-a="wzall">Alles aktivieren</button><button class="chip sm" data-a="wzbasic">Nur Basis (Füttern & Spucken)</button></div><button type="button" class="chip sm" data-a="wzcollall" data-v="${anyOpen?'close':'open'}">${anyOpen?'Alle zuklappen':'Alle aufklappen'}</button></div>
-  ${FG.map((g,i)=>ftGroupCard({
-    id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>(k=='dry_food_always'?WZ[k]===true:WZ[k]!==false),
-    bodyHtml:ftRows(g,WZ,'wz'),open:!!openMap['g'+i],collAction:'wzcoll',
-    masterAttr:`data-e="wzgrp" data-g="${i}"`,cls:'wz-ft-card'
-  })).join('')}${invGrp}<button class="btn primary block" data-a="wzdone">Los geht’s</button></div>`}
+  const stepHdr=`<div class="row between nowrap" style="margin-bottom:10px"><span class="pill ok">Schritt ${step+1} von 3</span><button type="button" class="btn sm ghost" data-a="wzskip">Später / Überspringen</button></div>`;
+  let inner='';
+  if(step===0){
+    inner=`${stepHdr}<div class="lbl">Sprache / Language</div><div class="chips">${Object.keys((window.I18N||{}).languages||{de:1}).map(k=>chip('wzlang',k,LANG==k,k.toUpperCase())).join('')}</div>
+    <h2 class="ph" style="margin-top:16px">Willkommen${window.APP_NAME?' bei '+esc(window.APP_NAME):''}</h2><p>Wähle zuerst, welche Module du nutzen möchtest. Nicht gewählte Funktionen werden nur ausgeblendet.</p>
+    <div class="row between" style="margin:14px 0 10px"><div class="row"><button class="chip sm" data-a="wzall">Alles aktivieren</button><button class="chip sm" data-a="wzbasic">Nur Basis (Füttern & Spucken)</button></div><button type="button" class="chip sm" data-a="wzcollall" data-v="${anyOpen?'close':'open'}">${anyOpen?'Alle zuklappen':'Alle aufklappen'}</button></div>
+    ${FG.map((g,i)=>ftGroupCard({
+      id:'g'+i,title:g[0],icon:g[1],items:g[2],isOnFn:([k])=>(k=='dry_food_always'?WZ[k]===true:WZ[k]!==false),
+      bodyHtml:ftRows(g,WZ,'wz'),open:!!openMap['g'+i],collAction:'wzcoll',
+      masterAttr:`data-e="wzgrp" data-g="${i}"`,cls:'wz-ft-card'
+    })).join('')}${invGrp}
+    <div class="row nowrap mt-m"><button class="btn primary block" data-a="wznext">Weiter</button></div>`;
+  }else if(step===1){
+    const canLocal=!!(window.CalendarSync&&CalendarSync.available());
+    const canFeed=!BACKEND.local&&!!(ME&&ME.is_admin);
+    const srvActive=!!(window.CAL_CFG&&window.CAL_CFG.enabled);
+    inner=`${stepHdr}<h2 class="ph">Erinnerungen &amp; Kalender-Sync</h2>
+    <p class="muted">Impfungen, Geburtstage und geplante Tierarztbesuche können automatisch in deinen Kalender synchronisiert werden (Behandlungs-Intervalle und Fütterungen bleiben außen vor).</p>
+    ${canLocal?`<div class="wz-ft-card">${swc('data-e="wzcallocal"','Automatischer Kalender-Sync (lokaler Android-Kalender „MeowMetrics“)',!!wc.local,'Fordert Kalender-Berechtigung erst beim Abschluss an')}${srvActive?'<p class="muted fine">Hinweis: Auf dem Server ist bereits ein .ics-Feed aktiv. Nutze nur eine Methode, um Duplikate zu vermeiden.</p>':''}</div>`:''}
+    ${canFeed?`<div class="wz-ft-card">${swc('data-e="wzcalfeed"','Abonnierbaren Server-.ics-Feed aktivieren',!!wc.feed,'Erzeugt einen geheimen Feed-Link inkl. Offline-QR-Code unter Mehr → Erinnerungen')}</div>`:''}
+    ${(!canLocal&&!canFeed)?`<div class="infobox">Kalender-Einstellungen findest du jederzeit unter Mehr → Erinnerungen.</div>`:''}
+    <div class="row nowrap mt-m"><button class="btn ghost" data-a="wzprev">Zurück</button><button class="btn primary grow" data-a="wznext">Weiter</button></div>`;
+  }else{
+    const activeCount=FKEYS.filter(k=>(k=='dry_food_always'?WZ[k]===true:WZ[k]!==false)).length;
+    const calSummary=wc.local?'Lokaler Android-Kalender „MeowMetrics“':wc.feed?'Server-.ics-Feed aktivieren':'Aus (später unter Mehr → Erinnerungen)';
+    inner=`${stepHdr}<h2 class="ph">Bereit zum Start</h2>
+    <div class="infobox">Du kannst alle Einstellungen jederzeit unter <b>Mehr → Funktionen</b> und <b>Mehr → Erinnerungen</b> anpassen.</div>
+    <div class="kvr mt-s"><span class="muted">Aktive Module</span><b>${activeCount} von ${FKEYS.length}</b></div>
+    <div class="kvr"><span class="muted">Bestandsverwaltung</span><b>${wi.inventory_enabled_food||wi.inventory_enabled_snacks?'Aktiv':'Aus'}</b></div>
+    <div class="kvr"><span class="muted">Kalender-Sync</span><b>${esc(calSummary)}</b></div>
+    <div class="row nowrap mt-m"><button class="btn ghost" data-a="wzprev">Zurück</button><button class="btn primary grow" data-a="wzdone">Los geht’s</button></div>`;
+  }
+  el.innerHTML=`<div class="card wz">${inner}</div>`}
 A.wzall=()=>{FKEYS.forEach(k=>{WZ[k]=true});if(WZ_INV){WZ_INV.inventory_enabled_food=true;WZ_INV.inventory_enabled_snacks=true}};
 A.wzbasic=()=>{FKEYS.forEach(k=>{WZ[k]=['food','snack','drink','vomit'].includes(k)});if(WZ_INV){WZ_INV.inventory_enabled_food=false;WZ_INV.inventory_enabled_snacks=false}};
 A.wzlang=d=>{setLang(d.v)};
-A.wzdone=async()=>{if(!WZ)return false;const f={...WZ},wi=WZ_INV?{...WZ_INV}:null;
+A.wznext=()=>{S.wzStep=Math.min(2,(S.wzStep||0)+1)};
+A.wzprev=()=>{S.wzStep=Math.max(0,(S.wzStep||0)-1)};
+A.wzskip=async()=>{if(!WZ)return false;try{await API('PUT','/api/features',{features:FT,setup_done:true})}catch(e){return false}FT_DONE=true;WZ=null;WZ_INV=null;WZ_CAL=null;S.wzOpen={};S.wzStep=0;render();toast('Einrichtung übersprungen – jederzeit unter Mehr änderbar');return false};
+Object.assign(E,{wzcallocal:t=>{if(WZ_CAL){WZ_CAL.local=t.checked;if(t.checked)WZ_CAL.feed=false}},wzcalfeed:t=>{if(WZ_CAL){WZ_CAL.feed=t.checked;if(t.checked)WZ_CAL.local=false}}});
+A.wzdone=async()=>{if(!WZ)return false;const f={...WZ},wi=WZ_INV?{...WZ_INV}:null,wc=WZ_CAL?{...WZ_CAL}:null;
   try{
     await API('PUT','/api/features',{features:f,setup_done:true});
     if(wi)await API('PUT','/api/inventory/settings',{inventory_enabled_food:!!wi.inventory_enabled_food,inventory_enabled_snacks:!!wi.inventory_enabled_snacks});
+    if(wc&&wc.feed&&!BACKEND.local&&ME&&ME.is_admin)await API('PUT','/api/calendar/settings',{enabled:true});
   }catch(e){return false}
-  FT=f;FT_DONE=true;WZ=null;WZ_INV=null;S.wzOpen={};
+  FT=f;FT_DONE=true;WZ=null;WZ_INV=null;WZ_CAL=null;S.wzOpen={};S.wzStep=0;
   try{await load()}catch(_){}
-  render();toast('Gespeichert – später änderbar unter Mehr → Funktionen');return false};
-function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;S.wzOpen={};WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
-  WZ_INV={inventory_enabled_food:!!(INV.settings&&INV.settings.inventory_enabled_food),inventory_enabled_snacks:!!(INV.settings&&INV.settings.inventory_enabled_snacks)};render()}}
+  if(wc&&wc.local&&window.CalendarSync&&CalendarSync.available()){await CalendarSync.setMode('local')}
+  render();toast('Gespeichert – später änderbar unter Mehr → Funktionen & Erinnerungen');return false};
+function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;S.wzOpen={};S.wzStep=0;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
+  WZ_INV={inventory_enabled_food:!!(INV.settings&&INV.settings.inventory_enabled_food),inventory_enabled_snacks:!!(INV.settings&&INV.settings.inventory_enabled_snacks)};
+  WZ_CAL={local:!!(window.CalendarSync&&CalendarSync.isLocalOn()),feed:!!(window.CAL_CFG&&window.CAL_CFG.enabled)};render()}}
 
 /* ---------- Darstellung ---------- */
 const NL={bg:'#fdfbff',card:'#ffffff',ink:'#1b1b1f',mut:'#5f5e66',line:'#e3e1ec',onacc:'#ffffff',good:'#1e7a3c',ok:'#1a5fb4',bad:'#b3261e'},ND={bg:'#121316',card:'#1d1e22',ink:'#e4e2e6',mut:'#c7c5d0',line:'#46464f',good:'#7ddb9a',ok:'#9fc4ff',bad:'#ffb4ab'};
@@ -276,11 +309,113 @@ A.pushOff=async()=>{try{const reg=await navigator.serviceWorker.getRegistration(
 const pushTest=k=>async()=>{try{const r=await API('POST','/api/push/test'+(k?'?kind='+k:''));toast(r.sent?'Testnachricht gesendet':'Keine Nachricht gesendet')}catch(e){}return false};
 Object.assign(A,{pushTest:pushTest(''),pushTestB:pushTest('birthday'),pushTestV:pushTest('vaccination'),pushTestT:pushTest('treatment'),pushTestI:pushTest('inventory')});
 function pushCard(){let b;
-  if(BACKEND.bundled)return notifyCard();
+  if(BACKEND.bundled)return notifyCard()+calendarSyncCard();
   else if(!PUSH.ok)b='<p class="muted">Benachrichtigungen funktionieren nur über HTTPS und in der installierten App (iPhone: „Zum Home-Bildschirm“, ab iOS 16.4).</p>';
   else if(!PUSH.avail)b='<p class="muted">Der Server hat noch keine Push-Unterstützung. Installiere im Container das Paket „pywebpush“.</p>';
   else b=`<p class="muted">Erinnerung ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstags-Nachrichten (zwei Wochen vorher und am Geburtstag um 09:00 Uhr), Impf-Erinnerungen und Bestands-Warnungen. ${PUSH.slots.length?`Erkannte Zeiten: <b>${PUSH.slots.map(s=>s.time+' → '+s.reminder).join(', ')}</b>.`:'Noch keine Fütterungszeiten erkannt (mindestens 3 Tage Daten nötig).'}</p><div class="row">${PUSH.sub?'<button class="btn sm ghost" data-a="pushTest">Test: Futter</button><button class="btn sm ghost" data-a="pushTestB">Test: Geburtstag</button><button class="btn sm ghost" data-a="pushTestV">Test: Impfung</button><button class="btn sm ghost" data-a="pushTestT">Test: Behandlung</button><button class="btn sm ghost" data-a="pushTestI">Test: Bestand</button><button class="btn sm ghost" data-a="pushOff">Deaktivieren</button>':'<button class="btn sm primary" data-a="pushOn">Erinnerungen aktivieren</button>'}</div>`;
-  return card('',b)}
+  return card('',b)+calendarSyncCard()}
+
+/* ---------- Automatischer Kalender-Sync (Android lokal + Server-.ics-Feed mit Offline-QR) ---------- */
+let CAL_SCHEME='https';
+async function calLoadServer(){
+  if(BACKEND.local)return null;
+  try{window.CAL_CFG=await API('GET','/api/calendar/settings')}catch(_){}
+  return window.CAL_CFG;
+}
+function calFullUrl(path,scheme){
+  if(!path)return'';
+  const base=BACKEND.bundled&&BACKEND.cfg&&BACKEND.cfg.server?BACKEND.cfg.server.replace(/\/+$/,''):location.origin;
+  const full=base+path;
+  return scheme=='webcal'?full.replace(/^https?:\/\//i,'webcal://'):full;
+}
+function calendarSyncCard(){
+  const CS=window.CalendarSync;
+  const hasNative=!!(CS&&CS.available());
+  const srv=window.CAL_CFG||null;
+  const isAdmin=!!(ME&&ME.is_admin);
+  const canServer=!BACKEND.local||!!(BACKEND.cfg&&BACKEND.cfg.link);
+  let out='';
+
+  if(hasNative){
+    const c=CS.cfg(),u=CS.ui;
+    const modeOpts=[['off','Aus'],['local','Lokal auf diesem Gerät']];
+    if(canServer)modeOpts.push(['feed','Server-Feed (.ics)']);
+    out+=card('Kalender-Sync',`<p class="muted">Synchronisiert Impfungen, Geburtstage und geplante Tierarztbesuche automatisch in einen eigenen lokalen Kalender „MeowMetrics“ – ohne Cloud und ohne Duplikate.</p>
+    ${seg(modeOpts,c.mode,'calmode')}
+    ${swc('data-e="callocal"','Automatischer Kalender-Sync (lokal)',c.mode=='local','Schreibt still in den lokalen Android-Kalender „MeowMetrics“')}
+    ${u.serverFeedActive?`<div class="warnbox">Auf dem Server ist ein .ics-Feed aktiv. Nutze entweder den Server-Feed oder den lokalen Sync – nicht beides gleichzeitig, sonst entstehen Duplikate.</div>`:''}
+    ${c.mode=='local'?`${swc('data-e="calnotes_loc"','Notizen im Kalender anzeigen',!!c.includeNotes,'Aus (Datenschutz-Standard): nur Titel und Zeitpunkt werden übertragen')}
+    <div class="kvr"><span class="muted">Berechtigung</span><b>${u.perm?'Erteilt':'Nicht erteilt'}</b></div>
+    <div class="kvr"><span class="muted">Synchronisierte Termine</span><b>${u.lastCount}</b></div>
+    <div class="kvr"><span class="muted">Stand</span><b>${u.synced?'Abgeglichen':'Wartet auf Abgleich'}</b></div>
+    ${u.error?`<div class="warnbox">${esc(u.error)}</div>`:''}
+    <button class="btn ghost block mt-s" data-a="calsyncnow">${ico('repeat',18)} Jetzt synchronisieren</button>`:''}`);
+  }
+
+  if(!BACKEND.local){
+    const on=!!(srv&&srv.enabled);
+    const url=on?calFullUrl(srv.feed_path,CAL_SCHEME):'';
+    const qrHtml=url&&window.MMQR?`<div style="margin:12px auto;width:200px;max-width:100%">${window.MMQR.svg(url,{size:200})}</div>`:'';
+    out+=card(hasNative?'Server-Feed (.ics)':'Kalender-Sync (Server-Feed .ics)',`<p class="muted">Abonnierbarer .ics-Kalender für Impfungen, Geburtstage und geplante Tierarztbesuche (letzte 90 Tage + Zukunft). Kein Login-Cookie nötig, gesichert über ein geheimes Token.</p>
+    ${isAdmin?swc('data-e="calfeed"','Server-Feed (.ics) aktivieren',on,'Gilt für diese Server-Instanz'):`<div class="kvr"><span class="muted">Status</span><b>${on?'Aktiv':'Aus (nur Admin kann aktivieren)'}</b></div>`}
+    ${isAdmin&&on?`${swc('data-e="calnotes_srv"','Notizen im Feed anzeigen',!!srv.include_notes,'Aus (Datenschutz-Standard): keine privaten Notizen im .ics-Feed')}
+    <div class="mt-s">${field('IANA-Zeitzone (für Termine mit Uhrzeit)',`<div class="inl"><input type="text" id="caltzin" value="${esc(srv.timezone||'Europe/Berlin')}" placeholder="Europe/Berlin"><button type="button" class="btn sm ghost" data-a="caltzsave">Speichern</button></div>`)}</div>`:''}
+    ${on&&url?`<div class="lbl mt-s">QR-Code &amp; Abo-Link</div>
+    <div class="chips">${chip('calscheme','https',CAL_SCHEME=='https','https://')}${chip('calscheme','webcal',CAL_SCHEME=='webcal','webcal://')}</div>
+    ${qrHtml}
+    <div class="inl mt-s"><input type="text" readonly value="${esc(url)}" style="font-size:12px"><button type="button" class="btn sm ghost" data-a="calcopy">Kopieren</button></div>
+    ${isAdmin?`<button type="button" class="btn ghost block mt-s dngtxt" data-a="calrotate">${ico('repeat',18)} Token neu erzeugen (rotieren)</button>`:''}`:''}`);
+  }
+  return out;
+}
+
+A.calscheme=d=>{CAL_SCHEME=d.v=='webcal'?'webcal':'https'};
+A.calcopy=()=>{const srv=window.CAL_CFG;const url=srv&&srv.enabled?calFullUrl(srv.feed_path,CAL_SCHEME):'';if(!url)return false;if(navigator.clipboard)navigator.clipboard.writeText(url).then(()=>toast('Feed-Link kopiert')).catch(()=>toast('Kopieren fehlgeschlagen'));return false};
+A.caltzsave=async()=>{const inpEl=$('#caltzin');const tz=(inpEl&&inpEl.value||'').trim();if(!tz)return false;try{window.CAL_CFG=await API('PUT','/api/calendar/settings',{timezone:tz});toast('Zeitzone gespeichert')}catch(_){}render();return false};
+A.calrotate=()=>{ask('Feed-Token neu erzeugen?','Der bisherige Kalender-Link wird sofort ungültig. Abonnierte Kalender-Apps müssen den neuen Link bzw. QR-Code einmalig neu einlesen.',async()=>{try{window.CAL_CFG=await API('POST','/api/calendar/token/rotate');toast('Neues Token erzeugt')}catch(_){}render()},'Token rotieren');return false};
+A.calsyncnow=()=>{if(!window.CalendarSync)return false;toast('Kalender wird synchronisiert');CalendarSync.syncNow().then(()=>CalendarSync.refresh()).then(render);return false};
+function disableLocalCalendarPrompt(nextMode){
+  const el=$('#dlg');
+  if(!el){CalendarSync.setMode(nextMode,{deleteCalendar:false}).then(render);return}
+  ask('Lokalen Kalender-Sync deaktivieren?','Möchtest du den lokalen Kalender „MeowMetrics“ samt Terminen vom Gerät entfernen oder behalten?',()=>{
+    CalendarSync.setMode(nextMode,{deleteCalendar:true}).then(()=>{toast('Kalender-Sync aus & Kalender gelöscht');render()});
+  },'Kalender löschen',true);
+  // Zusatzknopf "Nur deaktivieren (Kalender behalten)" im bestehenden Dialog ergänzen
+  const row=el.querySelector('.row');
+  if(row){
+    const keepBtn=document.createElement('button');
+    keepBtn.type='button';keepBtn.className='btn ghost';keepBtn.textContent='Behalten';
+    keepBtn.onclick=()=>{el.hidden=true;el.innerHTML='';CalendarSync.setMode(nextMode,{deleteCalendar:false}).then(()=>{toast('Kalender-Sync aus (Kalender behalten)');render()})};
+    row.insertBefore(keepBtn,row.lastElementChild);
+  }
+}
+async function setCalModeUi(target){
+  if(!window.CalendarSync)return;
+  if(target=='local'){
+    const r=await CalendarSync.setMode('local');
+    if(!r.ok&&r.reason=='server_feed_active'){
+      ask('Server-Feed bereits aktiv','Auf dem Server ist bereits ein .ics-Feed aktiv. Lokaler Sync parallel kann zu doppelten Terminen führen. Trotzdem lokal aktivieren?',async()=>{
+        const r2=await CalendarSync.setMode('local',{force:true});
+        if(!r2.ok&&r2.reason=='permission_denied')toast('Kalender-Berechtigung wurde nicht erteilt');
+        render();
+      },'Trotzdem lokal aktivieren',false);
+      return;
+    }
+    if(!r.ok&&r.reason=='permission_denied')toast('Kalender-Berechtigung wurde nicht erteilt');
+    render();
+    return;
+  }
+  if(CalendarSync.isLocalOn()){disableLocalCalendarPrompt(target);return}
+  await CalendarSync.setMode(target);
+  render();
+}
+A.calmode=d=>{setCalModeUi(d.v);return false};
+Object.assign(E,{
+  callocal:t=>{setCalModeUi(t.checked?'local':'off')},
+  calnotes_loc:t=>{if(window.CalendarSync)CalendarSync.setIncludeNotes(t.checked).then(render)},
+  calfeed:async t=>{try{window.CAL_CFG=await API('PUT','/api/calendar/settings',{enabled:t.checked});toast(t.checked?'Server-Feed aktiviert':'Server-Feed deaktiviert')}catch(_){}render()},
+  calnotes_srv:async t=>{try{window.CAL_CFG=await API('PUT','/api/calendar/settings',{include_notes:t.checked})}catch(_){}render()}
+});
 
 /* ---------- Erinnerungen als Android-Benachrichtigungen (App, local/notify.js) ---------- */
 function notifyCard(){

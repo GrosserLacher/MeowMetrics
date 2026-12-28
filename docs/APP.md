@@ -39,7 +39,8 @@ npm run sync          # runs build-www.mjs and copies web assets + plugins into 
 - Excludes PWA-only files (`sw.js`, `manifest.json`).
 - Injects `window.APP_NAME`, `window.APP_BUNDLED = true`, and `window.APP_VERSION` (read from `mobile/package.json`) into `index.html`.
 - Loads Google Fonts asynchronously (`media="print" onload="this.media='all'"`) so offline launches never block first paint.
-- Injects all 13 `static/local/*.js` scripts (`schema.js`, `report-assets.js`, `reminders-assets.js`, `reminders.js`, `notify.js`, `zip.js`, `report.js`, `db.js`, `localapi.js`, `synccore.js`, `syncengine.js`, `boot.js`, `linkui.js`) before `app.js`.
+- Injects all 15 `static/local/*.js` scripts (`schema.js`, `report-assets.js`, `reminders-assets.js`, `reminders.js`, `notify.js`, `calendar-events.js`, `calendar.js`, `zip.js`, `report.js`, `db.js`, `localapi.js`, `synccore.js`, `syncengine.js`, `boot.js`, `linkui.js`) before `app.js`.
+- Provides optional local Android `CalendarContract` sync via `MMNative.calendar*` (`CalendarSyncHelper.java`, see [CALENDAR.md](CALENDAR.md)).
 
 ## App Icon Generation
 
