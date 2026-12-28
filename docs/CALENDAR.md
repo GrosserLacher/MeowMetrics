@@ -24,7 +24,7 @@ MeowMetrics provides automatic, duplicate-free calendar synchronization across t
 ## Planned Vet Visits (`vet_visit`)
 
 - **Pet → Vet (`pVet`):** Dedicated *Vet* tab (next to Profile, Vaccinations, Values, Treatments) holding the pet's vet clinic / attending doctor and *Vet Visits* with a *Planned Vet Visit* button prefilled with `event_type='vet_visit'`, `animal_id=<cat_id>`, `sync_to_calendar=1`.
-- **Quick Actions Menu (`menuTiles`):** *Planned Vet Visit* tile shown whenever `ft('treatment') && CATS.length` (regardless of whether a post-op treatment is currently active), with mandatory pet chips at the top of the sheet.
+- **Quick Actions Menu (`menuTiles`):** *Planned Vet Visit* tile shown whenever at least one pet exists (`CATS.length`), independent of the Treatments feature toggle, with mandatory pet chips at the top of the sheet.
 - **Additive `context_events` columns:** `is_all_day INTEGER DEFAULT 0`, `sync_to_calendar INTEGER DEFAULT 0` (defaults to `1` for `vet_visit`), `duration_minutes INTEGER` (optional, default 60 min for timed events).
 
 ## Privacy & Exclusivity (Duplicate Protection)

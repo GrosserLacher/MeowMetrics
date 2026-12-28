@@ -338,6 +338,16 @@ def _fold_line(line: str) -> str:
     return "\r\n ".join(parts)
 
 
+def _fmt_utc_dt(ts16: str, tz_name: str) -> Optional[str]:
+    if ZoneInfo is None:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts16[:16]).replace(tzinfo=ZoneInfo(tz_name))
+        return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    except Exception:
+        return None
+
+
 def render_ics(
     events: List[Dict[str, Any]],
     *,
@@ -366,10 +376,16 @@ def render_ics(
             lines.append(f"DTEND;VALUE=DATE:{de}")
         else:
             ev_tz = ev.get("timezone") or tz_name
-            ds = ev["start"].replace("-", "").replace(":", "") + "00"
-            de = ev["end"].replace("-", "").replace(":", "") + "00"
-            lines.append(f"DTSTART;TZID={_ics_escape(ev_tz)}:{ds}")
-            lines.append(f"DTEND;TZID={_ics_escape(ev_tz)}:{de}")
+            utc_s = _fmt_utc_dt(ev["start"], ev_tz)
+            utc_e = _fmt_utc_dt(ev["end"], ev_tz)
+            if utc_s and utc_e:
+                lines.append(f"DTSTART:{utc_s}")
+                lines.append(f"DTEND:{utc_e}")
+            else:
+                ds = ev["start"].replace("-", "").replace(":", "") + "00"
+                de = ev["end"].replace("-", "").replace(":", "") + "00"
+                lines.append(f"DTSTART;TZID={_ics_escape(ev_tz)}:{ds}")
+                lines.append(f"DTEND;TZID={_ics_escape(ev_tz)}:{de}")
         if ev.get("rrule"):
             lines.append(f"RRULE:{ev['rrule']}")
         lines.append(f"SUMMARY:{_ics_escape(ev['summary'])}")

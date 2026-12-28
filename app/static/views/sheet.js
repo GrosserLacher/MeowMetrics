@@ -23,7 +23,7 @@ const menuTiles=()=>{const t=[];
   if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur und eigene Werte'});
   if(ft('treatment')&&activeTR().length)t.push({k:'tlog',i:'pulse',t:'Behandlungs-Eintrag',d:'Log-Eintrag zur laufenden Behandlung'});
   if(ft('treatment')&&CATS.length)t.push({k:'tstart',i:'steth',t:'Behandlung starten',d:'Neue Behandlung oder Post-OP-Phase'});
-  if(ft('treatment')&&CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
+  if(CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
   if(ft('petinfo')&&CATS.length)t.push({k:'pinfo',i:'paw',t:'Tierinfo',d:'Stammdaten, Impfstatus, Notfall-Info und Tierarzt (nur lesend)'});
   return t};
 const feedFoodStock=fid=>{const it=invItem(fid);return it?Math.round((Number(it.current_stock)||0)*100):0};
