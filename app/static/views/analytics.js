@@ -203,8 +203,31 @@ const AN_INFO = {
   pet_vet: {
     title: 'Tierarzt',
     lines: [
-      'Ordnet dem Tier seine Stammpraxis (aus Mehr → Tierärzte) und optional die behandelnde Ärztin bzw. den Arzt zu.',
+      'Ordnet dem Tier seine Stammpraxis (aus Mehr → Tierarztpraxen) und optional die behandelnde Ärztin bzw. den Arzt zu.',
       'Die hinterlegte Praxis-E-Mail wird beim Versenden von Berichten automatisch als Empfänger vorgeschlagen.'
+    ]
+  },
+  pet_vet_visits: {
+    title: 'Tierarztbesuche',
+    lines: [
+      'Verwaltet geplante und vergangene Tierarztbesuche direkt beim Tier – getrennt von laufenden Behandlungen und Post-OP-Erinnerungen.',
+      'Termine mit aktivem Kalender-Schalter erscheinen automatisch im lokalen Android-Kalender bzw. im abonnierbaren .ics-Feed (ohne Uhrzeit immer ganztägig).'
+    ]
+  },
+  cal_sync: {
+    title: 'Kalender-Sync (lokal)',
+    lines: [
+      'Überträgt Geburtstage (jährlich), Impfungen (geplant und fällig) sowie für den Kalender markierte Termine wie geplante Tierarztbesuche still in den lokalen Android-Kalender „MeowMetrics“.',
+      'Fütterungen, Präparate, Messwerte und Behandlungs-Intervalle werden bewusst nicht in den Kalender geschrieben. Vergangene Termine bleiben erhalten.',
+      'Nutze bei verbundenem Server entweder den lokalen Sync oder den Server-.ics-Feed (z. B. über Nextcloud/ICSx⁵), um Duplikate zu vermeiden.'
+    ]
+  },
+  cal_feed: {
+    title: 'Kalender-Sync (Server-Feed .ics)',
+    lines: [
+      'Stellt einen schreibgeschützten RFC-5545-.ics-Feed über ein geheimes Token bereit – direkt abonnierbar in Nextcloud Kalender, Apple Kalender, Thunderbird oder ICSx⁵.',
+      'Der QR-Code wird vollständig offline im Browser erzeugt. Private Notizen sind aus Datenschutzgründen standardmäßig ausgeblendet.',
+      'Geburtstage erscheinen immer jährlich; vergangene Termine werden nicht automatisch gelöscht.'
     ]
   },
   pet_vac: {

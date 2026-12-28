@@ -340,7 +340,7 @@ function calendarSyncCard(){
     const c=CS.cfg(),u=CS.ui;
     const modeOpts=[['off','Aus'],['local','Lokal auf diesem Gerät']];
     if(canServer)modeOpts.push(['feed','Server-Feed (.ics)']);
-    out+=card('Kalender-Sync',`<p class="muted">Synchronisiert Impfungen, Geburtstage und geplante Tierarztbesuche automatisch in einen eigenen lokalen Kalender „MeowMetrics“ – ohne Cloud und ohne Duplikate.</p>
+    out+=cardH('Kalender-Sync','cal_sync',`<p class="muted">Synchronisiert Impfungen, Geburtstage und geplante Tierarztbesuche automatisch in einen eigenen lokalen Kalender „MeowMetrics“ – ohne Cloud und ohne Duplikate.</p>
     ${seg(modeOpts,c.mode,'calmode')}
     ${swc('data-e="callocal"','Automatischer Kalender-Sync (lokal)',c.mode=='local','Schreibt still in den lokalen Android-Kalender „MeowMetrics“')}
     ${u.serverFeedActive?`<div class="warnbox">Auf dem Server ist ein .ics-Feed aktiv. Nutze entweder den Server-Feed oder den lokalen Sync – nicht beides gleichzeitig, sonst entstehen Duplikate.</div>`:''}
@@ -356,7 +356,7 @@ function calendarSyncCard(){
     const on=!!(srv&&srv.enabled);
     const url=on?calFullUrl(srv.feed_path,CAL_SCHEME):'';
     const qrHtml=url&&window.MMQR?`<div style="margin:12px auto;width:200px;max-width:100%">${window.MMQR.svg(url,{size:200})}</div>`:'';
-    out+=card(hasNative?'Server-Feed (.ics)':'Kalender-Sync (Server-Feed .ics)',`<p class="muted">Abonnierbarer .ics-Kalender für Impfungen, Geburtstage und geplante Tierarztbesuche (letzte 90 Tage + Zukunft). Kein Login-Cookie nötig, gesichert über ein geheimes Token.</p>
+    out+=cardH(hasNative?'Server-Feed (.ics)':'Kalender-Sync (Server-Feed .ics)','cal_feed',`<p class="muted">Abonnierbarer .ics-Kalender für Impfungen, Geburtstage und geplante Tierarztbesuche (alle vergangenen &amp; zukünftigen Termine bleiben erhalten). Kein Login-Cookie nötig, gesichert über ein geheimes Token.</p>
     ${isAdmin?swc('data-e="calfeed"','Server-Feed (.ics) aktivieren',on,'Gilt für diese Server-Instanz'):`<div class="kvr"><span class="muted">Status</span><b>${on?'Aktiv':'Aus (nur Admin kann aktivieren)'}</b></div>`}
     ${isAdmin&&on?`${swc('data-e="calnotes_srv"','Notizen im Feed anzeigen',!!srv.include_notes,'Aus (Datenschutz-Standard): keine privaten Notizen im .ics-Feed')}
     <div class="mt-s">${field('IANA-Zeitzone (für Termine mit Uhrzeit)',`<div class="inl"><input type="text" id="caltzin" value="${esc(srv.timezone||'Europe/Berlin')}" placeholder="Europe/Berlin"><button type="button" class="btn sm ghost" data-a="caltzsave">Speichern</button></div>`)}</div>`:''}
