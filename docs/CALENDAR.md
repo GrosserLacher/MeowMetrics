@@ -8,12 +8,12 @@ MeowMetrics provides automatic, duplicate-free calendar synchronization across t
 ## Included vs. Excluded Records
 
 ### Included (All Past & Future Entries + Yearly Birthdays)
-| Source | Summary Format (`<PET> - <EVENT>`) | Timing |
+| Source | Summary Format (`<PET> - <EVENT> - <INFO>`) | Timing |
 |---|---|---|
-| `vaccinations` (`planned_date`, not yet given) | `<Pet> - Impfung geplant: <Vaccine>` | All-day (`VALUE=DATE`) |
-| `vaccinations` (`valid_until`, `no_expiry = 0`) | `<Pet> - Impfung fällig: <Vaccine>` | All-day; deduplicated per `(cat_id, lower(vaccine_name))` keeping only the latest `valid_until` |
-| `cats.birthday` | `<Pet> - Geburtstag` | Yearly all-day (`RRULE:FREQ=YEARLY`; leap-day `02-29` uses `BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1`) |
-| `context_events` (`sync_to_calendar = 1`, e.g. planned `vet_visit`) | `<Pet> - <Type>: <Title>` (household: `Haushalt - ...`, avoids duplicate prefix) | All-day when `is_all_day = 1` (legacy `00:00`/`12:00` treated as all-day); otherwise timed with `duration_minutes` (default 60 min) and configured IANA `TZID` |
+| `vaccinations` (`planned_date`, not yet given) | `<Pet> - Vaccination planned - <Vaccine>` (DE: `Impfung geplant`) | All-day (`VALUE=DATE`) |
+| `vaccinations` (`valid_until`, `no_expiry = 0`) | `<Pet> - Vaccination due - <Vaccine>` (DE: `Impfung fällig`) | All-day; deduplicated per `(cat_id, lower(vaccine_name))` keeping only the latest `valid_until` |
+| `cats.birthday` | `<Pet> - Birthday (<Year>)` (DE: `Geburtstag (<Year>)`) | Yearly all-day (`RRULE:FREQ=YEARLY`; leap-day `02-29` uses `BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1`) |
+| `context_events` (`sync_to_calendar = 1`, e.g. planned `vet_visit`) | `<Pet> - <Type> - <Title>` (household: `Household - ...`, avoids duplicate prefix) | All-day when `is_all_day = 1` (legacy `00:00`/`12:00` treated as all-day); otherwise timed with `duration_minutes` (default 60 min) in UTC (`Z`) |
 
 ### Strictly Excluded
 - `treatments` & `treatment_logs` (dosage/check reminders, not calendar events)
@@ -42,3 +42,7 @@ MeowMetrics provides automatic, duplicate-free calendar synchronization across t
 - Android native bridge: `CalendarSyncHelper.java` + `MMNative.calendar*` in `MainActivity.java`
 - Offline QR generator: `app/static/qr.js` (`window.MMQR`)
 - Tests: `tests/test_calendar_ics.py`, `tests/frontend/calendar-parity.js`
+
+## Self-Hosted Nextcloud Setup (Local CA / Homelab)
+
+For subscribing to the `.ics` feed from a self-hosted Nextcloud instance on a local/LAN domain (DNS rewrite, importing a local CA / self-signed certificate via `occ security:certificates:import`, and enabling `allow_local_remote_servers`), see [NEXTCLOUD_CALENDAR.md](NEXTCLOUD_CALENDAR.md).

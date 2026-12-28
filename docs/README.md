@@ -12,6 +12,7 @@ Complete technical documentation for MeowMetrics (v0.8.0).
 - [INVENTORY.md](INVENTORY.md) — Pantry Inventory Management: integer hundredths arithmetic, hard zero floor, 3-level default portion inheritance, atomic feeding updates, batch purchases, dynamic shopping list, and alert trigger matrix.
 - [REMINDERS.md](REMINDERS.md) — Adaptive feeding, birthday, vaccination, treatment, and low-stock reminders across server Web Push (`pywebpush`) and Android local notifications.
 - [CALENDAR.md](CALENDAR.md) — Automatic Calendar Sync (Android local `CalendarContract` + Server `.ics` feed with token rotation and offline QR code), planned vet visits, privacy & duplicate protection.
+- [NEXTCLOUD_CALENDAR.md](NEXTCLOUD_CALENDAR.md) — Self-hosted Nextcloud `.ics` subscription guide (local DNS, local CA / self-signed TLS certificate import, SSRF `allow_local_remote_servers`, cron & troubleshooting).
 
 ## Android App, Local Mode & Sync
 - [APP.md](APP.md) — Capacitor 7 Android shell, HTTPS/CORS setup, fast offline startup, `build-www.mjs` pipeline, and native bridges.

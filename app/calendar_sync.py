@@ -96,9 +96,15 @@ def _event_title(prefix: str, label: str, title: str) -> str:
     lbl = (label or "").strip()
     if not t:
         return f"{prefix} - {lbl}" if lbl else prefix
-    if lbl and (t.lower() == lbl.lower() or t.lower().startswith(lbl.lower() + ":") or t.lower().startswith(lbl.lower() + " ")):
-        return f"{prefix} - {t}"
-    return f"{prefix} - {lbl}: {t}" if lbl else f"{prefix} - {t}"
+    if lbl:
+        tl, ll = t.lower(), lbl.lower()
+        if tl == ll:
+            return f"{prefix} - {lbl}"
+        if tl.startswith(ll) and len(t) > len(lbl) and t[len(lbl)] in (":", "-", " "):
+            rest = t[len(lbl):].lstrip(" :-").strip()
+            return f"{prefix} - {lbl} - {rest}" if rest else f"{prefix} - {lbl}"
+        return f"{prefix} - {lbl} - {t}"
+    return f"{prefix} - {t}"
 
 
 def _is_legacy_all_day(raw_ts: str, is_all_day_val: Any) -> bool:
@@ -152,7 +158,7 @@ def collect_calendar_events(
             "key": f"bday:{c['uid']}",
             "uid": f"bday-{c['uid']}@meowmetrics.local",
             "kind": "birthday",
-            "summary": f"{c['name']} - {'Birthday' if en else 'Geburtstag'}",
+            "summary": f"{c['name']} - {'Birthday' if en else 'Geburtstag'} ({b_date.year})",
             "description": "",
             "all_day": True,
             "start": b_date.isoformat(),
@@ -193,7 +199,7 @@ def collect_calendar_events(
                     "key": f"vac-plan:{vuid}",
                     "uid": f"vac-plan-{vuid}@meowmetrics.local",
                     "kind": "vaccination_planned",
-                    "summary": f"{cat['name']} - {'Vaccination planned' if en else 'Impfung geplant'}: {vname}",
+                    "summary": f"{cat['name']} - {'Vaccination planned' if en else 'Impfung geplant'} - {vname}",
                     "description": "",
                     "all_day": True,
                     "start": p_date.isoformat(),
@@ -226,7 +232,7 @@ def collect_calendar_events(
             "key": f"vac-due:{item['uid']}",
             "uid": f"vac-due-{item['uid']}@meowmetrics.local",
             "kind": "vaccination_due",
-            "summary": f"{item['cat_name']} - {'Vaccination due' if en else 'Impfung fällig'}: {item['vaccine_name']}",
+            "summary": f"{item['cat_name']} - {'Vaccination due' if en else 'Impfung fällig'} - {item['vaccine_name']}",
             "description": "",
             "all_day": True,
             "start": item["u_date"].isoformat(),

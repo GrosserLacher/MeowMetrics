@@ -1,0 +1,1 @@
+Beta: Automatischer Kalender-Sync (lokaler Android-Kalender & .ics-Feed inkl. Offline-QR), eigener Tierarzt-Tab mit Terminplanung und einheitliche Kalender-Titel.
