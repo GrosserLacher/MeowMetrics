@@ -93,9 +93,9 @@ def test_calendar_projection_rules_and_exclusions():
     # Reines Notiz-Event (Default sync_to_calendar = 0 -> darf nicht erscheinen)
     c.post("/api/events", json={"animal_id": labimm_id, "event_type": "stress", "title": "Staubsauger", "timestamp": future_ts})
 
-    # Sehr altes Event (> 90 Tage Vergangenheit -> darf nicht erscheinen)
+    # Vergangenes Event (> 90 Tage Vergangenheit -> bleibt erhalten, nichts wird automatisch gelöscht)
     old_ts = (today - timedelta(days=120)).isoformat() + "T10:00"
-    c.post("/api/events", json={"animal_id": labimm_id, "event_type": "vet_visit", "title": "Uralter Besuch", "timestamp": old_ts, "sync_to_calendar": True})
+    c.post("/api/events", json={"animal_id": labimm_id, "event_type": "vet_visit", "title": "Früherer Besuch", "timestamp": old_ts, "sync_to_calendar": True})
 
     # Behandlung (muss strikt ausgeschlossen bleiben!)
     c.post("/api/health/treatments", json={"cat_id": simsa_id, "title": "Post-OP Schmerzmittel", "interval_hours": 8})
@@ -112,6 +112,7 @@ def test_calendar_projection_rules_and_exclusions():
     assert "Simsa - Impfung fällig: Tollwut" in summaries
     assert "Simsa - Impfung geplant: Katzenschnupfen" in summaries
     assert "LaBimm - Tierarztbesuch: Zahnkontrolle" in summaries
+    assert "LaBimm - Tierarztbesuch: Früherer Besuch" in summaries
 
     # Deduplizierung Tollwut: genau 1 Eintrag, mit d_new
     rabies = [e for e in events if e["summary"] == "Simsa - Impfung fällig: Tollwut"]
@@ -122,11 +123,10 @@ def test_calendar_projection_rules_and_exclusions():
     simsa_bday = [e for e in events if e["summary"] == "Simsa - Geburtstag"][0]
     assert simsa_bday["rrule"] == "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1"
 
-    # Ausschlüsse
-    assert not any("Grundimmunisierung" in s for s in summaries)
-    assert not any("Staubsauger" in s for s in summaries)
-    assert not any("Uralter Besuch" in s for s in summaries)
-    assert not any("Post-OP" in s for s in summaries)
+    # Ausschlüsse (auf Test-Tiere bezogen, da die Test-DB über mehrere Tests geteilt wird)
+    assert not any(s.startswith("Simsa -") and "Grundimmunisierung" in s for s in summaries)
+    assert not any(s.startswith("LaBimm -") and "Staubsauger" in s for s in summaries)
+    assert not any(s.startswith("Simsa -") and "Post-OP" in s for s in summaries)
 
     # Datenschutz: Notizen standardmäßig ausgeblendet
     vet_ev = [e for e in events if e["summary"] == "LaBimm - Tierarztbesuch: Zahnkontrolle"][0]
