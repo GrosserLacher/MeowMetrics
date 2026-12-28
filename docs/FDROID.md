@@ -36,7 +36,7 @@ Version metadata is centralized in `mobile/package.json` (`version`, `versionCod
 
 **npm packages:** All non-optional packages use permissive FOSS licenses (MIT, ISC, BlueOak, Apache-2.0, 0BSD, Unlicense; `jszip` dual-licensed MIT/GPL-3.0+, MIT chosen). None of the npm JS bundles enter the APK — the APK packages only Android plugin sources plus `app/static`. Running `npm ci --omit=optional` excludes native `.node` prebuilds (`@img/sharp`, `@rollup`); `scandelete` strips unused `sql.js/*.wasm` files before F-Droid scans the tree.
 
-**Android permissions (enforced by test):** `INTERNET`, `CAMERA` (optional), `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM` (notification plugin merges `RECEIVE_BOOT_COMPLETED` and `WAKE_LOCK`). Cleartext HTTP disabled; `allowBackup="false"`.
+**Android permissions (enforced by test):** `INTERNET`, `CAMERA` (optional), `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM` (notification plugin merges `RECEIVE_BOOT_COMPLETED` and `WAKE_LOCK`), `READ_CALENDAR` / `WRITE_CALENDAR` (optional, requested only when enabling local calendar sync). Cleartext HTTP disabled; `allowBackup="false"`.
 
 ## Reproducibility
 
