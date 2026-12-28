@@ -24,14 +24,19 @@ def _client():
 
 
 def _ensure_cat(c, name, birthday=None):
+    cid = None
     for x in c.get("/api/cats").json():
         if x["name"] == name:
-            if birthday:
-                c.put(f"/api/health/birthday/{x['id']}", json={"birthday": birthday})
-            return x["id"]
-    r = c.post("/api/cats", json={"name": name, "birthday": birthday})
-    assert r.status_code == 200
-    return r.json()["id"]
+            cid = x["id"]
+            break
+    if cid is None:
+        r = c.post("/api/cats", json={"name": name})
+        assert r.status_code == 200
+        cid = r.json()["id"]
+    if birthday:
+        rb = c.put(f"/api/health/birthday/{cid}", json={"birthday": birthday})
+        assert rb.status_code == 200
+    return cid
 
 
 def test_calendar_token_auth_rotation_and_privacy():
