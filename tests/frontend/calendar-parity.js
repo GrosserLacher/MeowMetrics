@@ -50,7 +50,8 @@ assert.ok(!evs.some((e) => e.summary.includes('Post-OP')));
 assert.ok(!evs.some((e) => e.summary.includes('Metacam')));
 assert.ok(!evs.some((e) => e.summary.includes('Umzug')));
 assert.ok(!evs.some((e) => e.summary.includes('Overlay')));
-assert.ok(!evs.some((e) => e.summary.includes('Alt')));
+// Vergangene Termine bleiben erhalten (werden nicht automatisch gelöscht)
+assert.ok(bySummary['BamBam - Tierarztbesuch: Alt']);
 
 // Zeit-Termin & Datenschutz
 const zahn = bySummary['BamBam - Tierarztbesuch: Zahnkontrolle'];
