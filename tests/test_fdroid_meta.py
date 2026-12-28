@@ -12,7 +12,7 @@ LOCALES = ("de-DE", "en-US")
 # Neue Plugins bewusst prüfen (Lizenz, Google-Abhängigkeiten, Binärdateien) und dann hier eintragen
 ALLOWED_DEPS = {"@capacitor/android", "@capacitor/core", "@capacitor/filesystem", "@capacitor/share",
                 "@capacitor/local-notifications", "@capacitor-community/sqlite"}
-ALLOWED_PERMISSIONS = {"INTERNET", "CAMERA", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM"}
+ALLOWED_PERMISSIONS = {"INTERNET", "CAMERA", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "READ_CALENDAR", "WRITE_CALENDAR"}
 FORBIDDEN = re.compile(r"com\.google\.android\.gms|com\.google\.firebase|firebase-|crashlytics|play-services|com\.google\.android\.play|appcenter|admob|sentry|mixpanel|amplitude", re.I)
 
 
