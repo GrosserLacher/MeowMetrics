@@ -39,7 +39,7 @@ except ImportError:
 DATA_DIR = os.environ.get("DATA_DIR", "/app/data")
 DB_PATH = os.path.join(DATA_DIR, "tracker.db")
 DEFAULT_TZ = os.environ.get("TZ", "Europe/Berlin") or "Europe/Berlin"
-PAST_DAYS = 90
+PAST_DAYS: Optional[int] = None
 DEFAULT_DURATION_MINUTES = 60
 
 router = APIRouter()
@@ -117,11 +117,11 @@ def collect_calendar_events(
     lang: str = "de",
     include_notes: bool = False,
     tz_name: str = DEFAULT_TZ,
-    past_days: int = PAST_DAYS,
+    past_days: Optional[int] = PAST_DAYS,
 ) -> List[Dict[str, Any]]:
-    """Erzeugt die deterministische Liste aller Kalender-Einträge (letzte 90 Tage + Zukunft)."""
+    """Erzeugt die deterministische Liste aller Kalender-Einträge (Vergangenheit + Zukunft, keine Löschung vergangener Termine)."""
     ref_today = today or date.today()
-    cutoff = ref_today - timedelta(days=max(0, int(past_days)))
+    cutoff = (ref_today - timedelta(days=max(0, int(past_days)))) if past_days is not None else None
     en = (lang == "en")
     labels = EVENT_TYPE_LABELS_EN if en else EVENT_TYPE_LABELS_DE
     household_lbl = "Household" if en else "Haushalt"
@@ -188,7 +188,7 @@ def collect_calendar_events(
                 p_date = date.fromisoformat(planned_raw[:10])
             except ValueError:
                 p_date = None
-            if p_date and p_date >= cutoff:
+            if p_date and (cutoff is None or p_date >= cutoff):
                 events.append({
                     "key": f"vac-plan:{vuid}",
                     "uid": f"vac-plan-{vuid}@meowmetrics.local",
@@ -220,7 +220,7 @@ def collect_calendar_events(
                     }
 
     for item in newest_valid.values():
-        if item["u_date"] < cutoff:
+        if cutoff is not None and item["u_date"] < cutoff:
             continue
         events.append({
             "key": f"vac-due:{item['uid']}",
@@ -253,7 +253,7 @@ def collect_calendar_events(
             ev_date = date.fromisoformat(ts_raw[:10])
         except ValueError:
             continue
-        if ev_date < cutoff:
+        if cutoff is not None and ev_date < cutoff:
             continue
         aid = r["animal_id"]
         if aid is not None:
