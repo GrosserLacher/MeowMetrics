@@ -71,6 +71,7 @@
       const rows = await q.all('SELECT * FROM context_events ORDER BY timestamp DESC, id DESC LIMIT ?', [Math.max(1, Math.min(limit, 10000))]);
       return rows.map((r) => ({
         id: r.id,
+        uid: r.uid || null,
         animal_id: r.animal_id == null ? null : r.animal_id,
         animal_name: r.animal_id == null ? null : (cmap[r.animal_id] || null),
         is_household: r.animal_id == null,
@@ -79,6 +80,9 @@
         notes: r.notes || '',
         timestamp: r.timestamp,
         created_at: r.created_at,
+        is_all_day: !!r.is_all_day,
+        sync_to_calendar: !!r.sync_to_calendar,
+        duration_minutes: r.duration_minutes == null ? null : Number(r.duration_minutes),
         created_by_name: r.created_by_name || null,
         source: 'context_event',
         readonly: false,
@@ -770,11 +774,34 @@
     return true;
   }
 
+  async function ensureContextEventCalendarCols(db) {
+    const info = await db.all('PRAGMA table_info(context_events)');
+    if (!info.length) return false;
+    const cols = new Set(info.map((r) => r.name));
+    let changed = false;
+    if (!cols.has('is_all_day')) {
+      await db.exec('ALTER TABLE context_events ADD COLUMN is_all_day INTEGER DEFAULT 0');
+      await db.run("UPDATE context_events SET is_all_day = 1 WHERE substr(timestamp, 12, 5) IN ('00:00', '12:00')");
+      changed = true;
+    }
+    if (!cols.has('sync_to_calendar')) {
+      await db.exec('ALTER TABLE context_events ADD COLUMN sync_to_calendar INTEGER DEFAULT 0');
+      await db.run("UPDATE context_events SET sync_to_calendar = 1 WHERE event_type = 'vet_visit'");
+      changed = true;
+    }
+    if (!cols.has('duration_minutes')) {
+      await db.exec('ALTER TABLE context_events ADD COLUMN duration_minutes INTEGER');
+      changed = true;
+    }
+    return changed;
+  }
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
     if (await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'cats'")) {
       await ensureFoodsDefaultNullable(db);
+      await ensureContextEventCalendarCols(db);
       return false;
     }
     const rnd = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -1701,6 +1728,17 @@
     });
 
     /* ----- Kontext-Ereignisse ----- */
+    const cleanEvTs = (raw) => {
+      const s = cut((raw == null ? '' : String(raw)).trim(), 16) || nowLocal();
+      const normalized = s.length === 10 ? s + 'T12:00' : s;
+      return { ts: cleanTs(normalized, 'Zeitpunkt'), dateOnly: s.length === 10 };
+    };
+    const cleanDuration = (raw) => {
+      if (raw === null || raw === undefined || raw === '') return null;
+      const n = parseInt(raw, 10);
+      if (!Number.isFinite(n) || n < 5 || n > 1440) throw new HttpError(400, 'Dauer muss zwischen 5 und 1440 Minuten liegen');
+      return n;
+    };
     add('GET', /^\/api\/events$/, ({ query }) => R.contextEvents(db, num(query.limit, 2000)));
     add('POST', /^\/api\/events$/, async ({ body }) => {
       if (!body || typeof body !== 'object') throw bad422();
@@ -1714,10 +1752,14 @@
           throw new HttpError(400, 'Tier nicht gefunden');
         }
       }
-      const ts = cleanTs(body.timestamp || nowLocal()), createdAt = nowLocal();
+      const { ts, dateOnly } = cleanEvTs(body.timestamp || nowLocal());
+      const createdAt = nowLocal();
+      const isAllDay = body.is_all_day != null ? (body.is_all_day ? 1 : 0) : (dateOnly ? 1 : 0);
+      const syncToCal = body.sync_to_calendar != null ? (body.sync_to_calendar ? 1 : 0) : (et === 'vet_visit' ? 1 : 0);
+      const duration = isAllDay ? null : cleanDuration(body.duration_minutes);
       const r = await db.run(
-        'INSERT INTO context_events (animal_id, event_type, title, notes, timestamp, created_at, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?)',
-        [aid, et, title.slice(0, 120), String(body.notes || '').trim().slice(0, 1000), ts, createdAt, LOCAL_USER.id, LOCAL_USER.username]
+        'INSERT INTO context_events (animal_id, event_type, title, notes, timestamp, created_at, is_all_day, sync_to_calendar, duration_minutes, created_by, created_by_name) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        [aid, et, title.slice(0, 120), String(body.notes || '').trim().slice(0, 1000), ts, createdAt, isAllDay, syncToCal, duration, LOCAL_USER.id, LOCAL_USER.username]
       );
       return { id: r.lastId, status: 'ok' };
     });
@@ -1743,7 +1785,20 @@
         upd.title = t.slice(0, 120);
       }
       if ('notes' in body) upd.notes = String(body.notes || '').trim().slice(0, 1000);
-      if ('timestamp' in body) upd.timestamp = cleanTs(body.timestamp);
+      if ('timestamp' in body) {
+        const { ts, dateOnly } = cleanEvTs(body.timestamp);
+        upd.timestamp = ts;
+        if (dateOnly && !('is_all_day' in body)) upd.is_all_day = 1;
+      }
+      if ('is_all_day' in body) {
+        upd.is_all_day = body.is_all_day ? 1 : 0;
+        if (upd.is_all_day) upd.duration_minutes = null;
+      }
+      if ('sync_to_calendar' in body) upd.sync_to_calendar = body.sync_to_calendar ? 1 : 0;
+      if ('duration_minutes' in body) {
+        const effAllDay = 'is_all_day' in upd ? upd.is_all_day : (row.is_all_day ? 1 : 0);
+        upd.duration_minutes = effAllDay ? null : cleanDuration(body.duration_minutes);
+      }
       const ks = Object.keys(upd);
       if (ks.length) await db.run(`UPDATE context_events SET ${ks.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...ks.map((k) => upd[k]), id]);
       return { status: 'ok' };

@@ -1,6 +1,8 @@
 package io.github.grosserlacher.meowmetrics;
 
+import android.Manifest;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -11,6 +13,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.NonNull;
+import androidx.core.app.ActivityCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -30,6 +34,7 @@ import com.getcapacitor.BridgeWebViewClient;
  */
 public class MainActivity extends BridgeActivity {
 
+    private static final int REQ_CALENDAR_PERM = 4102;
     private int insetTop = 0;
     private int insetBottom = 0;
     private boolean insetsReported = false;
@@ -68,6 +73,65 @@ public class MainActivity extends BridgeActivity {
                     web.performHapticFeedback(code);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public boolean calendarCheckPermission() {
+            return CalendarSyncHelper.hasPermission(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void calendarRequestPermission() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (CalendarSyncHelper.hasPermission(MainActivity.this)) {
+                        notifyCalendarPerm(true);
+                        return;
+                    }
+                    ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[] { Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR },
+                        REQ_CALENDAR_PERM
+                    );
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String calendarSync(final String eventsJson) {
+            return CalendarSyncHelper.syncEvents(MainActivity.this, eventsJson);
+        }
+
+        @JavascriptInterface
+        public String calendarDisable(final boolean deleteCalendar) {
+            return CalendarSyncHelper.disableCalendar(MainActivity.this, deleteCalendar);
+        }
+    }
+
+    private void notifyCalendarPerm(final boolean granted) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                WebView web = getBridge() == null ? null : getBridge().getWebView();
+                if (web != null) {
+                    web.evaluateJavascript(
+                        "if(window.CalendarSync&&CalendarSync.onPermissionResult)CalendarSync.onPermissionResult(" + (granted ? "true" : "false") + ");",
+                        null
+                    );
+                }
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_CALENDAR_PERM) {
+            boolean ok = grantResults.length >= 2
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                && grantResults[1] == PackageManager.PERMISSION_GRANTED;
+            notifyCalendarPerm(ok);
         }
     }
 

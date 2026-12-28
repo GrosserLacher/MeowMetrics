@@ -85,8 +85,11 @@ Interactive OpenAPI / Swagger documentation is also served by every running inst
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/api/events` | Lists context events (`context_events`), filterable by `animal_id`, `event_type` (`medication`\|`deworming`\|`vaccination`\|`food_change`\|`stress`\|`vet_visit`\|`other`), `days`/`date_from`/`date_to`, `include_household` (default `true`), `include_health` (default `false`; merges read-only `vaccinations` & `treatments` markers). |
-| `POST` | `/api/events` | Creates a context event (`{animal_id?, event_type, title, notes?, timestamp?}`). |
+| `POST` | `/api/events` | Creates a context event (`{animal_id?, event_type, title, notes?, timestamp?, is_all_day?, sync_to_calendar?, duration_minutes?}`). `sync_to_calendar` defaults to `true` for `vet_visit`. |
 | `PUT` / `DELETE` | `/api/events/{eid}` | Updates or deletes a context event (`400`/`404` on invalid input or missing entry). |
+| `GET` | `/calendar/{token}.ics` | Public RFC-5545 `.ics` calendar feed (token-authenticated, no session cookie; `404` when disabled or invalid token). See [CALENDAR.md](CALENDAR.md). |
+| `GET` / `PUT` | `/api/calendar/settings` | Reads or updates (admin-only) calendar feed settings (`enabled`, `include_notes`, `timezone`, `lang`). |
+| `POST` | `/api/calendar/token/rotate` | Admin-only: rotates the secret `.ics` feed token immediately. |
 | `GET` | `/api/gallery` | Chronological photo timeline across `vomits` and `findings`. Query params: `animal` / `animal_id`, `type` (`default` = vomit+stool \| `all` \| `vomit` \| `stool` \| `finding`), `relevant` (`all` \| `1` \| `0`), `days`/`date_from`/`date_to`, `limit`. Reports `exists_on_disk` and structured metadata chips. |
 
 ## Analytics (`app/analytics.py`)
