@@ -9,7 +9,7 @@ A.openpet=d=>{if(typeof saveScrollPos=='function')saveScrollPos();S.tab='pets';S
 A.newpet=()=>{if(typeof saveScrollPos=='function')saveScrollPos();S.sh=null;S.tab='pets';S.pet=null;S.np={name:'',bd:''}};
 A.petback=()=>{S.pet=null;S.np=null};
 A.ptab=d=>{S.pt=d.v};
-const petTabs=()=>[['profile','Profil','paw'],ft('vaccination')?['vac','Impfpass','syringe']:null,ft('values')?['val','Werte','ruler']:null,ft('treatment')?['treat','Behandlungen','pulse']:null].filter(Boolean);
+const petTabs=()=>[['profile','Profil','paw'],['vet','Tierarzt','steth'],ft('vaccination')?['vac','Impfpass','syringe']:null,ft('values')?['val','Werte','ruler']:null,ft('treatment')?['treat','Behandlungen','pulse']:null].filter(Boolean);
 
 function vPets(){
   if(S.np)return vNewPet();
@@ -31,7 +31,7 @@ A.addpet=T(async d=>{const n=(S.np.name||'').trim();if(!n){toast('Bitte einen Na
 
 function vPetDetail(c){
   const tabs=petTabs();if(!tabs.some(x=>x[0]==S.pt))S.pt='profile';
-  const body=S.pt=='vac'?pVac(c):S.pt=='val'?pVal(c):S.pt=='treat'?pTreat(c):pProfile(c);
+  const body=S.pt=='vet'?pVet(c):S.pt=='vac'?pVac(c):S.pt=='val'?pVal(c):S.pt=='treat'?pTreat(c):pProfile(c);
   return`<button class="back" data-a="petback">${ico('back',18)} Alle Tiere</button><div class="pethead">${pav(c,'lg')}<div><h2 class="ph">${esc(c.name)}</h2><span class="muted">${c.sp=='dog'?'Hund':'Katze'}${c.sp!='dog'&&LIFE[c.life]?' · '+LIFE[c.life]:''}${(HF.birthdays[c.id]||(PRF[c.id]||{}).birthday)?' · '+ageText(HF.birthdays[c.id]||PRF[c.id].birthday):''}</span></div></div>${tabs.length>1?seg(tabs,S.pt,'ptab'):''}<div class="subview">${body}</div>`}
 
 /* ----- Profil ----- */
@@ -45,9 +45,20 @@ function pProfile(c){
   if(ft('medical')){
     const e=S.em,fl=(k,l,ph)=>e?field(l,ta('em.'+k,ph)):`<div class="kv"><span class="lbl">${l}</span><div class="pre">${p[k]?esc(p[k]):'<span class="muted">Keine Angaben</span>'}</div></div>`;
     o+=`<section class="card emerg"><div class="row between nowrap an-head" style="margin-bottom:10px"><h2>Notfall-Info</h2><div class="row nowrap" style="gap:6px">${e?'':`<button class="chip sm" data-a="emedit">${ico('lock',14)} Bearbeiten</button>`}${typeof anInfoBtn=='function'?anInfoBtn('pet_emerg','Notfall-Info'):''}</div></div>${fl('allergies','Allergien / Unverträglichkeiten','z. B. Huhn, Penicillin')}${fl('conditions','Chronische Diagnosen / Vorerkrankungen','z. B. chronische Niereninsuffizienz')}${fl('permanent_meds','Dauerhafte Medikation & Hinweise','z. B. Nierendiät, 1 Tablette täglich')}
-    ${e?`<div class="row nowrap mt-s"><button class="btn ghost" data-a="emcancel">Abbrechen</button><button class="btn primary" data-a="emsave">Speichern</button></div>`:'<p class="muted fine">Gespeichert und gesperrt – zum Ändern „Bearbeiten“ wählen.</p>'}</section>`;
-    o+=vetCard(c,p)}
+    ${e?`<div class="row nowrap mt-s"><button class="btn ghost" data-a="emcancel">Abbrechen</button><button class="btn primary" data-a="emsave">Speichern</button></div>`:'<p class="muted fine">Gespeichert und gesperrt – zum Ändern „Bearbeiten“ wählen.</p>'}</section>`;}
   o+=`<button class="btn ghost block dngtxt" data-a="delpet" data-id="${c.id}">${ico('trash',16)} ${esc(c.name)} entfernen</button>`;
+  return o}
+function pVet(c){
+  const p=PRF[c.id]||{};
+  const allVets=(EV0||[]).filter(e=>e.event_type=='vet_visit'&&e.animal_id==c.id).sort((a,b)=>b.ts-a.ts);
+  const nowMs=Date.now()-864e5;
+  const upcoming=allVets.filter(e=>e.ts>=nowMs).sort((a,b)=>a.ts-b.ts);
+  const past=allVets.filter(e=>e.ts<nowMs);
+  const vetRow=v=>`<div class="li"><span class="grow"><b>${esc(v.title)}</b><small class="muted">${v.is_all_day?esc((v.timestamp||'').slice(0,10))+' (ganztägig)':fmt(v.ts)}${v.note?' · '+esc(v.note):''}</small></span><button class="ib" data-a="edit" data-k="e" data-id="${v.id}" aria-label="Bearbeiten">${ico('edit',16)}</button></div>`;
+  let o=vetCard(c,p);
+  o+=cardH('Tierarztbesuche','pet_vet_visits',`<p class="muted">Plane einzelne Tierarzttermine für ${esc(c.name)} – bei aktivem Kalender-Sync werden sie automatisch in den Kalender übertragen.</p><button class="btn primary block" data-a="m_vetvisit" data-c="${c.id}">${ico('steth',18)} Geplanter TA-Besuch</button>`+
+    (upcoming.length?`<div class="lbl mt-m">Geplant / Aktuell</div><div class="rows">${upcoming.map(vetRow).join('')}</div>`:'')+
+    (past.length?`<div class="lbl mt-m">Vergangene Besuche</div><div class="rows">${past.slice(0,10).map(vetRow).join('')}</div>`:''));
   return o}
 function vetCard(c,p){const v=VETS.find(x=>x.id==p.vet_clinic_id),tel=v&&v.phone?v.phone.replace(/[^\d+]/g,''):'',map=v&&v.address?'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(v.address.replace(/\s*\n\s*/g,', ')):'';
   return cardH('Tierarzt','pet_vet',`<div class="grid2">${field('Praxis',`<select data-e="pf" data-i="${c.id}" data-f="vet_clinic_id"><option value="">– keine –</option>${VETS.map(x=>`<option value="${x.id}" ${p.vet_clinic_id==x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`)}${pf(c,'attending_doctor','Behandelnder Arzt')}</div>
@@ -140,12 +151,9 @@ const trLogList=t=>`<div class="rows">${t.logs.length?[...t.logs].reverse().map(
 const IVL=[['','Keine automatischen Intervalle'],['2','alle 2 Std.'],['3','alle 3 Std.'],['4','alle 4 Std.'],['6','alle 6 Std.'],['8','alle 8 Std.'],['12','alle 12 Std.'],['24','alle 24 Std.'],['custom','Eigener Wert …']];
 function pTreat(c){
   const act=activeTR().filter(t=>t.cat_id==c.id),done=TR.filter(t=>!t.is_active&&t.cat_id==c.id),f=S.tf;
-  const nowMs=Date.now()-864e5;
-  const plannedVets=(EV0||[]).filter(e=>e.event_type=='vet_visit'&&e.animal_id==c.id&&e.ts>=nowMs).sort((a,b)=>a.ts-b.ts);
   let o=act.map(t=>trBanner(t,`<div class="row" style="margin-top:12px"><button class="chip sm" data-a="trlogs" data-id="${t.id}">${S.tx[t.id]?'Verlauf ausblenden':'Verlauf'} (${t.logs.length})</button></div>${S.tx[t.id]?trLogList(t):''}`)).join('');
   const form=f?`${field('Bezeichnung',inp('tf.title',{ph:'z. B. Zahnsanierung & Extraktion'}))}${field('Startzeitpunkt',`<div class="inl"><input type="datetime-local" data-b="tf.start" value="${esc(f.start)}"><button type="button" class="btn sm ghost" data-a="tfnow">Jetzt</button></div>`)}${field('Erinnerungs-Intervall',sel('tf.int',IVL,{r:true}))}${f.int=='custom'?field('Intervall in Stunden (1–168)',`<input type="number" min="1" max="168" inputmode="numeric" data-b="tf.cint" value="${esc(f.cint)}">`):''}${field('Notizen / Anweisungen',ta('tf.notes','z. B. Kein Springen erlauben, Schmerzmittel alle 8 Std.',3))}<div class="row nowrap" style="margin-top:12px"><button class="btn ghost" data-a="tfclose">Abbrechen</button><button class="btn primary" data-a="tfsave" data-c="${c.id}">Behandlung starten</button></div>`:'';
   o+=cardH('Behandlungen','pet_treat',(f?'':`<button class="btn primary block" data-a="tfopen">${ico('plus',18)} Neue Behandlung / Post-Op-Phase starten</button>`)+form+(done.length?`<div class="lbl mt-m">Abgeschlossen</div><div class="rows">${done.map(t=>`<div class="li col"><div><b>${esc(t.title)}</b><small class="muted">${fmt(tms(t.start_timestamp))}${t.end_timestamp?' – '+fmt(tms(t.end_timestamp)):''} · ${t.logs.length} Einträge</small></div><div class="row"><button class="chip sm" data-a="trlogs" data-id="${t.id}">${S.tx[t.id]?'Verlauf ausblenden':'Verlauf'}</button><button class="chip sm" data-a="trreact" data-id="${t.id}">Wieder aktivieren</button><button class="chip sm dngtxt" data-a="trdel" data-id="${t.id}">Löschen</button></div>${S.tx[t.id]?trLogList(t):''}</div>`).join('')}</div>`:''));
-  o+=card('Geplante Tierarztbesuche',`<p class="muted">Einzelne Tierarzttermine für ${esc(c.name)} (werden bei aktivem Kalender-Sync automatisch in den Kalender übertragen, getrennt von Behandlungs-Erinnerungen).</p><button class="btn ghost block" data-a="m_vetvisit" data-c="${c.id}">${ico('steth',18)} Geplanter TA-Besuch</button>`+(plannedVets.length?`<div class="rows mt-s">${plannedVets.map(v=>`<div class="li"><span class="grow"><b>${esc(v.title)}</b><small class="muted">${v.is_all_day?esc((v.timestamp||'').slice(0,10))+' (ganztägig)':fmt(v.ts)}${v.note?' · '+esc(v.note):''}</small></span><button class="ib" data-a="edit" data-k="e" data-id="${v.id}" aria-label="Bearbeiten">${ico('edit',16)}</button></div>`).join('')}</div>`:''));
   return o}
 A.tfopen=()=>{S.tf={title:'',start:nowIso(),int:'4',cint:'',notes:''}};A.tfclose=()=>{S.tf=null};A.tfnow=()=>{if(S.tf)S.tf.start=nowIso()};
 A.tfsave=T(async d=>{const f=S.tf;if(!f)return;const title=(f.title||'').trim();if(!title){toast('Bitte eine Bezeichnung eingeben');return}const iv=f.int=='custom'?parseInt(f.cint):(f.int?+f.int:null);if(f.int=='custom'&&!(iv>=1&&iv<=168)){toast('Intervall: 1 bis 168 Stunden');return}
