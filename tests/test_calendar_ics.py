@@ -107,20 +107,20 @@ def test_calendar_projection_rules_and_exclusions():
         conn.close()
 
     summaries = [e["summary"] for e in events]
-    assert "Simsa - Geburtstag" in summaries
-    assert "LaBimm - Geburtstag" in summaries
-    assert "Simsa - Impfung fällig: Tollwut" in summaries
-    assert "Simsa - Impfung geplant: Katzenschnupfen" in summaries
-    assert "LaBimm - Tierarztbesuch: Zahnkontrolle" in summaries
-    assert "LaBimm - Tierarztbesuch: Früherer Besuch" in summaries
+    assert "Simsa - Geburtstag (2020)" in summaries
+    assert "LaBimm - Geburtstag (2021)" in summaries
+    assert "Simsa - Impfung fällig - Tollwut" in summaries
+    assert "Simsa - Impfung geplant - Katzenschnupfen" in summaries
+    assert "LaBimm - Tierarztbesuch - Zahnkontrolle" in summaries
+    assert "LaBimm - Tierarztbesuch - Früherer Besuch" in summaries
 
     # Deduplizierung Tollwut: genau 1 Eintrag, mit d_new
-    rabies = [e for e in events if e["summary"] == "Simsa - Impfung fällig: Tollwut"]
+    rabies = [e for e in events if e["summary"] == "Simsa - Impfung fällig - Tollwut"]
     assert len(rabies) == 1
     assert rabies[0]["start"] == d_new
 
     # Schaltjahr-Regel für 29.02.
-    simsa_bday = [e for e in events if e["summary"] == "Simsa - Geburtstag"][0]
+    simsa_bday = [e for e in events if e["summary"] == "Simsa - Geburtstag (2020)"][0]
     assert simsa_bday["rrule"] == "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1"
 
     # Ausschlüsse (auf Test-Tiere bezogen, da die Test-DB über mehrere Tests geteilt wird)
@@ -129,7 +129,7 @@ def test_calendar_projection_rules_and_exclusions():
     assert not any(s.startswith("Simsa -") and "Post-OP" in s for s in summaries)
 
     # Datenschutz: Notizen standardmäßig ausgeblendet
-    vet_ev = [e for e in events if e["summary"] == "LaBimm - Tierarztbesuch: Zahnkontrolle"][0]
+    vet_ev = [e for e in events if e["summary"] == "LaBimm - Tierarztbesuch - Zahnkontrolle"][0]
     assert vet_ev["description"] == ""
     assert vet_ev["all_day"] is False
 

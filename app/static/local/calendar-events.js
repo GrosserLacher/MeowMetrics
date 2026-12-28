@@ -57,11 +57,16 @@
     const t = String(title || '').trim();
     const lbl = String(label || '').trim();
     if (!t) return lbl ? `${prefix} - ${lbl}` : prefix;
-    const tl = t.toLowerCase(), ll = lbl.toLowerCase();
-    if (lbl && (tl === ll || tl.startsWith(ll + ':') || tl.startsWith(ll + ' '))) {
-      return `${prefix} - ${t}`;
+    if (lbl) {
+      const tl = t.toLowerCase(), ll = lbl.toLowerCase();
+      if (tl === ll) return `${prefix} - ${lbl}`;
+      if (tl.startsWith(ll) && t.length > lbl.length && (t[lbl.length] === ':' || t[lbl.length] === '-' || t[lbl.length] === ' ')) {
+        const rest = t.slice(lbl.length).replace(/^[\s:-]+/, '').trim();
+        return rest ? `${prefix} - ${lbl} - ${rest}` : `${prefix} - ${lbl}`;
+      }
+      return `${prefix} - ${lbl} - ${t}`;
     }
-    return lbl ? `${prefix} - ${lbl}: ${t}` : `${prefix} - ${t}`;
+    return `${prefix} - ${t}`;
   }
 
   function isLegacyAllDay(rawTs, isAllDayVal) {
@@ -110,7 +115,7 @@
         key: `bday:${c.uid}`,
         uid: `bday-${c.uid}@meowmetrics.local`,
         kind: 'birthday',
-        summary: `${c.name} - ${en ? 'Birthday' : 'Geburtstag'}`,
+        summary: `${c.name} - ${en ? 'Birthday' : 'Geburtstag'} (${b.y})`,
         description: '',
         all_day: true,
         start: b.iso,
@@ -142,7 +147,7 @@
             key: `vac-plan:${vuid}`,
             uid: `vac-plan-${vuid}@meowmetrics.local`,
             kind: 'vaccination_planned',
-            summary: `${cat.name} - ${en ? 'Vaccination planned' : 'Impfung geplant'}: ${vname}`,
+            summary: `${cat.name} - ${en ? 'Vaccination planned' : 'Impfung geplant'} - ${vname}`,
             description: '',
             all_day: true,
             start: p.iso,
@@ -172,7 +177,7 @@
         key: `vac-due:${item.uid}`,
         uid: `vac-due-${item.uid}@meowmetrics.local`,
         kind: 'vaccination_due',
-        summary: `${item.catName} - ${en ? 'Vaccination due' : 'Impfung fällig'}: ${item.vname}`,
+        summary: `${item.catName} - ${en ? 'Vaccination due' : 'Impfung fällig'} - ${item.vname}`,
         description: '',
         all_day: true,
         start: item.uIso,
