@@ -11,6 +11,7 @@ Complete technical documentation for MeowMetrics (v0.8.0).
 - [ANALYTICS.md](ANALYTICS.md) — Vomiting & Intolerance Analytics (Block 1) and Behavior & Acceptance Analytics (Block 2): ingredient triggers, latency buckets, fasting detector, relative risk + Wilson bound, 7/30/90-day rolling trends, rating normalization (2–7 levels), collapsible UI, IndexedDB offline snapshot cache, info popups, vet report integration, and local-mode behavior.
 - [INVENTORY.md](INVENTORY.md) — Pantry Inventory Management: integer hundredths arithmetic, hard zero floor, 3-level default portion inheritance, atomic feeding updates, batch purchases, dynamic shopping list, and alert trigger matrix.
 - [REMINDERS.md](REMINDERS.md) — Adaptive feeding, birthday, vaccination, treatment, and low-stock reminders across server Web Push (`pywebpush`) and Android local notifications.
+- [CALENDAR.md](CALENDAR.md) — Automatic Calendar Sync (Android local `CalendarContract` + Server `.ics` feed with token rotation and offline QR code), planned vet visits, privacy & duplicate protection.
 
 ## Android App, Local Mode & Sync
 - [APP.md](APP.md) — Capacitor 7 Android shell, HTTPS/CORS setup, fast offline startup, `build-www.mjs` pipeline, and native bridges.

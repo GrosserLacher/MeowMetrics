@@ -77,9 +77,21 @@ def migrate_events():
             title TEXT NOT NULL,
             notes TEXT DEFAULT '',
             timestamp TEXT NOT NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            is_all_day INTEGER DEFAULT 0,
+            sync_to_calendar INTEGER DEFAULT 0,
+            duration_minutes INTEGER
         )
     """)
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(context_events)").fetchall()}
+    if "is_all_day" not in cols:
+        conn.execute("ALTER TABLE context_events ADD COLUMN is_all_day INTEGER DEFAULT 0")
+        conn.execute("UPDATE context_events SET is_all_day = 1 WHERE substr(timestamp, 12, 5) IN ('00:00', '12:00')")
+    if "sync_to_calendar" not in cols:
+        conn.execute("ALTER TABLE context_events ADD COLUMN sync_to_calendar INTEGER DEFAULT 0")
+        conn.execute("UPDATE context_events SET sync_to_calendar = 1 WHERE event_type = 'vet_visit'")
+    if "duration_minutes" not in cols:
+        conn.execute("ALTER TABLE context_events ADD COLUMN duration_minutes INTEGER")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_context_events_ts ON context_events (timestamp)")
     conn.execute("CREATE INDEX IF NOT EXISTS ix_context_events_animal ON context_events (animal_id, timestamp)")
     conn.commit()
@@ -115,12 +127,24 @@ def _sent_fields(data: BaseModel) -> dict:
     return data.model_dump(exclude_unset=True) if hasattr(data, "model_dump") else data.dict(exclude_unset=True)
 
 
+def _clean_duration(raw: Optional[int]) -> Optional[int]:
+    if raw is None:
+        return None
+    v = int(raw)
+    if v < 5 or v > 1440:
+        raise HTTPException(status_code=400, detail="Dauer muss zwischen 5 und 1440 Minuten liegen")
+    return v
+
+
 class ContextEventCreate(BaseModel):
     animal_id: Optional[int] = None
     event_type: str
     title: str
     notes: Optional[str] = ""
     timestamp: Optional[str] = None
+    is_all_day: Optional[bool] = None
+    sync_to_calendar: Optional[bool] = None
+    duration_minutes: Optional[int] = None
 
 
 class ContextEventUpdate(BaseModel):
@@ -129,6 +153,9 @@ class ContextEventUpdate(BaseModel):
     title: Optional[str] = None
     notes: Optional[str] = None
     timestamp: Optional[str] = None
+    is_all_day: Optional[bool] = None
+    sync_to_calendar: Optional[bool] = None
+    duration_minutes: Optional[int] = None
 
 
 def query_overlay_events(
@@ -175,8 +202,10 @@ def query_overlay_events(
     out: List[Dict[str, Any]] = []
     for r in rows:
         aid = r["animal_id"]
+        keys = r.keys()
         out.append({
             "id": int(r["id"]),
+            "uid": r["uid"] if "uid" in keys else None,
             "animal_id": int(aid) if aid is not None else None,
             "animal_name": cats_map.get(int(aid)) if aid is not None else None,
             "is_household": aid is None,
@@ -185,7 +214,10 @@ def query_overlay_events(
             "notes": r["notes"] or "",
             "timestamp": r["timestamp"],
             "created_at": r["created_at"],
-            "created_by_name": r["created_by_name"] if "created_by_name" in r.keys() else None,
+            "is_all_day": bool(r["is_all_day"]) if "is_all_day" in keys else False,
+            "sync_to_calendar": bool(r["sync_to_calendar"]) if "sync_to_calendar" in keys else False,
+            "duration_minutes": r["duration_minutes"] if "duration_minutes" in keys else None,
+            "created_by_name": r["created_by_name"] if "created_by_name" in keys else None,
             "source": "context_event",
             "readonly": False,
         })
@@ -317,7 +349,12 @@ def create_event(data: ContextEventCreate):
     title = (data.title or "").strip()
     if not title:
         raise HTTPException(status_code=400, detail="Titel darf nicht leer sein")
-    ts = _clean_ts(data.timestamp)
+    raw_ts = (data.timestamp or "").strip()
+    date_only = len(raw_ts) == 10
+    ts = _clean_ts(raw_ts)
+    is_all_day = int(bool(data.is_all_day)) if data.is_all_day is not None else (1 if date_only else 0)
+    sync_to_cal = int(bool(data.sync_to_calendar)) if data.sync_to_calendar is not None else (1 if et == "vet_visit" else 0)
+    duration = None if is_all_day else _clean_duration(data.duration_minutes)
     created_at = _now_ts()
     conn = _db()
     try:
@@ -326,9 +363,9 @@ def create_event(data: ContextEventCreate):
                 raise HTTPException(status_code=400, detail="Tier nicht gefunden")
         uid, uname = audit.who()
         cur = conn.execute(
-            "INSERT INTO context_events (animal_id, event_type, title, notes, timestamp, created_at, created_by, created_by_name) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (data.animal_id, et, title[:120], (data.notes or "").strip()[:1000], ts, created_at, uid, uname),
+            "INSERT INTO context_events (animal_id, event_type, title, notes, timestamp, created_at, is_all_day, sync_to_calendar, duration_minutes, created_by, created_by_name) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (data.animal_id, et, title[:120], (data.notes or "").strip()[:1000], ts, created_at, is_all_day, sync_to_cal, duration, uid, uname),
         )
         conn.commit()
         new_id = cur.lastrowid
@@ -361,7 +398,19 @@ def update_event(eid: int, data: ContextEventUpdate):
         if "notes" in sent:
             upd["notes"] = (sent["notes"] or "").strip()[:1000]
         if "timestamp" in sent:
-            upd["timestamp"] = _clean_ts(sent["timestamp"])
+            raw_ts = (sent["timestamp"] or "").strip()
+            upd["timestamp"] = _clean_ts(raw_ts)
+            if len(raw_ts) == 10 and "is_all_day" not in sent:
+                upd["is_all_day"] = 1
+        if "is_all_day" in sent:
+            upd["is_all_day"] = int(bool(sent["is_all_day"]))
+            if upd["is_all_day"]:
+                upd["duration_minutes"] = None
+        if "sync_to_calendar" in sent:
+            upd["sync_to_calendar"] = int(bool(sent["sync_to_calendar"]))
+        if "duration_minutes" in sent:
+            effective_all_day = upd.get("is_all_day", row["is_all_day"] if "is_all_day" in row.keys() else 0)
+            upd["duration_minutes"] = None if effective_all_day else _clean_duration(sent["duration_minutes"])
         if upd:
             cols = ", ".join(f"{k} = ?" for k in upd)
             conn.execute(f"UPDATE context_events SET {cols} WHERE id = ?", (*upd.values(), eid))

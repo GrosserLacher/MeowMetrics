@@ -29,8 +29,12 @@ async function linkSync(manual){
     SYNCING=false;
     const ran=r&&!r.skipped;
     if(ran&&typeof Notify!='undefined')Notify.markSynced();   // ab jetzt gilt der lokale Stand als abgeglichen: Erinnerungen dürfen neu geplant werden
+    if(ran&&typeof CalendarSync!='undefined')CalendarSync.markSynced();
     if(ran&&r.pulled>0){try{await load()}catch(e){}}
-    else if(ran&&typeof Notify!='undefined')Notify.replan();
+    else{
+        if(ran&&typeof Notify!='undefined')Notify.replan();
+        if(ran&&typeof CalendarSync!='undefined')CalendarSync.syncNow();
+    }
     if(manual)toast(LINKERR||(ran?`Abgleich fertig: ${r.pushed} gesendet, ${r.pulled} empfangen`+((r.photosUp||r.photosDown)?`, Fotos ↑${r.photosUp} ↓${r.photosDown}`:'')+(r.photosFailed?`, ${r.photosFailed} Fotos fehlgeschlagen`:''):'Abgleich läuft bereits'));
     if(manual||(ran&&r.pulled>0)||LINKERR!==was)render();
 }
