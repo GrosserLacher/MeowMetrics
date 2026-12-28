@@ -4,7 +4,7 @@
   'use strict';
 
   const DEFAULT_TZ = 'Europe/Berlin';
-  const PAST_DAYS = 90;
+  const PAST_DAYS = null;
   const DEFAULT_DURATION_MINUTES = 60;
 
   const LABELS_DE = {
@@ -80,7 +80,7 @@
     const pastDays = o.pastDays != null ? Math.max(0, Number(o.pastDays)) : PAST_DAYS;
     const now = new Date();
     const todayIso = o.today || `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
-    const cutoffIso = addDaysIso(todayIso, -pastDays);
+    const cutoffIso = pastDays !== null ? addDaysIso(todayIso, -pastDays) : null;
     const labels = en ? LABELS_EN : LABELS_DE;
     const householdLbl = en ? 'Household' : 'Haushalt';
 
@@ -137,7 +137,7 @@
 
       if (plannedRaw && !dateGiven) {
         const p = parseDateStr(plannedRaw);
-        if (p && p.iso >= cutoffIso) {
+        if (p && (!cutoffIso || p.iso >= cutoffIso)) {
           events.push({
             key: `vac-plan:${vuid}`,
             uid: `vac-plan-${vuid}@meowmetrics.local`,
@@ -167,7 +167,7 @@
     }
 
     for (const item of newestValid.values()) {
-      if (item.uIso < cutoffIso) continue;
+      if (cutoffIso && item.uIso < cutoffIso) continue;
       events.push({
         key: `vac-due:${item.uid}`,
         uid: `vac-due-${item.uid}@meowmetrics.local`,
@@ -192,7 +192,7 @@
       if (!syncFlag) continue;
       const tsRaw = String(r.timestamp || '').trim();
       const d = parseDateStr(tsRaw);
-      if (!d || d.iso < cutoffIso) continue;
+      if (!d || (cutoffIso && d.iso < cutoffIso)) continue;
 
       const aid = r.animal_id == null || r.animal_id === '' ? null : Number(r.animal_id);
       const cat = aid != null ? cats.get(aid) : null;

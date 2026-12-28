@@ -1,6 +1,6 @@
 /* sw.js – Service Worker: Offline-Start der App (Oberfläche aus dem Cache) und Push-Erinnerungen.
    Daten laufen nie über den Cache des Service Workers, sie liegen in der App (IndexedDB). */
-const CACHE='mm-static-v8';
+const CACHE='mm-static-v9';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('mm-static-') && k !== CACHE) await caches.delete(k);
@@ -12,7 +12,7 @@ self.addEventListener('fetch', e => {
   const u = new URL(r.url);
   const fonts = u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com';
   if (u.origin !== location.origin && !fonts) return;
-  if (u.pathname.startsWith('/api/') || u.pathname === '/sw.js') return;
+  if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/calendar/') || u.pathname === '/sw.js') return;
   if (r.mode === 'navigate' || u.pathname === '/') {   // Seite: erst Netz, ohne Verbindung die zuletzt gespeicherte Version
     e.respondWith(fetch(r).then(res => { if (res.ok) { const c = res.clone(); caches.open(CACHE).then(x => x.put('/', c)); } return res; })
       .catch(() => caches.match('/').then(m => m || Response.error())));
