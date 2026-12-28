@@ -33,28 +33,28 @@ const sample = {
 const evs = calEvents.collect(sample, { today: '2026-12-28', lang: 'de', includeNotes: false, tzName: 'Europe/Berlin' });
 const bySummary = Object.fromEntries(evs.map((e) => [e.summary, e]));
 
-assert.ok(bySummary['Simsa - Geburtstag']);
-assert.equal(bySummary['Simsa - Geburtstag'].rrule, 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1');
-assert.ok(bySummary['BamBam - Geburtstag']);
-assert.equal(bySummary['BamBam - Geburtstag'].rrule, 'FREQ=YEARLY');
+assert.ok(bySummary['Simsa - Geburtstag (2020)']);
+assert.equal(bySummary['Simsa - Geburtstag (2020)'].rrule, 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1');
+assert.ok(bySummary['BamBam - Geburtstag (2022)']);
+assert.equal(bySummary['BamBam - Geburtstag (2022)'].rrule, 'FREQ=YEARLY');
 
 // Tollwut dedupliziert -> nur 2027-01-15
-const rabies = evs.filter((e) => e.summary === 'Simsa - Impfung fällig: Tollwut');
+const rabies = evs.filter((e) => e.summary === 'Simsa - Impfung fällig - Tollwut');
 assert.equal(rabies.length, 1);
 assert.equal(rabies[0].start, '2027-01-15');
 assert.equal(rabies[0].all_day, true);
 
-assert.ok(bySummary['Simsa - Impfung geplant: Katzenschnupfen']);
+assert.ok(bySummary['Simsa - Impfung geplant - Katzenschnupfen']);
 assert.ok(!evs.some((e) => e.summary.includes('Grundimmunisierung')));
 assert.ok(!evs.some((e) => e.summary.includes('Post-OP')));
 assert.ok(!evs.some((e) => e.summary.includes('Metacam')));
 assert.ok(!evs.some((e) => e.summary.includes('Umzug')));
 assert.ok(!evs.some((e) => e.summary.includes('Overlay')));
 // Vergangene Termine bleiben erhalten (werden nicht automatisch gelöscht)
-assert.ok(bySummary['BamBam - Tierarztbesuch: Alt']);
+assert.ok(bySummary['BamBam - Tierarztbesuch - Alt']);
 
 // Zeit-Termin & Datenschutz
-const zahn = bySummary['BamBam - Tierarztbesuch: Zahnkontrolle'];
+const zahn = bySummary['BamBam - Tierarztbesuch - Zahnkontrolle'];
 assert.ok(zahn);
 assert.equal(zahn.all_day, false);
 assert.equal(zahn.start, '2027-01-10T14:30');
@@ -70,7 +70,7 @@ assert.equal(legacyVet.end, '2027-01-13');
 
 // Mit includeNotes: true
 const evsNotes = calEvents.collect(sample, { today: '2026-12-28', lang: 'de', includeNotes: true });
-assert.equal(evsNotes.find((e) => e.summary === 'BamBam - Tierarztbesuch: Zahnkontrolle').description, 'Privat');
+assert.equal(evsNotes.find((e) => e.summary === 'BamBam - Tierarztbesuch - Zahnkontrolle').description, 'Privat');
 
 // 2) Offline-QR-Generator
 const svgHttps = qr.svg('https://meow.example.org/calendar/abcdef1234567890abcdef1234567890.ics', { size: 200 });
