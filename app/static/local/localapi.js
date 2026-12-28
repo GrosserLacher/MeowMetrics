@@ -284,6 +284,15 @@
         vaccine_types: await R.vaccineTypes(q),
         inventory: await R.inventoryBootstrap(q),
         context_events: await R.contextEvents(q, 2000),
+        calendar: {
+          enabled: false,
+          has_token: false,
+          feed_path: '',
+          include_notes: false,
+          timezone: 'Europe/Berlin',
+          lang: 'de',
+          is_admin: true,
+        },
       };
     },
   };
