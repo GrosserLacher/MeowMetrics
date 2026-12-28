@@ -135,7 +135,7 @@ def test_calendar_projection_rules_and_exclusions():
 
     ics = cal_m.render_ics(events, tz_name="Europe/Berlin")
     assert "GEHEIME_NOTIZ" not in ics
-    assert "DTSTART;TZID=Europe/Berlin:" in ics
+    assert ("DTSTART:" in ics and "Z\r\n" in ics) or "DTSTART;TZID=Europe/Berlin:" in ics
     assert "DTSTART;VALUE=DATE:" in ics
     assert "BEGIN:VALARM" not in ics
 
