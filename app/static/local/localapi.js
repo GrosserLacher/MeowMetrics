@@ -703,7 +703,7 @@
   const FLAGS = ['blood', 'mucus', 'worms', 'straining'];
   const VOMIT_VOLUMES = ['small', 'medium', 'large'];
   const VOMIT_CONSISTENCIES = ['liquid', 'foamy', 'mushy', 'solid'];
-  const EVENT_TYPES = ['medication', 'deworming', 'vaccination', 'food_change', 'stress', 'vet_visit', 'other'];
+  const EVENT_TYPES = ['medication', 'deworming', 'vaccination', 'food_change', 'stress', 'environment', 'travel', 'vet_visit', 'other'];
   const cleanVomitEnum = (raw, allowed, label) => {
     const v = String(raw == null ? '' : raw).trim().toLowerCase();
     if (!v) return null;

@@ -49,11 +49,13 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(ev('EXTRA')===false&&ev('atRoot()')===true || ev('S.tab')=='pets','Zustand nach Zurück konsistent (Tab '+ev('S.tab')+')');
   w.history.back();await wait(150);
   ok(ev('S.tab')=='today','Zurück führt zu Heute');
-  // Aktionen-Menü und Füttern über die Oberfläche
+  // Aktionen-Menü (2x2-Grid + Nebenaktionen) und Füttern über die Oberfläche
   $('[data-a="addmenu"]').click();await wait(100);
   ok(ev('S.sh&&S.sh.t')=='menu','Aktionen-Menü offen');
+  ok(!!$('#sheet .tiles-grid .tile[data-a="m_feed"]')&&!$('#sheet [data-a="m_stoolquick"]')&&!$('#sheet [data-a="m_pinfo"]'),'Aktionen-Menü nutzt 2x2-Hauptgrid ohne doppeltes 1-Tap-Kot/Tierinfo');
   w.history.back();await wait(150);
   ok(ev('S.sh')===null,'Zurück schließt das Menü');
+  ok($('#nav [data-v="hist"]').textContent.trim()==='Tagebuch','Tab 2 heißt "Tagebuch"');
   $('[data-a="addmenu"]').click();await wait(50);$('.tile[data-a="m_feed"]').click();await wait(100);
   const sh=ev('S.sh');ok(sh&&sh.t=='feed','Füttern-Blatt offen');
   // Hersteller anlegen, damit gefüttert werden kann
@@ -175,7 +177,20 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   w.eval('A.xoclose()');await wait(20);
   w.eval('A.m_event();render()');await wait(20);
   ok($('#sheet .chip.pet[data-a="evaid"] .ini')!==null,'Kontext-Ereignis nutzt Tier-Chips mit Avatar (achip)');
+  const evChips=[...$('#sheet').querySelectorAll('[data-a="evaid"]')];
+  ok(evChips.length>1&&evChips[0].textContent.trim()==='Alle Tiere'&&evChips.every(b=>b.classList.contains('on')),'Kontext-Ereignis: "Alle Tiere" steht zuerst und hebt alle Tier-Chips mit hervor');
+  const evTypes=[...$('#sheet').querySelectorAll('[data-a="evtype"]')].map(b=>b.dataset.v);
+  ok(evTypes.join(',')==='food_change,stress,environment,travel,other','Kontext-Ereignis zeigt nur die 5 eigenständigen Typen');
   w.eval('A.shclose();render()');await wait(20);
+  // Verlauf -> Ereignisse zeigt auch Behandlungen & Impfungen; "Alle Tiere" zuerst + Mehrfachauswahl
+  w.eval('S.tab="hist";S.hist="list";S.fl={cat:"all",cats:null,kind:"e",n:60};render()');await wait(20);
+  const hfcChips=[...$('#app').querySelectorAll('[data-a="hfc"]')];
+  ok(hfcChips.length>1&&hfcChips[0].textContent.trim()==='Alle Tiere'&&hfcChips.every(b=>b.classList.contains('on')),'Verlauf: "Alle Tiere" steht zuerst und hebt alle Tier-Chips mit hervor');
+  ok($('#app').textContent.includes('Rauchtest')&&$('#app').textContent.includes('Behandlung'),'Verlauf -> Ereignisse bindet Behandlungen mit ein');
+  w.eval('A.hfc({v:"Mia"});render()');await wait(20);
+  ok(!$('#app [data-a="hfc"][data-v="all"]').classList.contains('on')&&!$('#app [data-a="hfc"][data-v="Mia"]').classList.contains('on')&&$('#app [data-a="hfc"][data-v="Rex"]').classList.contains('on'),'Verlauf Mehrfachauswahl: Mia abwählen lässt Rex aktiv und schaltet Alle Tiere aus');
+  w.eval('A.hfc({v:"all"});render()');await wait(20);
+  ok($('#app [data-a="hfc"][data-v="all"]').classList.contains('on')&&$('#app [data-a="hfc"][data-v="Mia"]').classList.contains('on'),'Verlauf: Klick auf Alle Tiere aktiviert wieder alle');
   w.eval('S.tab="pets";S.pet='+mia+';S.pt="profile";render()');await wait(20);
   ok($('#app [data-a="aninfo"][data-k="pet_profile"]')!==null&&$('#app [data-a="aninfo"][data-k="pet_ident"]')!==null&&$('#app [data-a="aninfo"][data-k="pet_emerg"]')!==null,'Tier-Akte Profil/Identifikation/Notfall-Info haben i-Buttons');
   // Englische Übersetzungen für neue Überschriften
@@ -239,6 +254,11 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(!!$('#app select[data-e="swm"]')&&!$('#app select[data-e="swr"]')&&!$('#app select[data-e="swl"]'),'Im Modus drawer werden Rechts-/Links-Unterauswahlen ausgeblendet');
   w.eval('delete PREFS.swipeMode;S.tab="more";S.more="features";S.ftOpen={g0:true};render()');await wait(20);
   ok(!!$('#app input[data-e="ft"][data-k="dry_food_always"]')&&!$('#app input[data-e="ft"][data-k="dry_food_always"]').checked,'Trockenfutter-Option unter Füttern vorhanden und standardmäßig aus');
+  ok(!!$('#app [data-a="wzopen"]'),'Mehr -> Funktionen bietet Button zum Neustart des Einrichtungs-Assistenten');
+  $('#app [data-a="wzopen"]').click();await wait(20);
+  ok($('#wz').classList.contains('on')&&!!$('#wz [data-a="wzclose"]'),'Einrichtungs-Assistent öffnet erneut inkl. Abbrechen-Button');
+  $('#wz [data-a="wzclose"]').click();await wait(20);
+  ok(!$('#wz').classList.contains('on'),'Abbrechen schließt den erneut gestarteten Assistenten');
   w.eval('S.tab="today";S.more="";S.ftOpen={};render()');await wait(20);
   // 3) Smooth Bottom-Sheet: Drag-Handle, Scroll-Lock, Drag-to-Dismiss & Escape
   w.eval('A.addmenu();render()');await wait(30);

@@ -2,7 +2,7 @@
 const FG=[
 ['Füttern','bowl',[['food','Futter','Fütterungen mit Bewertung je Tier'],['snack','Snacks','Leckerlis separat festhalten'],['drink','Getränke','Getränke und Standardgetränk'],['meds','Präparate','Medikamente, Pasten, Pulver und Supplemente mit Dosis'],['dry_food_always','Trockenfutter immer verfügbar','Futterwarnung erst nach 36 h (gelber Hinweis) und nach 48 h (roter Warnhinweis)']]],
 ['Vorfall','drop',[['vomit','Spucken','Spuck-Ereignisse mit Foto und Zuordnung zum Futter der letzten 12 Std.'],['stool','Kot','Kotbeschaffenheit mit Bristol-Skala und Fotos'],['finding','Auffälligkeiten','Haut, Wunden und Ohren mit Fotos']]],
-['Gesundheit','pulse',[['medical','Medizin & Notfall-Info','Allergien, Vorerkrankungen und Dauermedikation'],['vaccination','Impfpass','Impfungen mit Ablaufdatum und Erinnerung'],['values','Messwerte & Trend','Gewicht, Größe, Temperatur und eigene Werte mit Verlaufskurve'],['treatment','Behandlungen','Post-OP- und Behandlungsphasen mit Protokoll und Erinnerungen'],['events','Kontext-Ereignisse','Futterwechsel, Wurmkur, Stress-Events und Tierarztbesuche im Zeitstrahl'],['gallery','Foto-Vergleichs-Timeline','Chronologische Spuck- & Kot-Foto-Galerie mit Side-by-Side-Vergleich'],['petinfo','Tierinfo im Eintragen-Menü','Stammdaten, Impfstatus, Notfall-Info und Tierarzt direkt abrufen (nur lesend)']]],
+['Gesundheit','pulse',[['medical','Medizin & Notfall-Info','Allergien, Vorerkrankungen und Dauermedikation'],['vaccination','Impfpass','Impfungen mit Ablaufdatum und Erinnerung'],['values','Messwerte & Trend','Gewicht, Größe, Temperatur und eigene Werte mit Verlaufskurve'],['treatment','Behandlungen','Post-OP- und Behandlungsphasen mit Protokoll und Erinnerungen'],['events','Kontext-Ereignisse','Futterwechsel, Stress-Events, Umgebung, Reise und Sonstiges im Zeitstrahl'],['gallery','Foto-Vergleichs-Timeline','Chronologische Spuck- & Kot-Foto-Galerie mit Side-by-Side-Vergleich'],['petinfo','Tierinfo im Eintragen-Menü','Stammdaten, Impfstatus, Notfall-Info und Tierarzt direkt abrufen (nur lesend)']]],
 ['Spuck- & Unverträglichkeits-Analytics','drop',[
   ['an_intol_trend','Spuck-Trend (Frühwarnsystem)','7-, 30- und 90-Tage-Verlauf je Tier im Vergleich zur eigenen Basis'],
   ['an_intol_risk','Relative Spuck-Rate','Normalisierte Spuck-Rate pro 10 Fütterungen je Sorte und Marke'],
@@ -30,14 +30,14 @@ const FG=[
 const FKEYS=FG.flatMap(g=>g[2].map(x=>x[0]));
 const FT_ALL_IDS=[...FG.map((_,i)=>'g'+i),'inv'];
 const moreItems=()=>[
-  ['catalog','Katalog','Hersteller, Sorten, Präparate, Kategorien, Bewertung','book',feedOn()||ft('vomit')],
-  ['inventory','Inventar','Bestand, Einkaufsliste & Standardmengen','box',true],
-  ['vets','Tierarztpraxen','Adressbuch für Berichte und Tier-Akte','steth',ft('medical')||ft('report')],
-  ['push','Erinnerungen','Push-Benachrichtigungen','bell',ft('push')],
-  ['features','Funktionen','Funktionen ein- und ausschalten','toggle',true],
-  ['look','Darstellung und Bedienung','Design, Sprache, Header-Tier, Eingabe','palette',true],
-  ['backup','Daten & Backup','Sicherung, Export und Synchronisation','db',true],
-  ['account','Konto & Benutzer','Anmeldung und weitere Benutzer','user',true]].filter(x=>x[4]);
+  ['inventory','Inventar','Bestand, Einkaufsliste & Standardmengen','box',true,'m'],
+  ['catalog','Katalog','Hersteller, Sorten, Präparate, Kategorien, Bewertung','book',feedOn()||ft('vomit'),'m'],
+  ['vets','Tierarztpraxen','Adressbuch für Berichte und Tier-Akte','steth',ft('medical')||ft('report'),'m'],
+  ['push','Erinnerungen','Push-Benachrichtigungen','bell',ft('push'),'s'],
+  ['features','Funktionen','Funktionen ein- und ausschalten','toggle',true,'s'],
+  ['look','Darstellung und Bedienung','Design, Sprache, Header-Tier, Eingabe','palette',true,'s'],
+  ['backup','Daten & Backup','Sicherung, Export und Synchronisation','db',true,'s'],
+  ['account','Konto & Benutzer','Anmeldung und weitere Benutzer','user',true,'s']].filter(x=>x[4]);
 A.mopen=d=>{S.more=d.v;if(d.v=='account')loadUsers();if(d.v=='backup')refreshPending().then(render);if(d.v=='push'){if(window.Notify&&Notify.available())Notify.refresh().then(render);if(window.CalendarSync&&CalendarSync.available())CalendarSync.refresh().then(render);if(!BACKEND.local)calLoadServer().then(render)}};A.mback=()=>{S.more=''};
 const MT={sync:'Synchronisation',catalog:'Katalog',inventory:'Inventar',vets:'Tierarztpraxen',push:'Erinnerungen',features:'Funktionen',look:'Darstellung und Bedienung',backup:'Daten & Backup',account:'Konto & Benutzer'};
 /* GitHub-Symbol (Octicons "mark-github", MIT) als dezentes Wasserzeichen unten auf der Mehr-Seite; Tipp öffnet das Projekt */
@@ -45,7 +45,10 @@ const REPO_URL='https://github.com/GrosserLacher/MeowMetrics';
 const ghMark=()=>`<a href="${REPO_URL}" target="_blank" rel="noopener" aria-label="MeowMetrics auf GitHub öffnen" title="MeowMetrics auf GitHub öffnen" style="display:block;width:44px;height:44px;margin:30px auto 10px;color:var(--mut);opacity:.28"><svg viewBox="0 0 16 16" width="44" height="44" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a>`;
 function vMore(){
   if(!S.more||!moreItems().some(x=>x[0]==S.more))S.more='';
-  if(!S.more)return`<div class="rows list">${moreItems().map(([k,t,d,i])=>`<button class="li link big" data-a="mopen" data-v="${k}"><span class="ti">${ico(i,20)}</span><span class="grow"><b>${t}</b><small class="muted">${d}</small></span>${ico('chev',18)}</button>`).join('')}</div><p class="muted fine center">${esc(window.APP_NAME||'')}${window.APP_VERSION?' · Version '+esc(window.APP_VERSION):''}</p>${SECURE?'':`<p class="muted fine center">${ico('lock',12)} http-Verbindung: Offline-Start, Erinnerungen, Teilen und Zwischenablage funktionieren nur über https.</p>`}${ghMark()}`;
+  if(!S.more){
+    const items=moreItems(),grp=(g,title)=>{const l=items.filter(x=>x[5]==g);return l.length?`<div class="an-sec-head" style="margin-top:${g=='m'?'4px':'16px'}"><h3>${title}</h3></div><div class="rows list">${l.map(([k,t,d,i])=>`<button class="li link big" data-a="mopen" data-v="${k}"><span class="ti">${ico(i,20)}</span><span class="grow"><b>${t}</b><small class="muted">${d}</small></span>${ico('chev',18)}</button>`).join('')}</div>`:''};
+    return grp('m','Haushalt & Verwaltung')+grp('s','Einstellungen')+`<p class="muted fine center">${esc(window.APP_NAME||'')}${window.APP_VERSION?' · Version '+esc(window.APP_VERSION):''}</p>${SECURE?'':`<p class="muted fine center">${ico('lock',12)} http-Verbindung: Offline-Start, Erinnerungen, Teilen und Zwischenablage funktionieren nur über https.</p>`}${ghMark()}`;
+  }
   const body={catalog:vCatalog,inventory:vInventory,vets:vVets,push:pushCard,features:vFeatures,look:vLook,backup:vBackup,account:vAccount}[S.more]();
   return`<button class="back" data-a="mback">${ico('back',18)} Mehr</button><h2 class="ph">${MT[S.more]}</h2>${body}`}
 
@@ -146,6 +149,7 @@ ${FG.map((g,i)=>ftGroupCard({
   masterAttr:`data-e="ftgrp" data-g="${i}"`
 })).join('')}
 ${invCard}
+<button type="button" class="btn ghost block mt-m" data-a="wzopen">${ico('repeat',18)} Einrichtungs-Assistent erneut starten</button>
 <p class="muted fine">Immer sichtbar: Verlauf, Tiere, Darstellung und Bedienung, Konto und die Datensicherung.</p>`}
 let ftT=null;
 const ftSave=()=>{clearTimeout(ftT);ftT=setTimeout(async()=>{try{await API('PUT','/api/features',{features:FT})}catch(e){try{FT=(await API('GET','/api/features')).features||{}}catch(_){}}render()},250)};
@@ -170,7 +174,7 @@ function renderWizard(){const el=$('#wz');if(!WZ){wzOn=false;el.className='';el.
     id:'inv',title:'Bestandsverwaltung (Haushalt)',icon:'box',items:invItems,isOnFn:([k])=>!!wi[k],
     bodyHtml:invBody,open:!!openMap.inv,collAction:'wzcoll',masterAttr:'data-e="wzinvall"',cls:'wz-ft-card'
   });
-  const stepHdr=`<div class="row between nowrap" style="margin-bottom:10px"><span class="pill ok">Schritt ${step+1} von 3</span><button type="button" class="btn sm ghost" data-a="wzskip">Später / Überspringen</button></div>`;
+  const stepHdr=`<div class="row between nowrap" style="margin-bottom:10px"><span class="pill ok">Schritt ${step+1} von 3</span><button type="button" class="btn sm ghost" data-a="${FT_DONE?'wzclose':'wzskip'}">${FT_DONE?'Abbrechen':'Später / Überspringen'}</button></div>`;
   let inner='';
   if(step===0){
     inner=`${stepHdr}<div class="lbl">Sprache / Language</div><div class="chips">${Object.keys((window.I18N||{}).languages||{de:1}).map(k=>chip('wzlang',k,LANG==k,k.toUpperCase())).join('')}</div>
@@ -220,9 +224,12 @@ A.wzdone=async()=>{if(!WZ)return false;const f={...WZ},wi=WZ_INV?{...WZ_INV}:nul
   try{await load()}catch(_){}
   if(wc&&wc.local&&window.CalendarSync&&CalendarSync.available()){await CalendarSync.setMode('local')}
   render();toast('Gespeichert – später änderbar unter Mehr → Funktionen & Erinnerungen');return false};
-function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;S.wzOpen={};S.wzStep=0;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
+function openWizard(){S.wzOpen={};S.wzStep=0;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
   WZ_INV={inventory_enabled_food:!!(INV.settings&&INV.settings.inventory_enabled_food),inventory_enabled_snacks:!!(INV.settings&&INV.settings.inventory_enabled_snacks)};
-  WZ_CAL={local:!!(window.CalendarSync&&CalendarSync.isLocalOn()),feed:!!(window.CAL_CFG&&window.CAL_CFG.enabled)};render()}}
+  WZ_CAL={local:!!(window.CalendarSync&&CalendarSync.isLocalOn()),feed:!!(window.CAL_CFG&&window.CAL_CFG.enabled)}}
+A.wzopen=()=>{openWizard();render();return false};
+A.wzclose=()=>{WZ=null;WZ_INV=null;WZ_CAL=null;S.wzOpen={};S.wzStep=0;render();return false};
+function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;openWizard();render()}}
 
 /* ---------- Darstellung ---------- */
 const NL={bg:'#fdfbff',card:'#ffffff',ink:'#1b1b1f',mut:'#5f5e66',line:'#e3e1ec',onacc:'#ffffff',good:'#1e7a3c',ok:'#1a5fb4',bad:'#b3261e'},ND={bg:'#121316',card:'#1d1e22',ink:'#e4e2e6',mut:'#c7c5d0',line:'#46464f',good:'#7ddb9a',ok:'#9fc4ff',bad:'#ffb4ab'};
