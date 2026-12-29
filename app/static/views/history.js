@@ -10,9 +10,21 @@ A.hsub=d=>{if(typeof saveScrollPos=='function')saveScrollPos();S.hist=d.v};
 const hasHidden=()=>CATS.length>0;
 function vList(){
   const f=S.fl,ks=histKinds(),ok=k=>ks.some(x=>x[0]==k);
+  const allNames=CATS.map(c=>c.name);
+  const selAll=f.cats==null||(allNames.length>0&&allNames.every(n=>f.cats.includes(n)));
+  const isCatOn=n=>f.cats==null?true:f.cats.includes(n);
+  const selSet=f.cats==null?null:new Set(f.cats);
   const catNameById=id=>{const c=CATS.find(x=>x.id==id);return c?c.name:''};
   const trItems=()=>f.kind=='e'&&ft('treatment')?TR.filter(t=>!HD||CATS.some(c=>c.id==t.cat_id)).map(t=>({k:'tr',ts:tms(t.start_timestamp),x:{...t,cat:t.cat_name||catNameById(t.cat_id)}})):[];
   const vacItems=()=>f.kind=='e'&&ft('vaccination')?VAC.filter(v=>v.date_given&&(!HD||CATS.some(c=>c.id==v.cat_id))).map(v=>({k:'vac',ts:tms(v.date_given+'T09:00'),x:{...v,cat:catNameById(v.cat_id)}})):[];
+  const matchCat=i=>{
+    if(selAll||selSet==null)return true;
+    if(!selSet.size)return false;
+    if(i.k=='f')return Object.keys(i.x.cats).some(c=>selSet.has(c));
+    if(i.k=='m')return i.x.cats.some(c=>selSet.has(c));
+    if(i.k=='e')return i.x.animal_id==null||selSet.has(i.x.animal_name);
+    return selSet.has(i.x.cat);
+  };
   const it=[
     ...B.filter(b=>ok('f')).map(b=>({k:'f',ts:b.ts,x:b})),
     ...MG.filter(()=>ok('m')).map(m=>({k:'m',ts:m.ts,x:m})),
@@ -23,15 +35,27 @@ function vList(){
     ...vacItems()
   ]
    .filter(i=>f.kind=='all'||(f.kind=='e'?(i.k=='e'||i.k=='m'||i.k=='tr'||i.k=='vac'):i.k==f.kind))
-   .filter(i=>f.cat=='all'||(i.k=='f'?f.cat in i.x.cats:i.k=='m'?i.x.cats.includes(f.cat):i.k=='e'?(i.x.animal_id==null||i.x.animal_name==f.cat):i.x.cat==f.cat))
+   .filter(matchCat)
    .sort((a,b)=>b.ts-a.ts);
-  let o=`<div class="filters"><div class="chips scroll">${CATS.map(c=>achip(c.name,f.cat==c.name,'hfc')).join('')}${chip('hfc','all',f.cat=='all','Alle Tiere')}</div>
+  let o=`<div class="filters"><div class="chips scroll">${chip('hfc','all',selAll,'Alle Tiere')}${CATS.map(c=>achip(c.name,isCatOn(c.name),'hfc')).join('')}</div>
   <div class="chips scroll">${chip('hfk','all',f.kind=='all','Alle')}${ks.map(([k,l])=>chip('hfk',k,f.kind==k,l)).join('')}</div>
   ${CATS.length?swc('data-hd','Gelöschte Tiere ausblenden',HD):''}</div>`;
   o+=it.slice(0,f.n).map(histItem).join('')||empty('list','Noch keine Einträge','Mit „Aktionen“ legst du den ersten Eintrag an.',`<button class="btn primary" data-a="addmenu">${ico('plus',18)} Aktionen</button>`);
   if(it.length>f.n)o+=`<button class="btn ghost block" data-a="more">Weitere anzeigen (${it.length-f.n})</button>`;
   return o}
-A.hfc=d=>{S.fl.cat=d.v;S.fl.n=60;if(typeof resetScrollPos=='function')resetScrollPos('hist:list')};A.hfk=d=>{S.fl.kind=d.v;S.fl.n=60;if(typeof resetScrollPos=='function')resetScrollPos('hist:list')};A.more=()=>{S.fl.n+=60};
+A.hfc=d=>{
+  const allNames=CATS.map(c=>c.name);
+  if(d.v=='all'){
+    const isAll=S.fl.cats==null||(allNames.length>0&&allNames.every(n=>S.fl.cats.includes(n)));
+    S.fl.cats=isAll?[]:null;
+  }else{
+    const cur=new Set(S.fl.cats==null?allNames:S.fl.cats);
+    if(cur.has(d.v))cur.delete(d.v);else cur.add(d.v);
+    S.fl.cats=allNames.length>0&&allNames.every(n=>cur.has(n))?null:[...cur];
+  }
+  S.fl.cat=S.fl.cats==null?'all':(S.fl.cats.length==1?S.fl.cats[0]:'multi');
+  S.fl.n=60;if(typeof resetScrollPos=='function')resetScrollPos('hist:list');
+};A.hfk=d=>{S.fl.kind=d.v;S.fl.n=60;if(typeof resetScrollPos=='function')resetScrollPos('hist:list')};A.more=()=>{S.fl.n+=60};
 const acts=(k,id)=>String(id)[0]=='p'?`<div class="acts">${pill('Wartet auf Sync','ok')}</div>`:`<div class="acts card-menu-wrap"><button type="button" class="ib card-menu-btn" data-a="cmenu" aria-haspopup="menu" aria-expanded="false" aria-label="Weitere Aktionen">${ico('dots',18)}</button><div class="card-menu" role="menu" hidden><button type="button" class="cm-item" role="menuitem" data-a="edit" data-k="${k}" data-id="${esc(id)}">${ico('edit',16)}<span>Bearbeiten</span></button><button type="button" class="cm-item dngtxt" role="menuitem" data-a="del" data-k="${k}" data-id="${esc(id)}">${ico('trash',16)}<span>Löschen</span></button></div></div>`;
 const thumbsH=f=>f.imgs&&f.imgs.length?`<div class="thumbs">${f.imgs.map(u=>`<img src="${esc(u)}" loading="lazy" alt="Foto" data-a="zoom" data-src="${esc(u)}">`).join('')}</div>`:'';
 const swipeMode=()=>{const m=PREFS&&PREFS.swipeMode;return(m==='split'||m==='drawer'||m==='off')?m:'split'};
@@ -80,15 +104,15 @@ const RPANA=()=>RPAN.filter(([,,fk])=>ft(fk));
 const hasUnk=()=>V0.some(v=>v.cat=='Unbekannt')||FD0.some(f=>f.cat=='Unbekannt');
 function rpInit(){if(!S.rp)S.rp={k:Object.fromEntries(RPK.map(([k])=>[k,1])),an:Object.fromEntries(RPAN.map(([k])=>[k,1])),x:{},u:1,days:30,cust:0,from:'',to:'',mix:0};if(!S.rp.an)S.rp.an=Object.fromEntries(RPAN.map(([k])=>[k,1]))}
 function vReport(){rpInit();const r=S.rp,td=nowIso().slice(0,10),all=CATS.every(c=>!r.x[c.id]),anList=r.k.vomit&&ft('vomit')?RPANA():[];
-  const vp=S.vp||(S.vp={animal:'all',days:30});
+  const vp=S.vp||(S.vp={animal:'all',days:30}),vpAll=!vp.animal||vp.animal=='all';
   const onePagerCard=BACKEND.local?'':cardH('Tierarzt-1-Seiten-Anamnesebogen','vetsummary',`<p class="muted">Kompakter A4-Snapshot (1 Seite pro Tier) mit Gewichtsverlauf, aktiven Medikamenten, Top-3-Verdächtigen inkl. Konfidenz, Spuck-/Kot-Frequenz, Red-Flags und Ereignissen.</p>
-  <div class="lbl">Tier</div><div class="chips">${CATS.map(c=>achip(c.name,String(vp.animal)==String(c.id),'vpa',String(c.id))).join('')}${chip('vpa','all',vp.animal=='all','Alle Tiere')}</div>
+  <div class="lbl">Tier</div><div class="chips">${chip('vpa','all',vpAll,'Alle Tiere')}${CATS.map(c=>achip(c.name,vpAll||String(vp.animal)==String(c.id),'vpa',String(c.id))).join('')}</div>
   <div class="lbl mt-s">Zeitraum</div><div class="chips">${chip('vpd','30',vp.days==30,'30 Tage')}${chip('vpd','90',vp.days==90,'90 Tage')}</div>
   <button class="btn primary block mt-m" data-a="vpgo">${ico('file',18)} 1-Seiten-Bogen erstellen</button>`);
   return onePagerCard+cardH('Detailbericht zusammenstellen','detailreport',`<p class="muted">Wähle Kategorien, Tiere und Zeitraum. Der Bericht kann als PDF gespeichert, gedruckt oder per E-Mail an die Praxis gesendet werden. Das Alter eines Tieres steht einmal im Tierkopf (Stand: heute).</p>
   <div class="lbl">Kategorien</div><div class="chips">${RPKA().map(([k,l])=>chip('rpk',k,r.k[k],l)).join('')}</div>
   ${anList.length?`<div class="lbl mt-m">Auswertungen im Bericht (Spucken)</div><div class="chips">${anList.map(([k,l])=>chip('rpan',k,r.an[k],l)).join('')}</div>`:''}
-  <div class="lbl mt-m">Tiere</div><div class="chips">${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}${chip('rpall','',all,'Alle Tiere')}</div>
+  <div class="lbl mt-m">Tiere</div><div class="chips">${chip('rpall','',all,'Alle Tiere')}${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}</div>
   <div class="lbl mt-m">Zeitraum</div><div class="chips">${[7,14,30,90,365].map(d=>chip('rpd',d,!r.cust&&r.days==d,d+' Tage')).join('')}${chip('rpc','',r.cust,'Eigener Zeitraum')}</div>
   ${r.cust?`<div class="grid2 mt-s">${field('Von',`<input type="date" data-b="rp.from" value="${r.from}" max="${td}">`)}${field('Bis',`<input type="date" data-b="rp.to" value="${r.to}" max="${td}">`)}</div>`:`<div class="inl mt-s"><span class="muted">Letzte</span><input type="number" min="1" max="3650" inputmode="numeric" data-b="rp.days" value="${r.days}" style="width:96px"><span class="muted">Tage</span></div>`}
   ${sw('rp.mix','Zeitlich gemischt')}<p class="muted fine">Aus: Kategorien getrennt. An: alle Einträge eines Tieres in zeitlicher Abfolge (Gesundheit bleibt oben).</p>

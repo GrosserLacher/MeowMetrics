@@ -1246,7 +1246,7 @@ function vStats() {
   o += `<div class="filters an-filters">
     <div class="chips scroll">${ks.map(k => chip('ank', k, S.an.kind === k, KN[k])).join('')}</div>
     <div class="chips scroll">${AN_DAYS.map(([v, l]) => chip('andays', v, (S.an.days || '30') === v, l)).join('')}</div>
-    ${mode === 'pet' ? `<div class="chips scroll">${CATS.map(c => achip(c.name, S.an.cat === c.name, 'anc')).join('')}${chip('anc', 'all', S.an.cat === 'all', 'Alle Tiere')}</div>` : ''}
+    ${mode === 'pet' ? `<div class="chips scroll">${chip('anc', 'all', S.an.cat === 'all', 'Alle Tiere')}${CATS.map(c => achip(c.name, S.an.cat === 'all' || S.an.cat === c.name, 'anc')).join('')}</div>` : ''}
     ${mode === 'pet' && intolOn && !BACKEND.local ? `<div class="an-inr-row">${sw('an.incNonRel', 'Auch nicht-futterrelevante Spuck-Typen einbeziehen', true)}${sw('an.incUnknown', 'Ereignisse ohne Tierzuordnung („Unbekannt“) einbeziehen', true)}</div>` : ''}
     ${HD ? '<p class="muted fine" style="margin:2px 0 0">Gelöschte Tiere sind ausgeblendet (einstellbar im Verlauf).</p>' : ''}
   </div>`;

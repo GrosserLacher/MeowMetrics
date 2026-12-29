@@ -487,7 +487,7 @@ SH.event=s=>{
   const shInfo=typeof anInfoBtn=='function'?anInfoBtn('events','Event-Overlays im Zeitstrahl'):'';
   const petChips=vet
     ? sect('Welches Tier?',`<div class="chips">${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`)
-    : sect('Betroffenes Tier',`<div class="chips">${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}${chip('evaid','',!s.aid,'Alle Tiere')}</div>`);
+    : sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Alle Tiere')}${CATS.map(c=>achip(c.name,!s.aid||String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`);
   const pickList=EV_PICK_TYPES.some(([k])=>k==s.et)?EV_PICK_TYPES:[...EV_PICK_TYPES,[s.et,evTypeLabel(s.et)]];
   const typeSect=vet?'':`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Art des Ereignisses</div>${shInfo}</div><div class="chips">${pickList.map(([k,l])=>chip('evtype',k,s.et==k,l)).join('')}</div></div>`;
   const timeInput=s.allDay
