@@ -49,11 +49,13 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(ev('EXTRA')===false&&ev('atRoot()')===true || ev('S.tab')=='pets','Zustand nach Zurück konsistent (Tab '+ev('S.tab')+')');
   w.history.back();await wait(150);
   ok(ev('S.tab')=='today','Zurück führt zu Heute');
-  // Aktionen-Menü und Füttern über die Oberfläche
+  // Aktionen-Menü (2x2-Grid + Nebenaktionen) und Füttern über die Oberfläche
   $('[data-a="addmenu"]').click();await wait(100);
   ok(ev('S.sh&&S.sh.t')=='menu','Aktionen-Menü offen');
+  ok(!!$('#sheet .tiles-grid .tile[data-a="m_feed"]')&&!$('#sheet [data-a="m_stoolquick"]')&&!$('#sheet [data-a="m_pinfo"]'),'Aktionen-Menü nutzt 2x2-Hauptgrid ohne doppeltes 1-Tap-Kot/Tierinfo');
   w.history.back();await wait(150);
   ok(ev('S.sh')===null,'Zurück schließt das Menü');
+  ok($('#nav [data-v="hist"]').textContent.trim()==='Tagebuch','Tab 2 heißt "Tagebuch"');
   $('[data-a="addmenu"]').click();await wait(50);$('.tile[data-a="m_feed"]').click();await wait(100);
   const sh=ev('S.sh');ok(sh&&sh.t=='feed','Füttern-Blatt offen');
   // Hersteller anlegen, damit gefüttert werden kann

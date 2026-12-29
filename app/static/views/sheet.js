@@ -15,17 +15,15 @@ const sect=(t,b)=>`<div class="sect"><div class="lbl">${t}</div>${b}</div>`;
 
 /* ---------- Öffnen ---------- */
 const menuTiles=()=>{const t=[];
-  if(ft('food')||ft('snack')||ft('drink'))t.push({k:'feed',i:'bowl',t:'Füttern',d:'Futter, Snack oder Getränk – auch mit Präparat'});
-  if(invAny())t.push({k:'purchase',i:'cart',t:'Einkauf verbuchen',d:'Gekaufte Päckchen (Stk.) dem Lagerbestand hinzufügen'});
-  if(ft('meds'))t.push({k:'meds',i:'pill',t:'Präparat',d:'Separat erfassen, ohne Fütterung'});
-  if(incOn())t.push({k:'inc',i:'drop',t:'Vorfall',d:'Spucken, Kot oder Auffälligkeit'});
-  if(ft('stool'))t.push({k:'stoolquick',i:'stool',t:'1-Tap Kot-Log',d:'Schnell normal, weich, flüssig oder hart erfassen'});
+  if(ft('food')||ft('snack')||ft('drink'))t.push({k:'feed',i:'bowl',t:'Füttern',d:'Futter, Snack, Getränk',p:1});
+  if(incOn())t.push({k:'inc',i:'drop',t:'Vorfall',d:'Spucken, Kot, Befund',p:1});
+  if(ft('meds'))t.push({k:'meds',i:'pill',t:'Präparat',d:'Medikament, Paste',p:1});
+  if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur',p:1});
   if(ft('events'))t.push({k:'event',i:'clock',t:'Kontext-Ereignis',d:'Futterwechsel, Stress-Event, Umgebung, Reise, Sonstiges'});
-  if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur und eigene Werte'});
+  if(CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
   if(ft('treatment')&&activeTR().length)t.push({k:'tlog',i:'pulse',t:'Behandlungs-Eintrag',d:'Log-Eintrag zur laufenden Behandlung'});
   if(ft('treatment')&&CATS.length)t.push({k:'tstart',i:'steth',t:'Behandlung starten',d:'Neue Behandlung oder Post-OP-Phase'});
-  if(CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
-  if(ft('petinfo')&&CATS.length)t.push({k:'pinfo',i:'paw',t:'Tierinfo',d:'Stammdaten, Impfstatus, Notfall-Info und Tierarzt (nur lesend)'});
+  if(invAny())t.push({k:'purchase',i:'cart',t:'Einkauf verbuchen',d:'Gekaufte Päckchen (Stk.) dem Lagerbestand hinzufügen'});
   return t};
 const feedFoodStock=fid=>{const it=invItem(fid);return it?Math.round((Number(it.current_stock)||0)*100):0};
 const feedAlpha=(a,b)=>String(a||'').localeCompare(String(b||''),LOCALE(),{sensitivity:'base'});
@@ -140,7 +138,12 @@ function renderSheet(){const el=$('#sheet'),s=S.sh;
   const nb=el.querySelector('.body');if(nb)nb.scrollTop=st;shT=s.t;bindSheetDrag(el)}
 
 /* ---------- Menü ---------- */
-SH.menu=()=>['Was möchtest du tun?',`<div class="tiles">${menuTiles().map(t=>`<button class="tile" data-a="m_${t.k}" ${t.k=='tlog'?'':''}><span class="ti">${ico(t.i,26)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`,''];
+SH.menu=()=>{
+  const all=menuTiles(),pri=all.filter(t=>t.p),sec=all.filter(t=>!t.p);
+  const gHtml=pri.length?`<div class="tiles-grid">${pri.map(t=>`<button class="tile tile-pri" data-a="m_${t.k}"><span class="ti">${ico(t.i,22)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`:'';
+  const sHtml=sec.length?`${pri.length?'<div class="lbl mt-s">Weitere Aktionen</div>':''}<div class="tiles tiles-sec">${sec.map(t=>`<button class="tile tile-sm" data-a="m_${t.k}"><span class="ti">${ico(t.i,20)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`:'';
+  return['Was möchtest du tun?',gHtml+sHtml,''];
+};
 
 /* ---------- Füttern ---------- */
 const feedShowQty=s=>invOn(s.kind)&&s.food&&s.food!='new'&&(!s.edit||s.oldTracked||s.trackNow);
