@@ -1,7 +1,7 @@
 /* app.js – Rendering, Navigation, Ereignisse, Sprache, Anmeldung, Start */
-const SUBTITLE={today:'',hist:'Verlauf',pets:'Tiere',more:'Mehr'};
+const SUBTITLE={today:'',hist:'Tagebuch',pets:'Tiere',more:'Mehr'};
 const histOn=()=>histKinds().length>0||ft('stats')||ft('report');
-const navTabs=()=>[['today','Heute','home'],histOn()?['hist','Verlauf','list']:null,'fab',['pets','Tiere','paw'],['more','Mehr','more']].filter(Boolean);
+const navTabs=()=>[['today','Heute','home'],histOn()?['hist','Tagebuch','list']:null,'fab',['pets','Tiere','paw'],['more','Mehr','more']].filter(Boolean);
 const PWA=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const APPSHELL=/MeowMetricsApp/.test(navigator.userAgent);   // läuft in der Android-App: immer die PWA-Ansicht (untere Leiste)
 const CK=[['bg','Hintergrund'],['card','Karten'],['nav','Menüleiste'],['ink','Text'],['mut','Zweittext'],['acc','Akzent / Buttons'],['onacc','Text auf Akzent'],['line','Linien & Rahmen'],['hg1','Header-Verlauf Start'],['hg2','Header-Verlauf Ende'],['good','Bewertung gut'],['ok','Bewertung okay'],['bad','Bewertung schlecht / Warnung']],SOFT={acc:'accs',good:'goods',ok:'oks',bad:'bads'};

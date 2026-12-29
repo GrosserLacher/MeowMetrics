@@ -7,24 +7,23 @@ const VM_VOL=[['small','Klein'],['medium','Mittel'],['large','Groß']];
 const VM_CON=[['liquid','Flüssig'],['foamy','Schaumig'],['mushy','Breiig'],['solid','Fest']];
 const VM_FLG=[['has_hair','Haare'],['has_food_pieces','Futterstücke'],['has_blood','Blut'],['has_foreign_body','Fremdkörper']];
 const STOOL_QUICK=[[4,'Normal','Bristol 4'],[5,'Weich','Bristol 5'],[7,'Flüssig','Bristol 7'],[1,'Hart','Bristol 1']];
-const EV_TYPES=[['food_change','Futterwechsel'],['deworming','Wurmkur'],['medication','Medikament'],['vaccination','Impfung'],['stress','Stress-Event'],['vet_visit','Tierarztbesuch'],['other','Sonstiges']];
+const EV_TYPES=[['food_change','Futterwechsel'],['stress','Stress-Event'],['environment','Umgebung / Alltag'],['travel','Reise / Betreuung'],['other','Sonstiges'],['deworming','Wurmkur'],['medication','Medikament'],['vaccination','Impfung'],['vet_visit','Tierarztbesuch']];
+const EV_PICK_TYPES=[['food_change','Futterwechsel'],['stress','Stress-Event'],['environment','Umgebung / Alltag'],['travel','Reise / Betreuung'],['other','Sonstiges']];
 const evTypeLabel=k=>(EV_TYPES.find(x=>x[0]==k)||[k,k])[1];
 const incTypes=()=>[['vomit','Spucken','drop'],['stool','Kot','stool'],['finding','Auffälligkeiten','eye']].filter(x=>ft(x[0]));
 const sect=(t,b)=>`<div class="sect"><div class="lbl">${t}</div>${b}</div>`;
 
 /* ---------- Öffnen ---------- */
 const menuTiles=()=>{const t=[];
-  if(ft('food')||ft('snack')||ft('drink'))t.push({k:'feed',i:'bowl',t:'Füttern',d:'Futter, Snack oder Getränk – auch mit Präparat'});
-  if(invAny())t.push({k:'purchase',i:'cart',t:'Einkauf verbuchen',d:'Gekaufte Päckchen (Stk.) dem Lagerbestand hinzufügen'});
-  if(ft('meds'))t.push({k:'meds',i:'pill',t:'Präparat',d:'Separat erfassen, ohne Fütterung'});
-  if(incOn())t.push({k:'inc',i:'drop',t:'Vorfall',d:'Spucken, Kot oder Auffälligkeit'});
-  if(ft('stool'))t.push({k:'stoolquick',i:'stool',t:'1-Tap Kot-Log',d:'Schnell normal, weich, flüssig oder hart erfassen'});
-  if(ft('events'))t.push({k:'event',i:'clock',t:'Kontext-Ereignis',d:'Futterwechsel, Wurmkur, Stress-Event, Tierarztbesuch'});
-  if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur und eigene Werte'});
+  if(ft('food')||ft('snack')||ft('drink'))t.push({k:'feed',i:'bowl',t:'Füttern',d:'Futter, Snack, Getränk',p:1});
+  if(incOn())t.push({k:'inc',i:'drop',t:'Vorfall',d:'Spucken, Kot, Befund',p:1});
+  if(ft('meds'))t.push({k:'meds',i:'pill',t:'Präparat',d:'Medikament, Paste',p:1});
+  if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur',p:1});
+  if(ft('events'))t.push({k:'event',i:'clock',t:'Kontext-Ereignis',d:'Futterwechsel, Stress-Event, Umgebung, Reise, Sonstiges'});
+  if(CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
   if(ft('treatment')&&activeTR().length)t.push({k:'tlog',i:'pulse',t:'Behandlungs-Eintrag',d:'Log-Eintrag zur laufenden Behandlung'});
   if(ft('treatment')&&CATS.length)t.push({k:'tstart',i:'steth',t:'Behandlung starten',d:'Neue Behandlung oder Post-OP-Phase'});
-  if(CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
-  if(ft('petinfo')&&CATS.length)t.push({k:'pinfo',i:'paw',t:'Tierinfo',d:'Stammdaten, Impfstatus, Notfall-Info und Tierarzt (nur lesend)'});
+  if(invAny())t.push({k:'purchase',i:'cart',t:'Einkauf verbuchen',d:'Gekaufte Päckchen (Stk.) dem Lagerbestand hinzufügen'});
   return t};
 const feedFoodStock=fid=>{const it=invItem(fid);return it?Math.round((Number(it.current_stock)||0)*100):0};
 const feedAlpha=(a,b)=>String(a||'').localeCompare(String(b||''),LOCALE(),{sensitivity:'base'});
@@ -139,7 +138,12 @@ function renderSheet(){const el=$('#sheet'),s=S.sh;
   const nb=el.querySelector('.body');if(nb)nb.scrollTop=st;shT=s.t;bindSheetDrag(el)}
 
 /* ---------- Menü ---------- */
-SH.menu=()=>['Was möchtest du tun?',`<div class="tiles">${menuTiles().map(t=>`<button class="tile" data-a="m_${t.k}" ${t.k=='tlog'?'':''}><span class="ti">${ico(t.i,26)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`,''];
+SH.menu=()=>{
+  const all=menuTiles(),pri=all.filter(t=>t.p),sec=all.filter(t=>!t.p);
+  const gHtml=pri.length?`<div class="tiles-grid">${pri.map(t=>`<button class="tile tile-pri" data-a="m_${t.k}"><span class="ti">${ico(t.i,22)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`:'';
+  const sHtml=sec.length?`${pri.length?'<div class="lbl mt-s">Weitere Aktionen</div>':''}<div class="tiles tiles-sec">${sec.map(t=>`<button class="tile tile-sm" data-a="m_${t.k}"><span class="ti">${ico(t.i,20)}</span><b>${t.t}</b><small>${t.d}</small></button>`).join('')}</div>`:'';
+  return['Was möchtest du tun?',gHtml+sHtml,''];
+};
 
 /* ---------- Füttern ---------- */
 const feedShowQty=s=>invOn(s.kind)&&s.food&&s.food!='new'&&(!s.edit||s.oldTracked||s.trackNow);
@@ -486,8 +490,9 @@ SH.event=s=>{
   const shInfo=typeof anInfoBtn=='function'?anInfoBtn('events','Event-Overlays im Zeitstrahl'):'';
   const petChips=vet
     ? sect('Welches Tier?',`<div class="chips">${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`)
-    : sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Haushalt (alle)')}${CATS.map(c=>achip(c.name,String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`);
-  const typeSect=vet?'':`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Art des Ereignisses</div>${shInfo}</div><div class="chips">${EV_TYPES.map(([k,l])=>chip('evtype',k,s.et==k,l)).join('')}</div></div>`;
+    : sect('Betroffenes Tier',`<div class="chips">${chip('evaid','',!s.aid,'Alle Tiere')}${CATS.map(c=>achip(c.name,!s.aid||String(s.aid)==String(c.id),'evaid',String(c.id))).join('')}</div>`);
+  const pickList=EV_PICK_TYPES.some(([k])=>k==s.et)?EV_PICK_TYPES:[...EV_PICK_TYPES,[s.et,evTypeLabel(s.et)]];
+  const typeSect=vet?'':`<div class="sect"><div class="row between nowrap" style="margin-bottom:6px"><div class="lbl" style="margin:0">Art des Ereignisses</div>${shInfo}</div><div class="chips">${pickList.map(([k,l])=>chip('evtype',k,s.et==k,l)).join('')}</div></div>`;
   const timeInput=s.allDay
     ? `<input type="date" data-b="sh.day" value="${esc(s.day||(s.ts||'').slice(0,10))}">`
     : `<input type="datetime-local" data-b="sh.ts" value="${esc(s.ts)}"><div style="height:8px"></div><div class="inl"><span class="muted">Dauer</span><input type="number" min="5" max="1440" inputmode="numeric" data-b="sh.dur" value="${esc(s.dur||'60')}" style="width:90px"><span class="muted">Min.</span></div>`;
