@@ -1141,6 +1141,7 @@ window.I18N = {
     'Spucken, Kot, Befund': 'Vomit, stool, finding',
     'Medikament, Paste': 'Medication, paste',
     'Gewicht, Temperatur': 'Weight, temperature',
+    'Einrichtungs-Assistent erneut starten': 'Restart setup wizard',
     'Wischgesten (Verlauf)': 'Swipe gestures (History)',
     'Rechts/Links getrennt': 'Separate right/left',
     'Beide Aktionen per Linkswisch': 'Both actions on left swipe',

@@ -149,6 +149,7 @@ ${FG.map((g,i)=>ftGroupCard({
   masterAttr:`data-e="ftgrp" data-g="${i}"`
 })).join('')}
 ${invCard}
+<button type="button" class="btn ghost block mt-m" data-a="wzopen">${ico('repeat',18)} Einrichtungs-Assistent erneut starten</button>
 <p class="muted fine">Immer sichtbar: Verlauf, Tiere, Darstellung und Bedienung, Konto und die Datensicherung.</p>`}
 let ftT=null;
 const ftSave=()=>{clearTimeout(ftT);ftT=setTimeout(async()=>{try{await API('PUT','/api/features',{features:FT})}catch(e){try{FT=(await API('GET','/api/features')).features||{}}catch(_){}}render()},250)};
@@ -173,7 +174,7 @@ function renderWizard(){const el=$('#wz');if(!WZ){wzOn=false;el.className='';el.
     id:'inv',title:'Bestandsverwaltung (Haushalt)',icon:'box',items:invItems,isOnFn:([k])=>!!wi[k],
     bodyHtml:invBody,open:!!openMap.inv,collAction:'wzcoll',masterAttr:'data-e="wzinvall"',cls:'wz-ft-card'
   });
-  const stepHdr=`<div class="row between nowrap" style="margin-bottom:10px"><span class="pill ok">Schritt ${step+1} von 3</span><button type="button" class="btn sm ghost" data-a="wzskip">Später / Überspringen</button></div>`;
+  const stepHdr=`<div class="row between nowrap" style="margin-bottom:10px"><span class="pill ok">Schritt ${step+1} von 3</span><button type="button" class="btn sm ghost" data-a="${FT_DONE?'wzclose':'wzskip'}">${FT_DONE?'Abbrechen':'Später / Überspringen'}</button></div>`;
   let inner='';
   if(step===0){
     inner=`${stepHdr}<div class="lbl">Sprache / Language</div><div class="chips">${Object.keys((window.I18N||{}).languages||{de:1}).map(k=>chip('wzlang',k,LANG==k,k.toUpperCase())).join('')}</div>
@@ -223,9 +224,12 @@ A.wzdone=async()=>{if(!WZ)return false;const f={...WZ},wi=WZ_INV?{...WZ_INV}:nul
   try{await load()}catch(_){}
   if(wc&&wc.local&&window.CalendarSync&&CalendarSync.available()){await CalendarSync.setMode('local')}
   render();toast('Gespeichert – später änderbar unter Mehr → Funktionen & Erinnerungen');return false};
-function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;S.wzOpen={};S.wzStep=0;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
+function openWizard(){S.wzOpen={};S.wzStep=0;WZ=Object.fromEntries(FKEYS.map(k=>[k,ft(k)]));
   WZ_INV={inventory_enabled_food:!!(INV.settings&&INV.settings.inventory_enabled_food),inventory_enabled_snacks:!!(INV.settings&&INV.settings.inventory_enabled_snacks)};
-  WZ_CAL={local:!!(window.CalendarSync&&CalendarSync.isLocalOn()),feed:!!(window.CAL_CFG&&window.CAL_CFG.enabled)};render()}}
+  WZ_CAL={local:!!(window.CalendarSync&&CalendarSync.isLocalOn()),feed:!!(window.CAL_CFG&&window.CAL_CFG.enabled)}}
+A.wzopen=()=>{openWizard();render();return false};
+A.wzclose=()=>{WZ=null;WZ_INV=null;WZ_CAL=null;S.wzOpen={};S.wzStep=0;render();return false};
+function maybeWizard(){if(!FT_DONE&&ME&&!WZON){WZON=1;openWizard();render()}}
 
 /* ---------- Darstellung ---------- */
 const NL={bg:'#fdfbff',card:'#ffffff',ink:'#1b1b1f',mut:'#5f5e66',line:'#e3e1ec',onacc:'#ffffff',good:'#1e7a3c',ok:'#1a5fb4',bad:'#b3261e'},ND={bg:'#121316',card:'#1d1e22',ink:'#e4e2e6',mut:'#c7c5d0',line:'#46464f',good:'#7ddb9a',ok:'#9fc4ff',bad:'#ffb4ab'};
