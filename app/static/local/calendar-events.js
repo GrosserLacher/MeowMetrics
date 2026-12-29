@@ -13,6 +13,8 @@
     vaccination: 'Impfung',
     food_change: 'Futterwechsel',
     stress: 'Stress-Event',
+    environment: 'Umgebung / Alltag',
+    travel: 'Reise / Betreuung',
     vet_visit: 'Tierarztbesuch',
     other: 'Sonstiges',
   };
@@ -22,6 +24,8 @@
     vaccination: 'Vaccination',
     food_change: 'Food change',
     stress: 'Stress event',
+    environment: 'Environment / daily life',
+    travel: 'Travel / pet sitting',
     vet_visit: 'Vet visit',
     other: 'Other',
   };
