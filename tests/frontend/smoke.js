@@ -254,6 +254,11 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   ok(!!$('#app select[data-e="swm"]')&&!$('#app select[data-e="swr"]')&&!$('#app select[data-e="swl"]'),'Im Modus drawer werden Rechts-/Links-Unterauswahlen ausgeblendet');
   w.eval('delete PREFS.swipeMode;S.tab="more";S.more="features";S.ftOpen={g0:true};render()');await wait(20);
   ok(!!$('#app input[data-e="ft"][data-k="dry_food_always"]')&&!$('#app input[data-e="ft"][data-k="dry_food_always"]').checked,'Trockenfutter-Option unter Füttern vorhanden und standardmäßig aus');
+  ok(!!$('#app [data-a="wzopen"]'),'Mehr -> Funktionen bietet Button zum Neustart des Einrichtungs-Assistenten');
+  $('#app [data-a="wzopen"]').click();await wait(20);
+  ok($('#wz').classList.contains('on')&&!!$('#wz [data-a="wzclose"]'),'Einrichtungs-Assistent öffnet erneut inkl. Abbrechen-Button');
+  $('#wz [data-a="wzclose"]').click();await wait(20);
+  ok(!$('#wz').classList.contains('on'),'Abbrechen schließt den erneut gestarteten Assistenten');
   w.eval('S.tab="today";S.more="";S.ftOpen={};render()');await wait(20);
   // 3) Smooth Bottom-Sheet: Drag-Handle, Scroll-Lock, Drag-to-Dismiss & Escape
   w.eval('A.addmenu();render()');await wait(30);
