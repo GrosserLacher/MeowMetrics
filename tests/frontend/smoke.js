@@ -175,7 +175,16 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   w.eval('A.xoclose()');await wait(20);
   w.eval('A.m_event();render()');await wait(20);
   ok($('#sheet .chip.pet[data-a="evaid"] .ini')!==null,'Kontext-Ereignis nutzt Tier-Chips mit Avatar (achip)');
+  const evChips=[...$('#sheet').querySelectorAll('[data-a="evaid"]')];
+  ok(evChips.length>1&&evChips[evChips.length-1].textContent.trim()==='Alle Tiere','Kontext-Ereignis: "Alle Tiere" steht als letzter Chip (kein Haushalt)');
+  const evTypes=[...$('#sheet').querySelectorAll('[data-a="evtype"]')].map(b=>b.dataset.v);
+  ok(evTypes.join(',')==='food_change,stress,environment,travel,other','Kontext-Ereignis zeigt nur die 5 eigenständigen Typen');
   w.eval('A.shclose();render()');await wait(20);
+  // Verlauf -> Ereignisse zeigt auch Behandlungen & Impfungen; "Alle Tiere" als letzter Chip
+  w.eval('S.tab="hist";S.hist="list";S.fl={cat:"all",kind:"e",n:60};render()');await wait(20);
+  const hfcChips=[...$('#app').querySelectorAll('[data-a="hfc"]')];
+  ok(hfcChips.length>1&&hfcChips[hfcChips.length-1].textContent.trim()==='Alle Tiere','Verlauf: "Alle Tiere" steht als letzter Chip');
+  ok($('#app').textContent.includes('Rauchtest')&&$('#app').textContent.includes('Behandlung'),'Verlauf -> Ereignisse bindet Behandlungen mit ein');
   w.eval('S.tab="pets";S.pet='+mia+';S.pt="profile";render()');await wait(20);
   ok($('#app [data-a="aninfo"][data-k="pet_profile"]')!==null&&$('#app [data-a="aninfo"][data-k="pet_ident"]')!==null&&$('#app [data-a="aninfo"][data-k="pet_emerg"]')!==null,'Tier-Akte Profil/Identifikation/Notfall-Info haben i-Buttons');
   // Englische Übersetzungen für neue Überschriften

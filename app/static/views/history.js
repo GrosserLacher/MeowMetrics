@@ -10,9 +10,22 @@ A.hsub=d=>{if(typeof saveScrollPos=='function')saveScrollPos();S.hist=d.v};
 const hasHidden=()=>CATS.length>0;
 function vList(){
   const f=S.fl,ks=histKinds(),ok=k=>ks.some(x=>x[0]==k);
-  const it=[...B.filter(b=>ok('f')).map(b=>({k:'f',ts:b.ts,x:b})),...MG.filter(()=>ok('m')).map(m=>({k:'m',ts:m.ts,x:m})),...V.filter(()=>ok('v')).map(v=>({k:'v',ts:v.ts,x:v})),...FD.filter(x=>ok(x.kind=='stool'?'s':'b')).map(x=>({k:x.kind=='stool'?'s':'b',ts:x.ts,x})),...EV.filter(()=>ok('e')).map(e=>({k:'e',ts:e.ts,x:e}))]
-   .filter(i=>f.kind=='all'||i.k==f.kind).filter(i=>f.cat=='all'||(i.k=='f'?f.cat in i.x.cats:i.k=='m'?i.x.cats.includes(f.cat):i.k=='e'?(i.x.animal_id==null||i.x.animal_name==f.cat):i.x.cat==f.cat)).sort((a,b)=>b.ts-a.ts);
-  let o=`<div class="filters"><div class="chips scroll">${chip('hfc','all',f.cat=='all','Alle Tiere')}${CATS.map(c=>achip(c.name,f.cat==c.name,'hfc')).join('')}</div>
+  const catNameById=id=>{const c=CATS.find(x=>x.id==id);return c?c.name:''};
+  const trItems=()=>f.kind=='e'&&ft('treatment')?TR.filter(t=>!HD||CATS.some(c=>c.id==t.cat_id)).map(t=>({k:'tr',ts:tms(t.start_timestamp),x:{...t,cat:t.cat_name||catNameById(t.cat_id)}})):[];
+  const vacItems=()=>f.kind=='e'&&ft('vaccination')?VAC.filter(v=>v.date_given&&(!HD||CATS.some(c=>c.id==v.cat_id))).map(v=>({k:'vac',ts:tms(v.date_given+'T09:00'),x:{...v,cat:catNameById(v.cat_id)}})):[];
+  const it=[
+    ...B.filter(b=>ok('f')).map(b=>({k:'f',ts:b.ts,x:b})),
+    ...MG.filter(()=>ok('m')).map(m=>({k:'m',ts:m.ts,x:m})),
+    ...V.filter(()=>ok('v')).map(v=>({k:'v',ts:v.ts,x:v})),
+    ...FD.filter(x=>ok(x.kind=='stool'?'s':'b')).map(x=>({k:x.kind=='stool'?'s':'b',ts:x.ts,x})),
+    ...EV.filter(()=>ok('e')).map(e=>({k:'e',ts:e.ts,x:e})),
+    ...trItems(),
+    ...vacItems()
+  ]
+   .filter(i=>f.kind=='all'||(f.kind=='e'?(i.k=='e'||i.k=='m'||i.k=='tr'||i.k=='vac'):i.k==f.kind))
+   .filter(i=>f.cat=='all'||(i.k=='f'?f.cat in i.x.cats:i.k=='m'?i.x.cats.includes(f.cat):i.k=='e'?(i.x.animal_id==null||i.x.animal_name==f.cat):i.x.cat==f.cat))
+   .sort((a,b)=>b.ts-a.ts);
+  let o=`<div class="filters"><div class="chips scroll">${CATS.map(c=>achip(c.name,f.cat==c.name,'hfc')).join('')}${chip('hfc','all',f.cat=='all','Alle Tiere')}</div>
   <div class="chips scroll">${chip('hfk','all',f.kind=='all','Alle')}${ks.map(([k,l])=>chip('hfk',k,f.kind==k,l)).join('')}</div>
   ${CATS.length?swc('data-hd','Gelöschte Tiere ausblenden',HD):''}</div>`;
   o+=it.slice(0,f.n).map(histItem).join('')||empty('list','Noch keine Einträge','Mit „Aktionen“ legst du den ersten Eintrag an.',`<button class="btn primary" data-a="addmenu">${ico('plus',18)} Aktionen</button>`);
@@ -52,7 +65,9 @@ function histItem(i){const x=i.x;
   if(i.k=='e'){const lbl=typeof evTypeLabel=='function'?evTypeLabel(x.event_type):x.event_type;
     const isFuture=x.ts>Date.now();
     const whenTxt=x.is_all_day?esc((x.timestamp||'').slice(0,10))+' (ganztägig)':fmt(x.ts);
-    return swipeWrap('e',x.id,`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti ok">${ico('clock',18)}</span><div><b>${esc(x.title)}</b> ${pill(esc(lbl),'ok')}${isFuture?' '+pill('Geplant','ok'):''}<div class="muted">${esc(x.animal_name||'Haushalt')} · ${whenTxt}${byT(x)}</div></div></div>${acts('e',x.id)}</div>${x.note?`<p class="muted">${esc(x.note)}</p>`:''}</article>`)}
+    return swipeWrap('e',x.id,`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti ok">${ico('clock',18)}</span><div><b>${esc(x.title)}</b> ${pill(esc(lbl),'ok')}${isFuture?' '+pill('Geplant','ok'):''}<div class="muted">${esc(x.animal_name||'Alle Tiere')} · ${whenTxt}${byT(x)}</div></div></div>${acts('e',x.id)}</div>${x.note?`<p class="muted">${esc(x.note)}</p>`:''}</article>`)}
+  if(i.k=='tr')return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti ${x.is_active?'bad':'ok'}">${ico('pulse',18)}</span><div><b>${esc(x.title)}</b> ${pill('Behandlung','ok')} ${x.is_active?pill('aktiv','bad'):pill('abgeschlossen','neutral')}<div class="muted">${esc(x.cat||'')} · ${fmt(i.ts)}${byT({by:x.created_by_name})}</div></div></div></div>${x.notes?`<p class="muted">${esc(x.notes)}</p>`:''}</article>`;
+  if(i.k=='vac')return`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti good">${ico('syringe',18)}</span><div><b>${esc(x.vaccine_name)}</b> ${pill('Impfung','good')}<div class="muted">${esc(x.cat||'')} · ${dFmt(x.date_given)}${x.no_expiry?' · unbegrenzt':x.valid_until?' · gültig bis '+dFmt(x.valid_until):''}${byT({by:x.created_by_name})}</div></div></div></div></article>`;
   const st=x.kind=='stool',b=st?BR[(x.bristol||4)-1]:null;
   return swipeWrap(st?'s':'b',x.id,`<article class="card item"><div class="row between top"><div class="row nowrap"><span class="ti">${ico(st?'stool':'eye',18)}</span><div><b>${st?'Kot · Bristol '+x.bristol:FK[x.kind][0]}</b> ${st?pill(b[2],'r'+brc(x.bristol)):''}<div class="muted">${esc(x.cat)} · ${fmt(x.ts)}${byT(x)}${x.loc?' · '+esc(x.loc):''}</div></div></div>${acts(st?'s':'b',x.id)}</div>
   ${x.flags.length?`<div class="chips">${x.flags.map(k=>pill(FL[k]||esc(k),'r1')).join('')}</div>`:''}${x.note?`<p class="muted">${esc(x.note)}</p>`:''}${thumbsH(x)}</article>`)}
@@ -67,13 +82,13 @@ function rpInit(){if(!S.rp)S.rp={k:Object.fromEntries(RPK.map(([k])=>[k,1])),an:
 function vReport(){rpInit();const r=S.rp,td=nowIso().slice(0,10),all=CATS.every(c=>!r.x[c.id]),anList=r.k.vomit&&ft('vomit')?RPANA():[];
   const vp=S.vp||(S.vp={animal:'all',days:30});
   const onePagerCard=BACKEND.local?'':cardH('Tierarzt-1-Seiten-Anamnesebogen','vetsummary',`<p class="muted">Kompakter A4-Snapshot (1 Seite pro Tier) mit Gewichtsverlauf, aktiven Medikamenten, Top-3-Verdächtigen inkl. Konfidenz, Spuck-/Kot-Frequenz, Red-Flags und Ereignissen.</p>
-  <div class="lbl">Tier</div><div class="chips">${chip('vpa','all',vp.animal=='all','Alle Tiere')}${CATS.map(c=>achip(c.name,String(vp.animal)==String(c.id),'vpa',String(c.id))).join('')}</div>
+  <div class="lbl">Tier</div><div class="chips">${CATS.map(c=>achip(c.name,String(vp.animal)==String(c.id),'vpa',String(c.id))).join('')}${chip('vpa','all',vp.animal=='all','Alle Tiere')}</div>
   <div class="lbl mt-s">Zeitraum</div><div class="chips">${chip('vpd','30',vp.days==30,'30 Tage')}${chip('vpd','90',vp.days==90,'90 Tage')}</div>
   <button class="btn primary block mt-m" data-a="vpgo">${ico('file',18)} 1-Seiten-Bogen erstellen</button>`);
   return onePagerCard+cardH('Detailbericht zusammenstellen','detailreport',`<p class="muted">Wähle Kategorien, Tiere und Zeitraum. Der Bericht kann als PDF gespeichert, gedruckt oder per E-Mail an die Praxis gesendet werden. Das Alter eines Tieres steht einmal im Tierkopf (Stand: heute).</p>
   <div class="lbl">Kategorien</div><div class="chips">${RPKA().map(([k,l])=>chip('rpk',k,r.k[k],l)).join('')}</div>
   ${anList.length?`<div class="lbl mt-m">Auswertungen im Bericht (Spucken)</div><div class="chips">${anList.map(([k,l])=>chip('rpan',k,r.an[k],l)).join('')}</div>`:''}
-  <div class="lbl mt-m">Tiere</div><div class="chips">${chip('rpall','',all,'Alle Tiere')}${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}</div>
+  <div class="lbl mt-m">Tiere</div><div class="chips">${CATS.map(c=>achip(c.name,!r.x[c.id],'rpa')).join('')}${hasUnk()?chip('rpa','Unbekannt',r.u,'Unbekannt'):''}${chip('rpall','',all,'Alle Tiere')}</div>
   <div class="lbl mt-m">Zeitraum</div><div class="chips">${[7,14,30,90,365].map(d=>chip('rpd',d,!r.cust&&r.days==d,d+' Tage')).join('')}${chip('rpc','',r.cust,'Eigener Zeitraum')}</div>
   ${r.cust?`<div class="grid2 mt-s">${field('Von',`<input type="date" data-b="rp.from" value="${r.from}" max="${td}">`)}${field('Bis',`<input type="date" data-b="rp.to" value="${r.to}" max="${td}">`)}</div>`:`<div class="inl mt-s"><span class="muted">Letzte</span><input type="number" min="1" max="3650" inputmode="numeric" data-b="rp.days" value="${r.days}" style="width:96px"><span class="muted">Tage</span></div>`}
   ${sw('rp.mix','Zeitlich gemischt')}<p class="muted fine">Aus: Kategorien getrennt. An: alle Einträge eines Tieres in zeitlicher Abfolge (Gesundheit bleibt oben).</p>

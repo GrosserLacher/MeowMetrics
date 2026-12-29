@@ -35,6 +35,8 @@ EVENT_TYPES = (
     "vaccination",
     "food_change",
     "stress",
+    "environment",
+    "travel",
     "vet_visit",
     "other",
 )
@@ -45,6 +47,8 @@ EVENT_TYPE_LABELS_DE = {
     "vaccination": "Impfung",
     "food_change": "Futterwechsel",
     "stress": "Stress-Event",
+    "environment": "Umgebung / Alltag",
+    "travel": "Reise / Betreuung",
     "vet_visit": "Tierarztbesuch",
     "other": "Sonstiges",
 }
@@ -55,6 +59,8 @@ EVENT_TYPE_LABELS_EN = {
     "vaccination": "Vaccination",
     "food_change": "Food change",
     "stress": "Stress event",
+    "environment": "Environment / daily life",
+    "travel": "Travel / pet sitting",
     "vet_visit": "Vet visit",
     "other": "Other",
 }
