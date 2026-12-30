@@ -188,7 +188,9 @@ async function server(method, url, json, form) {
 
   await step('Profil voll', 'PUT', '/api/animals/1/profile', { breed: '  Siam  ', color: 'grau', gender_fixed: 'female_spayed',
     lifestyle: 'indoor', chip_number: '123', chip_date: '2021-01-01', chip_location: 'Nacken', markings: 'weiße Pfote',
-    allergies: 'Huhn', conditions: 'x', permanent_meds: 'y', attending_doctor: 'Dr. M', birthday: '2019-03-04' });
+    allergies: 'Huhn', conditions: 'x', permanent_meds: 'y', attending_doctor: 'Dr. M', birthday: '2019-03-04', hero_art: 'cat_tabby' });
+  await step('Profil Header-Tier ungültig', 'PUT', '/api/animals/1/profile', { hero_art: 'unicorn' });
+  await step('Profil Header-Tier none', 'PUT', '/api/animals/1/profile', { hero_art: 'none' });
   await step('Profil Emojis kürzen', 'PUT', '/api/animals/1/profile', { breed: '🐱'.repeat(100) });
   await step('Profil null und leer', 'PUT', '/api/animals/1/profile', { breed: null, color: '', birthday: '' });
   await step('Profil Art Hund', 'PUT', '/api/animals/2/profile', { species: 'dog' });

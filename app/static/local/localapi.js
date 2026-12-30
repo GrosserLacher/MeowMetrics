@@ -19,7 +19,7 @@
   const UNKNOWN = ['Unbekannt', 'Unknown'];
   const TEXT_FIELDS = ['breed', 'color', 'chip_number', 'chip_location', 'markings', 'allergies', 'conditions',
     'permanent_meds', 'attending_doctor'];
-  const PROFILE_COLS = [...TEXT_FIELDS, 'gender_fixed', 'chip_date', 'lifestyle', 'photo'];
+  const PROFILE_COLS = [...TEXT_FIELDS, 'gender_fixed', 'chip_date', 'lifestyle', 'photo', 'hero_art'];
   const LOCAL_USER = { id: 1, username: 'lokal', is_admin: true };
 
   /* ---------- Lesen (q = db oder t einer Transaktion) ---------- */
@@ -302,8 +302,10 @@
   const KINDS = ['food', 'snack', 'drink'];
   const GENDERS = ['', 'female', 'female_spayed', 'male', 'male_neutered'];
   const LIFESTYLES = ['', 'indoor', 'occasional', 'outdoor'];
+  const HERO_ARTS = ['', 'none', 'cat_cream', 'cat_black', 'cat_tabby', 'cat_orange', 'cat_gray_white', 'cat_snow_lynx',
+    'cat_spotted_brown', 'dog_golden', 'dog_bw', 'dog_choco', 'dog_gw'];
   const PROFILE_ORDER = ['species', 'birthday', 'breed', 'gender_fixed', 'lifestyle', 'color', 'chip_number',
-    'chip_date', 'chip_location', 'markings', 'allergies', 'conditions', 'permanent_meds', 'attending_doctor', 'vet_clinic_id'];
+    'chip_date', 'chip_location', 'markings', 'allergies', 'conditions', 'permanent_meds', 'attending_doctor', 'vet_clinic_id', 'hero_art'];
   const LIMITS = { breed: 80, color: 80, chip_number: 40, chip_location: 80, markings: 300, allergies: 2000,
     conditions: 2000, permanent_meds: 2000, attending_doctor: 120 };
 
@@ -1088,6 +1090,7 @@
         else if (k === 'birthday') val = cleanBirthday(val);
         else if (k === 'gender_fixed') { if (!GENDERS.includes(val)) throw new HttpError(400, 'Geschlecht ungültig'); }
         else if (k === 'lifestyle') { if (!LIFESTYLES.includes(val)) throw new HttpError(400, 'Lebensart ungültig'); }
+        else if (k === 'hero_art') { if (!HERO_ARTS.includes(val)) throw new HttpError(400, 'Header-Tier ungültig'); }
         else if (k === 'chip_date') {
           if (val) {
             if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) throw new HttpError(400, 'Datum ungültig');

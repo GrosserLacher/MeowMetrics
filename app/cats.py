@@ -41,7 +41,9 @@ TEXT_FIELDS = {"breed": 80, "color": 80, "chip_number": 40, "chip_location": 80,
                "allergies": 2000, "conditions": 2000, "permanent_meds": 2000, "attending_doctor": 120}
 GENDERS = ("", "female", "female_spayed", "male", "male_neutered")
 LIFESTYLES = ("", "indoor", "occasional", "outdoor")   # Hauskatze / Hauskatze mit gelegentlichem Freigang / Freigänger (nur Katzen)
-COLUMNS = list(TEXT_FIELDS) + ["gender_fixed", "chip_date", "lifestyle", "photo"]
+HERO_ARTS = ("", "none", "cat_cream", "cat_black", "cat_tabby", "cat_orange", "cat_gray_white", "cat_snow_lynx",
+             "cat_spotted_brown", "dog_golden", "dog_bw", "dog_choco", "dog_gw")
+COLUMNS = list(TEXT_FIELDS) + ["gender_fixed", "chip_date", "lifestyle", "photo", "hero_art"]
 
 
 def _db():
@@ -77,6 +79,7 @@ class Profile(BaseModel):
     permanent_meds: Optional[str] = None
     attending_doctor: Optional[str] = None
     vet_clinic_id: Optional[Union[int, str]] = None   # Praxis aus dem Adressbuch (leer = keine)
+    hero_art: Optional[str] = None
 
 
 class SortIn(BaseModel):
@@ -133,6 +136,9 @@ def update_profile(aid: int, data: Profile):
         elif key == "lifestyle":
             if val not in LIFESTYLES:
                 raise HTTPException(status_code=400, detail="Lebensart ungültig")
+        elif key == "hero_art":
+            if val not in HERO_ARTS:
+                raise HTTPException(status_code=400, detail="Header-Tier ungültig")
         elif key == "chip_date":
             if val:
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):

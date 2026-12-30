@@ -66,13 +66,16 @@ function redFlagBanner(){
   </section>`;
 }
 function vToday(){
-  const h=new Date().getHours(),k=h<5||h>=22?'n':h<11?'m':h<17?'d':'e',G={m:'Guten Morgen!',d:'Hallo, schön dich zu sehen!',e:'Guten Abend!',n:'Noch wach?'};
+  const sc=typeof heroScene=='function'?heroScene():{cls:'hero',html:'',date:new Date(),previewKey:''};
+  const h=(sc.date||new Date()).getHours(),k=h<5||h>=22?'n':h<11?'m':h<17?'d':'e',G={m:'Guten Morgen!',d:'Hallo, schön dich zu sehen!',e:'Guten Abend!',n:'Noch wach?'};
   const lv=[...V].sort((a,b)=>b.ts-a.ts)[0],ds=dayStart(),fedToday=B.some(b=>b.ts>=ds&&b.kind!='drink');
   let sub=CATS.map(c=>c.name).join(' · ')+' — euer Futter-Tagebuch';
-  if(ft('vomit')&&lv&&rel(lv)&&Date.now()-lv.ts<24*H)sub=`Letztes Spucken: ${lv.cat}, ${fmt(lv.ts)} – wir behalten es im Blick`;
+  if(sc.isBirthday&&sc.bdayPet&&sc.bdayPet.name)sub=`Alles Gute zum Geburtstag, ${sc.bdayPet.name}!`;
+  else if(ft('vomit')&&lv&&rel(lv)&&Date.now()-lv.ts<24*H)sub=`Letztes Spucken: ${lv.cat}, ${fmt(lv.ts)} – wir behalten es im Blick`;
   else if((ft('food')||ft('snack'))&&CATS.length&&!fedToday)sub='Heute noch keine Mahlzeit erfasst';
   const lastF=[...B].filter(x=>x.kind=='food').sort((a,b)=>b.ts-a.ts)[0],due=dueItems();
-  let o=`<header class="hero"><div><h1>${G[k]}</h1><p>${esc(sub)}</p><div class="avs">${CATS.map(c=>av(c)).join('')}</div></div></header>`;
+  const prevReset=sc.previewKey?`<button type="button" class="chip sm hero-prev-pill" data-a="hprev" data-v="">Vorschau aktiv · Zurücksetzen</button>`:'';
+  let o=`<header class="${sc.cls}"><div class="hero-body"><h1>${G[k]}</h1><p>${esc(sub)}</p><div class="avs">${CATS.map(c=>av(c)).join('')}</div>${prevReset}</div>${sc.html}</header>`;
   if(!CATS.length)return o+card('Willkommen',empty('paw','Noch kein Tier','Lege dein erstes Tier an, dann kannst du loslegen.',`<button class="btn primary" data-a="newpet">${ico('plus',18)} Tier anlegen</button>`));
   o+=`<button class="btn primary big block cta" data-a="addmenu">${ico('plus',22)} Aktion starten</button>`;
   const q=[];
