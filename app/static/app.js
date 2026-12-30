@@ -40,21 +40,22 @@ function render(){
   const tabs=navTabs();
   $('#top').innerHTML=`<div class="topbar"><div class="brand">${S.tab=='today'?`<span class="logo">${ico('paw',18)}</span><b>${esc(window.APP_NAME||'')}</b>`:`<b>${SUBTITLE[S.tab]}</b>`}</div><div class="row nowrap">${syncBadge()}${iconBtn('togtheme','theme','Hell/Dunkel wechseln')}<button class="ib txt" data-a="lang" aria-label="Sprache">${LANG.toUpperCase()}</button></div></div>`;
   const a=$('#app');
-  const art=S.tab=='today'?heroArt():'none';
-  a.style.setProperty('--catimg',art);
+  const hs=typeof heroScene=='function'?heroScene():{hasArt:false,petArtUri:'none',snowActive:false};
+  if(typeof syncSnowOverlay=='function')syncSnowOverlay(hs.snowActive);
+  a.style.setProperty('--catimg',S.tab=='today'?hs.petArtUri:'none');
   const mainVk=[S.tab,S.pet,S.more,!!S.np].join('|');
   const subVk=[S.hist,S.pt,S.invTab,S.ck].join('|');
   const mainChanged=mainVk!==LAST_MAIN_VK,subChanged=!mainChanged&&subVk!==LAST_SUB_VK;
   LAST_MAIN_VK=mainVk;LAST_SUB_VK=subVk;
   const html={today:vToday,hist:vHist,pets:vPets,more:vMore}[S.tab]();
-  const baseCls=(S.tab=='today'&&art=='none'?'nocat ':'')+'view';
+  const baseCls=(S.tab=='today'&&!hs.hasArt?'nocat ':'')+'view';
   if(html!==LAST_APP_HTML||mainChanged||subChanged){
     LAST_APP_HTML=html;
     if(mainChanged&&a.classList.contains('anim')){a.classList.remove('anim');void a.offsetWidth}
     a.className=baseCls+(mainChanged?' anim':'');
     a.innerHTML=html;
     if(subChanged){const sv=a.querySelector('.subview');if(sv)sv.classList.add('anim')}
-    $$('.cpv').forEach(e=>{const x=ART[+e.dataset.i];if(x&&x[1])e.style.backgroundImage=x[1](e.dataset.s)});
+    $$('.cpv').forEach(e=>{const x=e.dataset.k&&typeof heroArtInfo=='function'?heroArtInfo(e.dataset.k):ART[+e.dataset.i];const fn=x&&(x.fn||x[1]);if(fn)e.style.backgroundImage=fn(e.dataset.s||'wake')});
   }else{
     a.className=baseCls;
     const sv=a.querySelector('.subview.anim');if(sv)sv.classList.remove('anim');

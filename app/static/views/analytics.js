@@ -186,6 +186,13 @@ const AN_INFO = {
       'Änderungen am Namen oder der Reihenfolge gelten sofort überall in der App; das Alter wird automatisch aus dem Geburtstag berechnet.'
     ]
   },
+  pet_hero: {
+    title: 'Header-Tier',
+    lines: [
+      'Legt den illustrierten Avatar dieses Tieres für das Begrüßungsbanner der Startseite fest (morgens, tagsüber, abends, nachts).',
+      'Beim Öffnen der App wechselt die Startseite zufällig zwischen allen Tieren mit gewähltem Avatar. Am Tiergeburtstag erscheint automatisch das Geburtstagstier mit einem Geschenk.'
+    ]
+  },
   pet_ident: {
     title: 'Identifikation',
     lines: [

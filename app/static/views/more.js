@@ -237,15 +237,36 @@ const mkP=(name,a,hl,h2l,ad,oad,hd,h2d)=>({name,light:{...NL,acc:a,hg1:hl,hg2:h2
 const PRESETS=[{name:'Standard (warm)',sw:'#c8563a'},mkP('Material Violett','#6750a4','#eaddff','#e8def8','#d0bcff','#381e72','#4f378b','#4a4458'),mkP('Material Blau','#1a73e8','#d3e3fd','#c2e7ff','#a8c7fa','#062e6f','#0842a0','#004a77'),mkP('Material Grün','#1e8e3e','#c4eed0','#d3e8d3','#6dd58c','#0a3818','#0f5223','#1d4b2c'),mkP('Material Türkis','#00696b','#9cf1f2','#cce8e7','#4cdada','#003737','#004f50','#324b4b'),mkP('Material Orange','#9a4600','#ffdcc2','#ffe1c4','#ffb784','#4f2500','#733600','#5b4235'),mkP('Material Rot','#b3261e','#ffdad6','#f9dedc','#ffb4ab','#690005','#93000a','#5c3f3d'),mkP('Material Rosa','#984061','#ffd9e2','#fde0e8','#ffb1c8','#5e1133','#7b2949','#5b3f45'),mkP('Material Graphit','#455a64','#cfd8dc','#eceff1','#b0bec5','#263238','#37474f','#455a64')];
 A.preset=d=>{const p=PRESETS[+d.v];if(p.light){PREFS.ui.light={...p.light};PREFS.ui.dark={...p.dark}}else{delete PREFS.ui.light;delete PREFS.ui.dark}PREFS.ui.preset=p.name;delete PREFS.ui.tc;applyTheme();savePrefs()};
 const hexc=x=>{x=(x||'').trim();return/^#[0-9a-f]{6}$/i.test(x)?x:'#888888'};
-const hpvIdx=()=>{const sel=PREFS.ui.hs&&PREFS.ui.hs.length?PREFS.ui.hs:[PREFS.ui.cat||0];return S.hpv!=null&&ART[S.hpv]?S.hpv:sel[0]};
-function vLook(){const U=PREFS.ui,th=PREFS.theme||'auto',dk=isDark(),cs=getComputedStyle(document.documentElement),on=i=>(U.hs||[U.cat||0]).includes(i),pi=hpvIdx();
-  const rg=(a,b)=>Array.from({length:b-a},(_,k)=>chip('hs',a+k,on(a+k),ART[a+k][0])).join('');
+const heroPrevDesc=sc=>{
+  if(!sc)return '';
+  const bits=[];
+  if(sc.isNye)bits.push('Silvester (31.12.) · Feuerwerk ohne Tier');
+  else{
+    if(sc.stockingDay)bits.push(`Adventssocke #${sc.stockingDay}`);
+    if(sc.showTree)bits.push(`Christbaum (${sc.treeStage}/14 Schmuck)`);
+    if(sc.hasTreeGifts)bits.push(`Geschenke am ${sc.giftDay}.12.`);
+    if(sc.isBirthday)bits.push(`Tiergeburtstag${sc.bdayPet&&sc.bdayPet.name?' ('+sc.bdayPet.name+')':''} + Geschenk`);
+  }
+  if(sc.snowActive)bits.push('Schneefall aktiv');
+  return bits.length?bits.join(' · '):'Normaler Tag (kein aktives Saison-Event)';
+};
+function vLook(){const U=PREFS.ui,th=PREFS.theme||'auto',dk=isDark(),cs=getComputedStyle(document.documentElement);
   const fs=(k,L,d,t)=>`<label class="cp"><span>${t}</span><select data-e="font" data-k="${k}">${L.map(n=>`<option ${(U[k]||d)==n?'selected':''}>${n}</option>`).join('')}</select></label>`;
   const swModes=[['split','Rechts/Links getrennt'],['drawer','Beide Aktionen per Linkswisch'],['off','Aus (nur 3-Punkte-Menü)']];
   const swOpts=[['edit','Bearbeiten'],['del','Löschen'],['none','Aus']];
   const swSel=(ek,cur,lbl,opts)=>`<label class="cp"><span>${lbl}</span><select data-e="${ek}">${opts.map(([v,l])=>`<option value="${v}" ${cur==v?'selected':''}>${l}</option>`).join('')}</select></label>`;
   const swM=typeof swipeMode=='function'?swipeMode():'split';
   const swR=typeof swipeAct=='function'?swipeAct('right'):'edit',swL=typeof swipeAct=='function'?swipeAct('left'):'del';
+  const anyPetHero=CATS.some(c=>typeof petHeroKey=='function'&&petHeroKey(c)&&petHeroKey(c)!=='none');
+  const petHeroRows=CATS.map(c=>{
+    const hk=typeof petHeroKey=='function'?petHeroKey(c):'';
+    const hi=typeof heroArtInfo=='function'?heroArtInfo(hk):null;
+    const thumb=(hi&&hi.fn)?`<span class="cpv cpv-sm" data-k="${hk}" data-s="wake"></span>`:av(c);
+    const lbl=hk==='none'?'Ausgeblendet':(hi?hi.name:'Noch nicht gewählt');
+    return`<div class="li link" data-a="openpet" data-id="${c.id}">${thumb}<span class="grow"><b>${esc(c.name)}</b><small class="muted">${esc(lbl)}</small></span>${ico('chev',16)}</div>`;
+  }).join('');
+  const prevSc=typeof heroScene=='function'?heroScene({preview:S.heroPrev||''}):null;
+  const gd=typeof seasonalGiftDay=='function'?seasonalGiftDay():24;
   return card('Erscheinungsbild',`${seg([['auto','Automatisch','theme'],['light','Hell','theme'],['dark','Dunkel','theme']],th,'theme')}<p class="muted" style="margin:0">Du bearbeitest gerade den <b>${dk?'Dunkelmodus':'Hellmodus'}</b>. Beide Modi haben getrennte Farben.</p>`)+
   (APPSHELL?'':card('Navigation',`${seg([['','Automatisch'],['web','Seitenleiste'],['pwa','Untere Leiste']],U.view||'','view')}<p class="muted fine">Automatisch: im Browser als Seitenleiste, in der installierten App als untere Leiste.</p>`))+
   card('Farbthemen',`<p class="muted">Wähle ein Farbthema (angelehnt an Material Design). Darunter kannst du jede Farbe weiter individuell anpassen.</p><div class="chips">${PRESETS.map((p,i)=>`<button type="button" class="chip ${(U.preset||'Standard (warm)')==p.name?'on':''}" data-a="preset" data-v="${i}"><i class="sdot" style="background:${p.sw||p.light.acc}"></i>${p.name}</button>`).join('')}</div>${U.preset=='custom'?'<p class="muted fine">Eigene Anpassung aktiv.</p>':''}`)+
@@ -254,8 +275,13 @@ function vLook(){const U=PREFS.ui,th=PREFS.theme||'auto',dk=isDark(),cs=getCompu
   card('Sprache',`<p class="muted">Sprache der Oberfläche und der Exporte.</p><div class="chips">${Object.entries((window.I18N||{}).languages||{de:'Deutsch'}).map(([k,n])=>chip('setlang',k,LANG==k,esc(n))).join('')}</div>`)+
   card('Eingabe',swc('data-e="pall"','Alle Tiere beim Füttern vorauswählen',PREFS.autoAll!==0&&PREFS.autoAll!==false)+swc('data-e="prskip"','Bei „Wie zuletzt füttern“ die Bewertung abfragen',!PREFS.repeatSkip,'Aus: Die Bewertungen der letzten Fütterung werden 1:1 übernommen')+swSel('swm',swM,'Wischgesten (Verlauf)',swModes)+(swM==='split'?swSel('swr',swR,'Nach rechts wischen (Verlauf)',swOpts)+swSel('swl',swL,'Nach links wischen (Verlauf)',swOpts):''))+
   card('Tierbilder',swc('data-e="pphoto"','Tierfotos statt Avatare verwenden',!!PREFS.photoAv,'Zeigt das Foto überall dort, wo sonst der Avatar mit Initiale steht (sofern ein Foto hinterlegt ist)'))+
-  card('Header-Tier',`<p class="muted">Wähle ein oder mehrere Tiere für die Startseite. Beim Öffnen wechselt die App zufällig zwischen ihnen. Tippe ein Tier an, um die Vorschau zu sehen.</p><div class="lbl">Katze</div><div class="chips">${rg(0,CATD.length)}</div><div class="lbl" style="margin-top:12px">Hund</div><div class="chips">${rg(CATD.length,CATD.length+DOGD.length)}</div><div class="lbl" style="margin-top:12px">Ohne Tier</div><div class="chips">${chip('hs',ART.length-1,on(ART.length-1),'Keine')}</div>
-  ${ART[pi]&&ART[pi][1]?`<div class="cpvs">${[['sleepy','Morgens'],['wake','Tagsüber'],['happy','Abends'],['sleep','Nachts']].map(([s,l])=>`<div class="cpvw"><div class="cpv" data-i="${pi}" data-s="${s}"></div>${l}</div>`).join('')}</div>`:''}`)+
+  card('Header-Tier',`<p class="muted">Die Avatare werden unter dem jeweiligen Tier im Profil ausgewählt. Beim Öffnen wechselt die Startseite zufällig zwischen den zugewiesenen Tieren.</p>${swc('data-e="pherooff"','Header-Tier auf der Startseite anzeigen',!U.heroOff)}${CATS.length?`<div class="rows mt-s">${petHeroRows}</div>`:'<p class="muted fine">Noch kein Tier angelegt – der Avatar lässt sich nach dem Anlegen direkt im Tier-Profil wählen.</p>'}${CATS.length&&!anyPetHero?'<p class="muted fine">Tipp: Tippe oben auf ein Tier, um seinen Avatar für die Startseite und seinen Geburtstag festzulegen.</p>':''}`)+
+  card('Jahreszeitliche Events',`${swc('data-e="pseason"','Jahreszeitliche Dekorationen & Events',U.seasonal!==false,'Adventssocke ab 1. Dez., wachsender Christbaum ab 2. Advent, Silvester-Feuerwerk & Tiergeburtstag')}${swc('data-e="psnow"','Schneefall im Dezember',U.snow!==false,'Leiser Schneefall über der App von Mitte bis Ende Dezember (pausiert bei „Bewegung reduzieren“)')}
+  <div class="lbl mt-s">Geschenke unter dem Christbaum am</div><div class="chips">${chip('giftday','24',gd===24,'24. Dezember')}${chip('giftday','25',gd===25,'25. Dezember')}</div>
+  <p class="muted fine">Am Folgetag verschwinden die Geschenke automatisch wieder.</p>
+  <div class="lbl mt-m">Event-Vorschau</div><div class="chips">${(typeof HERO_PREVIEWS!=='undefined'?HERO_PREVIEWS:[]).map(([k,l])=>chip('hprev',k,(S.heroPrev||'')===k,l)).join('')}</div>
+  ${prevSc?`<div class="hero-prev-box"><div class="${prevSc.cls} hero-mini"><div class="hero-body"><b>Vorschau</b><small>${esc(heroPrevDesc(prevSc))}</small></div>${prevSc.html}</div></div>`:''}
+  <p class="muted fine">Eine gewählte Vorschau gilt bis zum Zurücksetzen auf „Echtes Datum“ auch live auf der Startseite.</p>`)+
   `<button class="btn ghost block" data-a="dreset">Design zurücksetzen</button>`}
 A.theme=d=>{PREFS.theme=d.v;applyTheme();savePrefs()};
 A.view=d=>{if(d.v)PREFS.ui.view=d.v;else delete PREFS.ui.view;applyTheme();savePrefs()};
@@ -263,7 +289,9 @@ A.togtheme=()=>{PREFS.theme=isDark()?'light':'dark';applyTheme();savePrefs()};
 A.dreset=()=>{['light','dark','fh','fb','fs','tc','preset'].forEach(k=>delete PREFS.ui[k]);applyTheme();savePrefs();toast('Design zurückgesetzt')};
 A.setlang=d=>{setLang(d.v)};
 A.hs=d=>{const i=+d.v;S.hpv=i;const s=new Set(PREFS.ui.hs||[PREFS.ui.cat||0]);if(s.has(i)){if(s.size>1)s.delete(i)}else s.add(i);PREFS.ui.hs=[...s];HI=null;savePrefs()};
-Object.assign(E,{font:t=>{PREFS.ui[t.dataset.k]=t.value;applyTheme();savePrefs()},pphoto:t=>{PREFS.photoAv=t.checked?1:0;savePrefs()},prskip:t=>{PREFS.repeatSkip=t.checked?0:1;savePrefs()},swm:t=>{PREFS.swipeMode=t.value;savePrefs()},swr:t=>{PREFS.swipeRight=t.value;savePrefs()},swl:t=>{PREFS.swipeLeft=t.value;savePrefs()}});
+A.giftday=d=>{PREFS.ui.giftDay=Number(d.v)===25?25:24;savePrefs()};
+A.hprev=d=>{S.heroPrev=d.v||'';HI_PET=null};
+Object.assign(E,{font:t=>{PREFS.ui[t.dataset.k]=t.value;applyTheme();savePrefs()},pphoto:t=>{PREFS.photoAv=t.checked?1:0;savePrefs()},prskip:t=>{PREFS.repeatSkip=t.checked?0:1;savePrefs()},pherooff:t=>{PREFS.ui.heroOff=t.checked?0:1;HI=null;HI_PET=null;savePrefs()},pseason:t=>{PREFS.ui.seasonal=t.checked;savePrefs()},psnow:t=>{PREFS.ui.snow=t.checked;savePrefs()},swm:t=>{PREFS.swipeMode=t.value;savePrefs()},swr:t=>{PREFS.swipeRight=t.value;savePrefs()},swl:t=>{PREFS.swipeLeft=t.value;savePrefs()}});
 
 /* ---------- Backup & Konto ---------- */
 function vBackup(){if(BACKEND.local)return card('Sicherung',`<p class="muted">Deine Daten liegen nur auf diesem Gerät. Die Sicherung ist eine ZIP-Datei mit allen Einträgen und Fotos. Bewahre sie außerhalb des Geräts auf (Teilen-Dialog).</p><button class="btn primary block" data-a="dbdump">${ico('download',18)} Sicherung erstellen</button><button class="btn ghost block" style="margin-top:10px" data-a="dbmerge">${ico('repeat',18)} Sicherung zusammenführen</button><button class="btn ghost block" style="margin-top:10px" data-a="dbrestore">${ico('repeat',18)} Sicherung wiederherstellen (alles ersetzen)</button>`)+card('Export',`<p class="muted">Alle Fütterungen als CSV (Semikolon-getrennt, direkt in Excel nutzbar).</p><button class="btn ghost block" data-a="expCsv">${ico('download',18)} CSV exportieren</button><button class="btn ghost block" style="margin-top:8px" data-a="expAll">${ico('download',18)} Alles als CSV-ZIP exportieren</button>`)+(typeof vLink=='function'?vLink():'');return card('Datensicherung',`<p class="muted">Lädt eine vollständige Sicherung der Datenbank (.db) herunter: Tiere, Einträge, Gesundheitsdaten, Einstellungen und Benutzerkonten. Hochgeladene Fotos liegen im Ordner data/uploads und werden separat gesichert.</p>${ME&&ME.is_admin?`<button class="btn primary block" data-a="dbdump">${ico('download',18)} Datenbank sichern</button>`:'<p class="muted">Die Datensicherung ist nur für Administratoren verfügbar.</p>'}`)+

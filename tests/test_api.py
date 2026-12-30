@@ -177,3 +177,17 @@ def test_cors_is_off_by_default_and_works_when_enabled(tmp_path):
     assert on[0].startswith("200 https://localhost"), on
     assert "authorization" in on[0].lower()
     assert on[1] == "200 https://localhost", on
+
+
+def test_animal_profile_hero_art(client):
+    aid = client.post("/api/animals", json={"name": "HeroKatze", "species": "cat"}).json()["id"]
+    assert client.put(f"/api/animals/{aid}/profile", json={"hero_art": "cat_tabby"}).status_code == 200
+    profs = client.get("/api/animals/profiles").json()
+    me = next(p for p in profs if p["id"] == aid)
+    assert me["hero_art"] == "cat_tabby"
+    assert client.put(f"/api/animals/{aid}/profile", json={"hero_art": "none"}).status_code == 200
+    assert next(p for p in client.get("/api/animals/profiles").json() if p["id"] == aid)["hero_art"] == "none"
+    assert client.put(f"/api/animals/{aid}/profile", json={"hero_art": ""}).status_code == 200
+    assert next(p for p in client.get("/api/animals/profiles").json() if p["id"] == aid)["hero_art"] == ""
+    assert client.put(f"/api/animals/{aid}/profile", json={"hero_art": "invalid_art"}).status_code == 400
+

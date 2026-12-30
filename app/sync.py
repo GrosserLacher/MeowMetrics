@@ -67,7 +67,7 @@ REGISTRY: List[Spec] = [
     Spec("vet_clinics", ["name", "address", "phone", "email"]),
     Spec("cats", ["name", "species", "sort", "birthday", "breed", "gender_fixed", "color", "chip_number", "chip_date",
                   "chip_location", "markings", "allergies", "conditions", "permanent_meds", "attending_doctor",
-                  "lifestyle", "photo", "vet_clinic_id"], refs={"vet_clinic_id": "vet_clinics"}),
+                  "lifestyle", "photo", "hero_art", "vet_clinic_id"], refs={"vet_clinic_id": "vet_clinics"}),
     Spec("manufacturers", ["name", "kind", "default_amount_h"],
          uid_expr="CASE WHEN {n}name = 'Standard' AND {n}kind = 'drink' THEN 'man:drink:Standard' "
                   "WHEN {n}kind = 'food' AND {n}name IN ('MAC''s', 'Mjamjam', 'Catz Finefood', 'Animonda Carny') "
