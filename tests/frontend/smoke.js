@@ -248,11 +248,11 @@ let fails=0;const ok=(c,m)=>{console.log((c?'  OK  ':' FEHL ')+m);if(!c)fails++}
   // Swipe-Einstellungen & Menüleisten-Farbe unter Mehr -> Darstellung und Bedienung
   w.eval('S.tab="more";S.more="";render()');await wait(20);
   ok($('#app').textContent.includes('Darstellung und Bedienung')&&ev('L10N.en["Darstellung und Bedienung"]')==='Appearance & Controls','Darstellung wurde zu "Darstellung und Bedienung" (EN: Appearance & Controls) umbenannt');
-  w.eval('PREFS.swipeMode="split";S.tab="more";S.more="look";render()');await wait(20);
+  w.eval('PREFS.swipeMode="split";S.tab="more";S.more="look";S.mOpen={look_colors:true,look_input:true};render()');await wait(20);
   ok(!!$('#app input[data-col="nav"]')&&!!$('#app select[data-e="swm"]')&&!!$('#app select[data-e="swr"]')&&!!$('#app select[data-e="swl"]'),'Darstellung und Bedienung zeigt Menüleisten-Farbe + Wischmodus + Rechts-/Links-Auswahl');
   w.eval('PREFS.swipeMode="drawer";render()');await wait(20);
   ok(!!$('#app select[data-e="swm"]')&&!$('#app select[data-e="swr"]')&&!$('#app select[data-e="swl"]'),'Im Modus drawer werden Rechts-/Links-Unterauswahlen ausgeblendet');
-  w.eval('delete PREFS.swipeMode;S.tab="more";S.more="features";S.ftOpen={g0:true};render()');await wait(20);
+  w.eval('delete PREFS.swipeMode;S.mOpen={};S.tab="more";S.more="features";S.ftOpen={g0:true};render()');await wait(20);
   ok(!!$('#app input[data-e="ft"][data-k="dry_food_always"]')&&!$('#app input[data-e="ft"][data-k="dry_food_always"]').checked,'Trockenfutter-Option unter Füttern vorhanden und standardmäßig aus');
   ok(!!$('#app [data-a="wzopen"]'),'Mehr -> Funktionen bietet Button zum Neustart des Einrichtungs-Assistenten');
   $('#app [data-a="wzopen"]').click();await wait(20);

@@ -189,8 +189,161 @@ const AN_INFO = {
   pet_hero: {
     title: 'Header-Tier',
     lines: [
-      'Legt den illustrierten Avatar dieses Tieres für das Begrüßungsbanner der Startseite fest (morgens, tagsüber, abends, nachts).',
-      'Beim Öffnen der App wechselt die Startseite zufällig zwischen allen Tieren mit gewähltem Avatar. Am Tiergeburtstag erscheint automatisch das Geburtstagstier mit einem Geschenk.'
+      'Legt für jedes angelegte Tier den illustrierten Avatar im Begrüßungsbanner der Startseite fest (morgens, tagsüber, abends, nachts).',
+      'An normalen Tagen wechselt die Startseite zufällig zwischen den zugewiesenen Tieren. Am Tiergeburtstag steht das Geburtstagstier mit Geschenk im Vordergrund und die übrigen Tiere im Hintergrund; an Weihnachten versammeln sich alle Tiere um den Christbaum. Tiere mit „Keine“ bleiben komplett ausgeblendet.'
+    ]
+  },
+  look_theme: {
+    title: 'Erscheinungsbild',
+    lines: [
+      'Schaltet zwischen automatischem System-Modus, hellem und dunklem Design um.',
+      'Hell- und Dunkelmodus speichern jeweils eigene Farbpaletten pro Benutzerkonto.'
+    ]
+  },
+  look_nav: {
+    title: 'Navigation',
+    lines: [
+      'Steuert im Browser, ob die Hauptnavigation als kompakte Seitenleiste oder als untere App-Leiste erscheint.',
+      'Bei „Automatisch“ wählt die App im Browser die Seitenleiste und als installierte PWA die untere Leiste.'
+    ]
+  },
+  look_presets: {
+    title: 'Farbthemen',
+    lines: [
+      'Bietet aufeinander abgestimmte Farbthemen für Hell- und Dunkelmodus als Ausgangsbasis.',
+      'Alle Farben lassen sich danach im Bereich „Farben“ einzeln weiter anpassen.'
+    ]
+  },
+  look_colors: {
+    title: 'Farben',
+    lines: [
+      'Passt einzelne Design-Farben (Hintergrund, Karten, Menüleiste, Text, Akzent, Bewertungen und Statusleiste) direkt für den gerade aktiven Modus an.',
+      'Die Änderungen gelten nur für dein eigenes Benutzerkonto.'
+    ]
+  },
+  look_font: {
+    title: 'Schrift',
+    lines: [
+      'Wählt Schriftarten für Überschriften und Fließtext sowie die Grundschriftgröße (13–19 px) für bessere Lesbarkeit.'
+    ]
+  },
+  look_lang: {
+    title: 'Sprache',
+    lines: [
+      'Stellt die Sprache der gesamten Oberfläche sowie der CSV- und PDF-Exporte sofort um (Deutsch / English).'
+    ]
+  },
+  look_input: {
+    title: 'Eingabe',
+    lines: [
+      'Konfiguriert die Tier-Vorauswahl beim Füttern, das Verhalten von „Wie zuletzt füttern“ sowie die Wischgesten im Tagebuch.',
+      'Wer keine Wischgesten möchte, kann sie hier auf „Aus“ stellen und ausschließlich das 3-Punkte-Menü nutzen.'
+    ]
+  },
+  look_photos: {
+    title: 'Tierbilder',
+    lines: [
+      'Wenn aktiv, werden hinterlegte Tierfotos überall anstelle der farbigen Initialen-Avatare angezeigt (z. B. Startseite, Chips und Tagebuch).'
+    ]
+  },
+  look_hero: {
+    title: 'Header-Tier',
+    lines: [
+      'Hier weist du jedem angelegten Tier direkt seinen illustrierten Avatar für die Startseite zu (je nach Tierart Katze oder Hund, oder „Keine“ zum Ausblenden).',
+      'An normalen Tagen wechselt der Header zufällig zwischen den aktiven Tieren. Am Tiergeburtstag steht das Geburtstagstier mit Geschenk im Vordergrund und die anderen im Hintergrund; an Weihnachten versammeln sich alle Tiere um den Christbaum.'
+    ]
+  },
+  look_seasonal: {
+    title: 'Jahreszeitliche Events',
+    lines: [
+      'Steuert die jahreszeitlichen Szenen im Header (Adventssocke ab 1. Dez., täglich wachsender Christbaum ab 2. Advent, Tiere um den Baum an Weihnachten, Geschenke am 24. oder 25.12., Silvester-Feuerwerk ohne Tier, Geburtstagsgeschenk) sowie den Dezember-Schneefall.',
+      'Über die Event-Vorschau kannst du alle Zustände jederzeit live testen und wieder auf das echte Datum zurücksetzen.'
+    ]
+  },
+  push_web: {
+    title: 'Push-Benachrichtigungen',
+    lines: [
+      'Sendet Web-Push-Erinnerungen (VAPID) bei ausbleibender Fütterung, Geburtstagen, fälligen Impfungen, Behandlungsintervallen, knappen Vorräten und roten Warnsignalen.',
+      'Erfordert HTTPS und eine erteilte Benachrichtigungs-Berechtigung im Browser bzw. der installierten PWA.'
+    ]
+  },
+  push_local: {
+    title: 'Erinnerungen auf diesem Gerät',
+    lines: [
+      'Plant lokale Android-Benachrichtigungen direkt auf dem Gerät – ganz ohne Google-Dienste oder externen Push-Server.',
+      'Nach jeder Datenänderung und jedem Server-Abgleich werden die Alarme automatisch neu berechnet.'
+    ]
+  },
+  push_test: {
+    title: 'Testbenachrichtigung',
+    lines: [
+      'Löst nach wenigen Sekunden eine Beispiel-Benachrichtigung je Kategorie aus, um Berechtigungen und Ton/Anzeige zu prüfen.'
+    ]
+  },
+  push_hints: {
+    title: 'Hinweise zu Erinnerungen',
+    lines: [
+      'Enthält Tipps zur Android-Akku-Optimierung und erklärt, wann geplante Erinnerungen automatisch aktualisiert werden.'
+    ]
+  },
+  bak_db: {
+    title: 'Datensicherung',
+    lines: [
+      'Erstellt eine konsistente Sicherung aller Daten (auf dem Server als SQLite-.db für Admins; im Lokalmodus als vollständiges ZIP inkl. Fotos mit Zusammenführen- und Wiederherstellen-Option).'
+    ]
+  },
+  bak_export: {
+    title: 'Export',
+    lines: [
+      'Exportiert Fütterungen als Excel-kompatible CSV-Datei oder sämtliche Bereiche (Tiere, Vorfälle, Medikamente, Messwerte, Impfungen, Behandlungen) gebündelt als CSV-ZIP.'
+    ]
+  },
+  bak_sync: {
+    title: 'Synchronisation',
+    lines: [
+      'Zeigt den Verbindungsstatus sowie offline zwischengespeicherte Einträge und erlaubt einen sofortigen manuellen Abgleich mit dem Server.'
+    ]
+  },
+  bak_pending: {
+    title: 'Wartet auf Synchronisation',
+    lines: [
+      'Listet Einträge auf, die offline erfasst wurden und beim nächsten Serverkontakt automatisch übertragen werden. Nicht mehr benötigte Einträge lassen sich hier verwerfen.'
+    ]
+  },
+  bak_link: {
+    title: 'Server-Verbindung',
+    lines: [
+      'Verknüpft eine lokale Android-Datenbank optional mit einem MeowMetrics-Server für bidirektionalen HLC-Abgleich (Zusammenführen, Hochladen oder Herunterladen).'
+    ]
+  },
+  acc_local: {
+    title: 'Lokaler Modus',
+    lines: [
+      'Alle Daten werden ausschließlich lokal auf diesem Gerät gespeichert – ohne Benutzerkonto. Über „Zur Moduswahl“ kannst du jederzeit wieder in den Server-Modus wechseln.'
+    ]
+  },
+  acc_me: {
+    title: 'Konto',
+    lines: [
+      'Zeigt den aktuell angemeldeten Benutzer und erlaubt das Abmelden (in der Android-App zusätzlich den Serverwechsel).'
+    ]
+  },
+  acc_pw: {
+    title: 'Passwort ändern',
+    lines: [
+      'Ändert dein Anmeldepasswort (mindestens 8 Zeichen). Aus Sicherheitsgründen werden alle anderen angemeldeten Geräte sowie der Foto-Schlüssel dabei zurückgesetzt.'
+    ]
+  },
+  acc_users: {
+    title: 'Benutzer verwalten',
+    lines: [
+      'Ermöglicht Administratoren, Haushaltsmitglieder umzubenennen, Passwörter zurückzusetzen, Admin-Rechte zu vergeben oder Konten zu entfernen (bestehende Einträge bleiben erhalten).'
+    ]
+  },
+  acc_add: {
+    title: 'Neuen Benutzer anlegen',
+    lines: [
+      'Erstellt ein weiteres Konto für deinen Haushalt. Bei mehreren Benutzern wird an Einträgen angezeigt, wer sie erfasst hat; jeder Benutzer hat eigene Funktions- und Design-Einstellungen.'
     ]
   },
   pet_ident: {

@@ -36,26 +36,39 @@ small{display:block;font-size:12.5px}.dngtxt{color:var(--bad)}
 .hero h1{font-size:24px;line-height:1.15}.hero p{margin:6px 0 0;opacity:.75;font-size:14px}
 .hero-body{position:relative;z-index:2}
 .hero-scene{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden}
-.hero-pet{position:absolute;right:14px;bottom:-2px;width:92px;height:69px;z-index:4}
-.hero-pet svg{display:block;width:100%;height:100%}
+.hero-pet{position:absolute;right:14px;bottom:-2px;width:92px;height:69px;z-index:5}
+.hero-pet svg,.hero-bg-pet svg{display:block;width:100%;height:100%}
+.hero-bg-pet{position:absolute;z-index:3;opacity:.92;filter:drop-shadow(0 2px 3px rgba(0,0,0,.14))}
+.hero-bg-p0{right:76px;bottom:14px;width:66px;height:50px}
+.hero-bg-p1{right:134px;bottom:10px;width:62px;height:47px}
+.hero-bg-p2{right:4px;bottom:24px;width:58px;height:44px;z-index:2}
+.hero-bg-p3{right:168px;bottom:8px;width:58px;height:44px;z-index:2}
+.hero-xmas-p0{right:54px;bottom:0;width:72px;height:54px;z-index:4;opacity:1}
+.hero-xmas-p1{right:178px;bottom:0;width:66px;height:50px;z-index:3}
+.hero-xmas-p2{right:92px;bottom:16px;width:60px;height:45px;z-index:2;opacity:.92}
+.hero-xmas-p3{right:156px;bottom:16px;width:58px;height:44px;z-index:1;opacity:.88}
 .hero-fp{position:absolute;right:4px;bottom:0;width:132px;height:126px;z-index:1}
 .hero-fp-svg,.hero-tree-svg,.hero-bday-svg{display:block;width:100%;height:100%}
 .hero-tree{position:absolute;right:112px;bottom:0;width:82px;height:112px;z-index:2}
-.hero-bday-gift{position:absolute;right:104px;bottom:2px;width:46px;height:48px;z-index:5}
+.hero-bday-gift{position:absolute;right:104px;bottom:2px;width:46px;height:48px;z-index:6}
 .hero.hero-dec.hero-bday .hero-bday-gift{right:92px;width:42px;height:44px}
 .hero.hero-has-tree{padding-right:192px;min-height:136px}
+.hero.hero-xmas-pets{padding-right:214px;min-height:138px}
 .hero.hero-bday:not(.hero-has-tree){padding-right:156px}
+.hero.hero-multi-bg:not(.hero-has-tree){padding-right:188px}
 .hero.hero-nye{background:linear-gradient(135deg,#1d2342,#352554 58%,#4c2d5c);color:#fff8ee;border-color:rgba(255,220,140,.25);padding-right:164px}
 .hero.hero-nye .avs .av{border-color:#26264a}
 .hero.hero-nye .hero-prev-pill{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.32);color:#fff8ee}
 .hero-fw-svg{position:absolute;inset:0;width:100%;height:100%}
 .hero-prev-pill{margin-top:10px}
 .hero-prev-box{margin-top:10px}
+.hero-pet-list{display:grid;gap:12px}
+.hero-pet-pick{padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
 .hero.hero-mini{min-height:118px;margin:0;padding-top:14px;padding-bottom:14px}
 .hero.hero-mini b{display:block;font-family:Fraunces,Georgia,serif;font-size:16px}
 .hero.hero-mini small{margin-top:4px;opacity:.85}
 .nocat .hero{padding-right:18px;min-height:0}.nocat .hero-scene{display:none}
-@media (max-width:440px){.hero.hero-has-tree{padding-right:148px}.hero.hero-has-tree .hero-scene,.hero.hero-bday .hero-scene{transform:scale(.82);transform-origin:right bottom}.hero.hero-nye{padding-right:120px}}
+@media (max-width:440px){.hero.hero-has-tree,.hero.hero-multi-bg{padding-right:148px}.hero.hero-xmas-pets{padding-right:158px}.hero.hero-has-tree .hero-scene,.hero.hero-bday .hero-scene{transform:scale(.82);transform-origin:right bottom}.hero.hero-xmas-pets .hero-scene{transform:scale(.76);transform-origin:right bottom}.hero.hero-nye{padding-right:120px}}
 .hero-fire{animation:mm-fire 2.4s ease-in-out infinite alternate;transform-origin:71px 122px}
 .hero-star,.fw-stars{animation:mm-twinkle 2.4s ease-in-out infinite alternate}
 .fw-1{animation:mm-fw 2.6s ease-in-out infinite;transform-origin:214px 44px}

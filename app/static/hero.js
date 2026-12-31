@@ -110,6 +110,11 @@ function defaultArtKeyForPet(c){
   if(k&&k!=='none'&&ART_BY_KEY[k]&&ART_BY_KEY[k].fn)return k;
   return c&&c.sp==='dog'?'dog_golden':'cat_cream';
 }
+function eligibleHeroPets(){
+  if(PREFS&&PREFS.ui&&PREFS.ui.heroOff)return[];
+  const list=typeof CATS!=='undefined'&&Array.isArray(CATS)?CATS:[];
+  return list.filter(c=>petHeroKey(c)!=='none');
+}
 function pickNormalArtKey(){
   if(PREFS&&PREFS.ui&&PREFS.ui.heroOff)return 'none';
   const list=typeof CATS!=='undefined'&&Array.isArray(CATS)?CATS:[];
@@ -272,33 +277,45 @@ function heroScene(opts){
   const giftDay=o.giftDay!=null?o.giftDay:seasonalGiftDay();
   const m=now.getMonth()+1,d=now.getDate(),y=now.getFullYear();
   const adv=adventDates(y);
-  const bPets=previewKey==='birthday'
-    ?((typeof CATS!=='undefined'&&CATS.length)?[CATS[0]]:[{id:0,name:'',sp:'cat'}])
-    :birthdayPets(now);
+  const elig=eligibleHeroPets();
+  const rawBPets=previewKey==='birthday'
+    ?(elig.length?[elig[0]]:[{id:0,name:'',sp:'cat'}])
+    :birthdayPets(now).filter(c=>petHeroKey(c)!=='none');
   const isNye=seas&&m===12&&d===31&&previewKey!=='birthday';
   const isDec=seas&&m===12&&d>=1&&d<=30;
+  const isChristmas=isDec&&d>=24&&d<=26;
   const stockingDay=isDec&&d<=giftDay?d:null;
   const showTree=isDec&&d>=adv.advent2;
   const treeStage=showTree?Math.max(0,Math.min(14,d-adv.advent2)):null;
   const hasTreeGifts=showTree&&d===giftDay;
-  const isBirthday=seas&&!isNye&&bPets.length>0;
+  const isBirthday=seas&&!isNye&&rawBPets.length>0&&!(PREFS&&PREFS.ui&&PREFS.ui.heroOff);
   const snowActive=snowPrefOn()&&((m===12&&d>=15&&d<=31)||['advent4','gifts','postxmas','nye'].includes(previewKey));
+  const state=catState(now);
 
-  let petArtKey='none',bdayPet=null;
+  let petArtKey='none',bdayPet=null,bgPets=[],xmasTreePets=[];
   if(!isNye){
     if(isBirthday){
-      if(!bPets.some(c=>c.id===HI_PET))HI_PET=bPets[Math.random()*bPets.length|0].id;
-      bdayPet=bPets.find(c=>c.id===HI_PET)||bPets[0];
+      if(!rawBPets.some(c=>c.id===HI_PET))HI_PET=rawBPets[Math.random()*rawBPets.length|0].id;
+      bdayPet=rawBPets.find(c=>c.id===HI_PET)||rawBPets[0];
       petArtKey=defaultArtKeyForPet(bdayPet);
+      bgPets=elig.filter(c=>c.id!==bdayPet.id).slice(0,4).map(c=>{
+        const k=defaultArtKeyForPet(c),inf=heroArtInfo(k);
+        return inf&&inf.svg?{id:c.id,name:c.name,key:k,svg:inf.svg(state)}:null;
+      }).filter(Boolean);
+    }else if(isChristmas&&elig.length>0){
+      xmasTreePets=elig.slice(0,4).map(c=>{
+        const k=defaultArtKeyForPet(c),inf=heroArtInfo(k);
+        return inf&&inf.svg?{id:c.id,name:c.name,key:k,svg:inf.svg(state)}:null;
+      }).filter(Boolean);
+      petArtKey=xmasTreePets[0]?xmasTreePets[0].key:'none';
     }else{
       petArtKey=pickNormalArtKey();
     }
   }
   const info=heroArtInfo(petArtKey);
-  const state=catState(now);
   const petArtUri=(!isNye&&info&&info.fn)?info.fn(state):'none';
-  const petArtSvg=(!isNye&&info&&info.svg)?info.svg(state):'';
-  const hasPet=!!petArtSvg;
+  const petArtSvg=(!isNye&&!xmasTreePets.length&&info&&info.svg)?info.svg(state):'';
+  const hasPet=!!petArtSvg||xmasTreePets.length>0;
 
   let html='';
   const cls=['hero'];
@@ -309,18 +326,26 @@ function heroScene(opts){
     if(isDec)cls.push('hero-dec');
     if(showTree)cls.push('hero-has-tree');
     if(isBirthday)cls.push('hero-bday');
+    if(bgPets.length)cls.push('hero-multi-bg');
+    if(xmasTreePets.length)cls.push('hero-xmas-pets');
     const parts=[];
     if(isDec)parts.push(`<div class="hero-fp">${svgFireplace(stockingDay)}</div>`);
     if(showTree)parts.push(`<div class="hero-tree">${svgTree(treeStage,hasTreeGifts)}</div>`);
+    if(xmasTreePets.length){
+      parts.push(`<div class="hero-tree-pets">${xmasTreePets.map((p,i)=>`<div class="hero-bg-pet hero-xmas-pet hero-xmas-p${i}" data-pet-id="${p.id}" data-art="${p.key}">${p.svg}</div>`).join('')}</div>`);
+    }
+    if(bgPets.length){
+      parts.push(`<div class="hero-bg-pets">${bgPets.map((p,i)=>`<div class="hero-bg-pet hero-bg-p${i}" data-pet-id="${p.id}" data-art="${p.key}">${p.svg}</div>`).join('')}</div>`);
+    }
     if(isBirthday)parts.push(`<div class="hero-bday-gift">${svgBirthdayGift()}</div>`);
-    if(hasPet)parts.push(`<div class="hero-pet">${petArtSvg}</div>`);
+    if(petArtSvg)parts.push(`<div class="hero-pet" data-art="${petArtKey}">${petArtSvg}</div>`);
     html=`<div class="hero-scene" aria-hidden="true">${parts.join('')}</div>`;
   }
   const hasArt=isNye||isDec||isBirthday||hasPet;
   return{
     html,cls:cls.join(' '),hasArt,petArtUri,petArtKey,hasPet,
-    isNye,isDec,stockingDay,showTree,treeStage,hasTreeGifts,
-    isBirthday,bdayPet,snowActive,previewKey,date:now,advent:adv,giftDay,
+    isNye,isDec,isChristmas,stockingDay,showTree,treeStage,hasTreeGifts,
+    isBirthday,bdayPet,bgPets,xmasTreePets,snowActive,previewKey,date:now,advent:adv,giftDay,
   };
 }
 

@@ -807,12 +807,31 @@
     return changed;
   }
 
+  async function ensureCatHeroArtCol(db, schema) {
+    const info = await db.all('PRAGMA table_info(cats)');
+    if (!info.length) return false;
+    const cols = new Set(info.map((r) => r.name));
+    if (cols.has('hero_art')) return false;
+    await db.exec("ALTER TABLE cats ADD COLUMN hero_art TEXT DEFAULT ''");
+    if (schema && Array.isArray(schema.ddl)) {
+      for (const name of ['sync_cats_ai', 'sync_cats_au']) {
+        const sql = schema.ddl.find((s) => s.startsWith(`CREATE TRIGGER ${name} `));
+        if (sql) {
+          await db.exec(`DROP TRIGGER IF EXISTS ${name}`);
+          await db.exec(sql);
+        }
+      }
+    }
+    return true;
+  }
+
   /* ---------- Einrichtung ---------- */
   async function init(db, schema) {
     await db.exec('CREATE TABLE IF NOT EXISTS local_meta (key TEXT PRIMARY KEY, value TEXT)');
     if (await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'cats'")) {
       await ensureFoodsDefaultNullable(db);
       await ensureContextEventCalendarCols(db);
+      await ensureCatHeroArtCol(db, schema);
       return false;
     }
     const rnd = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
