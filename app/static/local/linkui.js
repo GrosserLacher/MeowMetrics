@@ -8,16 +8,17 @@ const LKM=[['merge','Zusammenführen','Lokale Daten und Serverdaten werden in be
 
 function vLink(){
     const L=S.lk,lk=BACKEND.cfg.link;
+    const wrap=(title,body,meta='')=>typeof optCard=='function'?optCard('bak_link',title,body,{meta}):card(title,body);
     if(!lk){
-        if(!L.open)return card('Server-Verbindung',`<p class="muted">Du kannst diese lokale Datenbank mit einem MeowMetrics-Server abgleichen. Die lokalen Daten bleiben dabei auf dem Gerät.</p><button class="btn primary block" data-a="lkopen">${ico('repeat',18)} Mit Server verbinden</button>`);
-        return card('Mit Server verbinden',`${field('Server-Adresse',inp('lk.server',{ph:'https://meowmetrics.example.org',x:'autocapitalize="none" autocomplete="url" spellcheck="false"'}))}${field('Benutzername',inp('lk.user',{x:'autocapitalize="none" autocomplete="username"'}))}${field('Passwort',`<input type="password" data-b="lk.pw" value="${esc(L.pw)}" autocomplete="current-password">`)}
+        if(!L.open)return wrap('Server-Verbindung',`<p class="muted">Du kannst diese lokale Datenbank mit einem MeowMetrics-Server abgleichen. Die lokalen Daten bleiben dabei auf dem Gerät.</p><button class="btn primary block" data-a="lkopen">${ico('repeat',18)} Mit Server verbinden</button>`,'Nicht verbunden');
+        return wrap('Mit Server verbinden',`${field('Server-Adresse',inp('lk.server',{ph:'https://meowmetrics.example.org',x:'autocapitalize="none" autocomplete="url" spellcheck="false"'}))}${field('Benutzername',inp('lk.user',{x:'autocapitalize="none" autocomplete="username"'}))}${field('Passwort',`<input type="password" data-b="lk.pw" value="${esc(L.pw)}" autocomplete="current-password">`)}
         <div class="lbl" style="margin-top:6px">Zuordnung</div>${LKM.map(([k,t,d])=>`<button type="button" class="opt wide ${L.mode==k?'on':''}" data-a="lkmode" data-v="${k}"><b>${t}</b><small>${d}</small></button>`).join('')}
-        ${L.err?`<div class="warnbox">${esc(L.err)}</div>`:''}<div class="row nowrap" style="margin-top:12px"><button class="btn ghost" data-a="lkclose" ${L.busy?'disabled':''}>Abbrechen</button><button class="btn primary grow" data-a="lkgo" ${L.busy?'disabled':''}>${L.busy?'Verbinde …':'Verbinden'}</button></div>`);
+        ${L.err?`<div class="warnbox">${esc(L.err)}</div>`:''}<div class="row nowrap" style="margin-top:12px"><button class="btn ghost" data-a="lkclose" ${L.busy?'disabled':''}>Abbrechen</button><button class="btn primary grow" data-a="lkgo" ${L.busy?'disabled':''}>${L.busy?'Verbinde …':'Verbinden'}</button></div>`,'Verbinden');
     }
-    return card('Server-Verbindung',`<div class="kvr"><span class="muted">Server</span><b>${esc(lk.server.replace(/^https?:\/\//,''))}</b></div><div class="kvr"><span class="muted">Letzter Abgleich</span><b>${LASTSYNC?fmt(LASTSYNC):'–'}</b></div>${LINKERR?`<div class="warnbox">${esc(LINKERR)}</div>`:''}
+    return wrap('Server-Verbindung',`<div class="kvr"><span class="muted">Server</span><b>${esc(lk.server.replace(/^https?:\/\//,''))}</b></div><div class="kvr"><span class="muted">Letzter Abgleich</span><b>${LASTSYNC?fmt(LASTSYNC):'–'}</b></div>${LINKERR?`<div class="warnbox">${esc(LINKERR)}</div>`:''}
     <button class="btn primary block" style="margin:12px 0" data-a="lksync" ${SYNCING?'disabled':''}>${ico('repeat',18)} Jetzt abgleichen</button>
     ${swc('data-e="lkauto"','Automatisch abgleichen',lk.auto!==false,'Beim Start, beim Zurückkehren in die App und alle 5 Minuten')}${swc('data-e="lkwifi"','Fotos nur im WLAN',lk.wifiOnly!==false,'Fotos werden sonst auch über Mobilfunk übertragen')}
-    <button class="btn ghost block dngtxt" style="margin-top:10px" data-a="lkoff">Verbindung trennen</button>`);
+    <button class="btn ghost block dngtxt" style="margin-top:10px" data-a="lkoff">Verbindung trennen</button>`,'Verbunden');
 }
 
 async function linkSync(manual){

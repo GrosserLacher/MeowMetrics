@@ -237,6 +237,29 @@ const mkP=(name,a,hl,h2l,ad,oad,hd,h2d)=>({name,light:{...NL,acc:a,hg1:hl,hg2:h2
 const PRESETS=[{name:'Standard (warm)',sw:'#c8563a'},mkP('Material Violett','#6750a4','#eaddff','#e8def8','#d0bcff','#381e72','#4f378b','#4a4458'),mkP('Material Blau','#1a73e8','#d3e3fd','#c2e7ff','#a8c7fa','#062e6f','#0842a0','#004a77'),mkP('Material Grün','#1e8e3e','#c4eed0','#d3e8d3','#6dd58c','#0a3818','#0f5223','#1d4b2c'),mkP('Material Türkis','#00696b','#9cf1f2','#cce8e7','#4cdada','#003737','#004f50','#324b4b'),mkP('Material Orange','#9a4600','#ffdcc2','#ffe1c4','#ffb784','#4f2500','#733600','#5b4235'),mkP('Material Rot','#b3261e','#ffdad6','#f9dedc','#ffb4ab','#690005','#93000a','#5c3f3d'),mkP('Material Rosa','#984061','#ffd9e2','#fde0e8','#ffb1c8','#5e1133','#7b2949','#5b3f45'),mkP('Material Graphit','#455a64','#cfd8dc','#eceff1','#b0bec5','#263238','#37474f','#455a64')];
 A.preset=d=>{const p=PRESETS[+d.v];if(p.light){PREFS.ui.light={...p.light};PREFS.ui.dark={...p.dark}}else{delete PREFS.ui.light;delete PREFS.ui.dark}PREFS.ui.preset=p.name;delete PREFS.ui.tc;applyTheme();savePrefs()};
 const hexc=x=>{x=(x||'').trim();return/^#[0-9a-f]{6}$/i.test(x)?x:'#888888'};
+const optIsOpen=k=>!!(S.mOpen&&S.mOpen[k]);
+function optCard(key,title,body,opts={}){
+  const open=optIsOpen(key),infoKey=opts.infoKey||key,meta=opts.meta||'',cls=opts.cls||'';
+  const bodyId='m-body-'+key;
+  const infoBtn=typeof anInfoBtn=='function'?anInfoBtn(infoKey,title):'';
+  return`<section class="card an-card ${cls}${open?' is-open':''}" id="m-card-${key}">
+    <div class="row between nowrap an-head">
+      <button type="button" class="row nowrap grow an-coll-tog" data-a="mcoll" data-k="${key}" aria-expanded="${open?'true':'false'}" aria-controls="${bodyId}">
+        <span class="ib sm">${ico(open?'back':'chev',15)}</span>
+        <span class="an-coll-title"><h2>${esc(title)}</h2>${meta?`<span class="an-coll-meta">${esc(meta)}</span>`:''}</span>
+      </button>
+      ${infoBtn}
+    </div>
+    ${open?`<div class="an-coll-body" id="${bodyId}">${body}</div>`:''}
+  </section>`;
+}
+function optCollBar(keys){
+  const anyOpen=keys.some(k=>optIsOpen(k));
+  return`<div class="row between" style="margin:2px 0 8px"><span class="muted fine">Bereiche zum Anpassen aufklappen</span><button type="button" class="chip sm" data-a="mcollall" data-ks="${keys.join(',')}" data-v="${anyOpen?'close':'open'}">${anyOpen?'Alle zuklappen':'Alle aufklappen'}</button></div>`;
+}
+A.mcoll=d=>{S.mOpen=S.mOpen||{};S.mOpen[d.k]=!S.mOpen[d.k]};
+A.mcollall=d=>{S.mOpen=S.mOpen||{};const op=d.v=='open';(d.ks||'').split(',').filter(Boolean).forEach(k=>{S.mOpen[k]=op})};
+A.phero=T(async d=>{const id=ID(d.id),cur=(PRF[id]&&PRF[id].hero_art)||'',val=(d.v===cur&&d.v!=='none')?'':d.v;S.heroPick=id;await API('PUT','/api/animals/'+id+'/profile',{hero_art:val});HI=null;HI_PET=null});
 const heroPrevDesc=sc=>{
   if(!sc)return '';
   const bits=[];
@@ -245,7 +268,8 @@ const heroPrevDesc=sc=>{
     if(sc.stockingDay)bits.push(`Adventssocke #${sc.stockingDay}`);
     if(sc.showTree)bits.push(`Christbaum (${sc.treeStage}/14 Schmuck)`);
     if(sc.hasTreeGifts)bits.push(`Geschenke am ${sc.giftDay}.12.`);
-    if(sc.isBirthday)bits.push(`Tiergeburtstag${sc.bdayPet&&sc.bdayPet.name?' ('+sc.bdayPet.name+')':''} + Geschenk`);
+    if(sc.xmasTreePets&&sc.xmasTreePets.length>1)bits.push(`${sc.xmasTreePets.length} Tiere am Baum`);
+    if(sc.isBirthday)bits.push(`Tiergeburtstag${sc.bdayPet&&sc.bdayPet.name?' ('+sc.bdayPet.name+')':''} + Geschenk${sc.bgPets&&sc.bgPets.length?' · '+sc.bgPets.length+' im Hintergrund':''}`);
   }
   if(sc.snowActive)bits.push('Schneefall aktiv');
   return bits.length?bits.join(' · '):'Normaler Tag (kein aktives Saison-Event)';
@@ -257,31 +281,46 @@ function vLook(){const U=PREFS.ui,th=PREFS.theme||'auto',dk=isDark(),cs=getCompu
   const swSel=(ek,cur,lbl,opts)=>`<label class="cp"><span>${lbl}</span><select data-e="${ek}">${opts.map(([v,l])=>`<option value="${v}" ${cur==v?'selected':''}>${l}</option>`).join('')}</select></label>`;
   const swM=typeof swipeMode=='function'?swipeMode():'split';
   const swR=typeof swipeAct=='function'?swipeAct('right'):'edit',swL=typeof swipeAct=='function'?swipeAct('left'):'del';
-  const anyPetHero=CATS.some(c=>typeof petHeroKey=='function'&&petHeroKey(c)&&petHeroKey(c)!=='none');
-  const petHeroRows=CATS.map(c=>{
+  const activeHeroCount=CATS.filter(c=>typeof petHeroKey=='function'&&petHeroKey(c)!=='none').length;
+  const pickFocus=CATS.some(c=>c.id===S.heroPick)?S.heroPick:(CATS.length===1?CATS[0].id:null);
+  const petHeroBlocks=CATS.map(c=>{
     const hk=typeof petHeroKey=='function'?petHeroKey(c):'';
     const hi=typeof heroArtInfo=='function'?heroArtInfo(hk):null;
+    const hlist=c.sp=='dog'?DOGD:CATD;
+    const hchips=hlist.map(([n,,k])=>chip('phero',k,hk===k,esc(n),`data-id="${c.id}"`)).join('')+chip('phero','none',hk==='none','Keine',`data-id="${c.id}"`);
     const thumb=(hi&&hi.fn)?`<span class="cpv cpv-sm" data-k="${hk}" data-s="wake"></span>`:av(c);
-    const lbl=hk==='none'?'Ausgeblendet':(hi?hi.name:'Noch nicht gewählt');
-    return`<div class="li link" data-a="openpet" data-id="${c.id}">${thumb}<span class="grow"><b>${esc(c.name)}</b><small class="muted">${esc(lbl)}</small></span>${ico('chev',16)}</div>`;
+    const lbl=hk==='none'?'Ausgeblendet':(hi?hi.name:'Standard');
+    const showPv=hi&&hi.fn&&(pickFocus===c.id||CATS.length===1);
+    return`<div class="hero-pet-pick">
+      <div class="row between nowrap"><div class="row nowrap">${thumb}<div><b>${esc(c.name)}</b><small class="muted">${c.sp=='dog'?'Hund':'Katze'} · ${esc(lbl)}</small></div></div></div>
+      <div class="chips mt-s">${hchips}</div>
+      ${showPv?`<div class="cpvs">${[['sleepy','Morgens'],['wake','Tagsüber'],['happy','Abends'],['sleep','Nachts']].map(([s,l])=>`<div class="cpvw"><div class="cpv" data-k="${hk}" data-s="${s}"></div>${l}</div>`).join('')}</div>`:''}
+    </div>`;
   }).join('');
   const prevSc=typeof heroScene=='function'?heroScene({preview:S.heroPrev||''}):null;
   const gd=typeof seasonalGiftDay=='function'?seasonalGiftDay():24;
-  return card('Erscheinungsbild',`${seg([['auto','Automatisch','theme'],['light','Hell','theme'],['dark','Dunkel','theme']],th,'theme')}<p class="muted" style="margin:0">Du bearbeitest gerade den <b>${dk?'Dunkelmodus':'Hellmodus'}</b>. Beide Modi haben getrennte Farben.</p>`)+
-  (APPSHELL?'':card('Navigation',`${seg([['','Automatisch'],['web','Seitenleiste'],['pwa','Untere Leiste']],U.view||'','view')}<p class="muted fine">Automatisch: im Browser als Seitenleiste, in der installierten App als untere Leiste.</p>`))+
-  card('Farbthemen',`<p class="muted">Wähle ein Farbthema (angelehnt an Material Design). Darunter kannst du jede Farbe weiter individuell anpassen.</p><div class="chips">${PRESETS.map((p,i)=>`<button type="button" class="chip ${(U.preset||'Standard (warm)')==p.name?'on':''}" data-a="preset" data-v="${i}"><i class="sdot" style="background:${p.sw||p.light.acc}"></i>${p.name}</button>`).join('')}</div>${U.preset=='custom'?'<p class="muted fine">Eigene Anpassung aktiv.</p>':''}`)+
-  card('Farben',CK.map(([k,l])=>`<label class="cp"><span>${l}</span><input type="color" data-col="${k}" value="${hexc(cs.getPropertyValue('--'+k))}"></label>`).join('')+`<label class="cp"><span>Logo- & Statusleistenfarbe<small class="muted">Standard: Farbe der Navigationsleiste</small></span><input type="color" data-tc value="${navColor()}"></label>`)+
-  card('Schrift',fs('fh',FHL,'Fraunces','Überschriften')+fs('fb',FBL,'Inter','Fließtext')+`<label class="cp"><span>Schriftgröße <output id="fso">${U.fs||15}px</output></span><input type="range" min="13" max="19" step="1" value="${U.fs||15}" data-fs></label>`)+
-  card('Sprache',`<p class="muted">Sprache der Oberfläche und der Exporte.</p><div class="chips">${Object.entries((window.I18N||{}).languages||{de:'Deutsch'}).map(([k,n])=>chip('setlang',k,LANG==k,esc(n))).join('')}</div>`)+
-  card('Eingabe',swc('data-e="pall"','Alle Tiere beim Füttern vorauswählen',PREFS.autoAll!==0&&PREFS.autoAll!==false)+swc('data-e="prskip"','Bei „Wie zuletzt füttern“ die Bewertung abfragen',!PREFS.repeatSkip,'Aus: Die Bewertungen der letzten Fütterung werden 1:1 übernommen')+swSel('swm',swM,'Wischgesten (Verlauf)',swModes)+(swM==='split'?swSel('swr',swR,'Nach rechts wischen (Verlauf)',swOpts)+swSel('swl',swL,'Nach links wischen (Verlauf)',swOpts):''))+
-  card('Tierbilder',swc('data-e="pphoto"','Tierfotos statt Avatare verwenden',!!PREFS.photoAv,'Zeigt das Foto überall dort, wo sonst der Avatar mit Initiale steht (sofern ein Foto hinterlegt ist)'))+
-  card('Header-Tier',`<p class="muted">Die Avatare werden unter dem jeweiligen Tier im Profil ausgewählt. Beim Öffnen wechselt die Startseite zufällig zwischen den zugewiesenen Tieren.</p>${swc('data-e="pherooff"','Header-Tier auf der Startseite anzeigen',!U.heroOff)}${CATS.length?`<div class="rows mt-s">${petHeroRows}</div>`:'<p class="muted fine">Noch kein Tier angelegt – der Avatar lässt sich nach dem Anlegen direkt im Tier-Profil wählen.</p>'}${CATS.length&&!anyPetHero?'<p class="muted fine">Tipp: Tippe oben auf ein Tier, um seinen Avatar für die Startseite und seinen Geburtstag festzulegen.</p>':''}`)+
-  card('Jahreszeitliche Events',`${swc('data-e="pseason"','Jahreszeitliche Dekorationen & Events',U.seasonal!==false,'Adventssocke ab 1. Dez., wachsender Christbaum ab 2. Advent, Silvester-Feuerwerk & Tiergeburtstag')}${swc('data-e="psnow"','Schneefall im Dezember',U.snow!==false,'Leiser Schneefall über der App von Mitte bis Ende Dezember (pausiert bei „Bewegung reduzieren“)')}
+  const thLbl={auto:'Automatisch',light:'Hell',dark:'Dunkel'}[th]||'Automatisch';
+  const navLbl={'':'Automatisch',web:'Seitenleiste',pwa:'Untere Leiste'}[U.view||'']||'Automatisch';
+  const langLbl=((window.I18N||{}).languages||{de:'Deutsch'})[LANG]||LANG.toUpperCase();
+  const heroMeta=U.heroOff?'Aus':(CATS.length?`${activeHeroCount}/${CATS.length} aktiv`:'Keine Tiere');
+  const seasMeta=(U.seasonal===false?'Aus':'An')+` · ${gd}.12.`;
+  const keys=['look_theme',APPSHELL?null:'look_nav','look_presets','look_colors','look_font','look_lang','look_input','look_photos','look_hero','look_seasonal'].filter(Boolean);
+  return optCollBar(keys)+
+  optCard('look_theme','Erscheinungsbild',`${seg([['auto','Automatisch','theme'],['light','Hell','theme'],['dark','Dunkel','theme']],th,'theme')}<p class="muted" style="margin:0">Du bearbeitest gerade den <b>${dk?'Dunkelmodus':'Hellmodus'}</b>. Beide Modi haben getrennte Farben.</p>`,{meta:thLbl})+
+  (APPSHELL?'':optCard('look_nav','Navigation',`${seg([['','Automatisch'],['web','Seitenleiste'],['pwa','Untere Leiste']],U.view||'','view')}<p class="muted fine">Automatisch: im Browser als Seitenleiste, in der installierten App als untere Leiste.</p>`,{meta:navLbl}))+
+  optCard('look_presets','Farbthemen',`<p class="muted">Wähle ein Farbthema (angelehnt an Material Design). Darunter kannst du jede Farbe weiter individuell anpassen.</p><div class="chips">${PRESETS.map((p,i)=>`<button type="button" class="chip ${(U.preset||'Standard (warm)')==p.name?'on':''}" data-a="preset" data-v="${i}"><i class="sdot" style="background:${p.sw||p.light.acc}"></i>${p.name}</button>`).join('')}</div>${U.preset=='custom'?'<p class="muted fine">Eigene Anpassung aktiv.</p>':''}`,{meta:U.preset||'Standard (warm)'})+
+  optCard('look_colors','Farben',CK.map(([k,l])=>`<label class="cp"><span>${l}</span><input type="color" data-col="${k}" value="${hexc(cs.getPropertyValue('--'+k))}"></label>`).join('')+`<label class="cp"><span>Logo- & Statusleistenfarbe<small class="muted">Standard: Farbe der Navigationsleiste</small></span><input type="color" data-tc value="${navColor()}"></label>`,{meta:dk?'Dunkel':'Hell'})+
+  optCard('look_font','Schrift',fs('fh',FHL,'Fraunces','Überschriften')+fs('fb',FBL,'Inter','Fließtext')+`<label class="cp"><span>Schriftgröße <output id="fso">${U.fs||15}px</output></span><input type="range" min="13" max="19" step="1" value="${U.fs||15}" data-fs></label>`,{meta:(U.fs||15)+' px'})+
+  optCard('look_lang','Sprache',`<p class="muted">Sprache der Oberfläche und der Exporte.</p><div class="chips">${Object.entries((window.I18N||{}).languages||{de:'Deutsch'}).map(([k,n])=>chip('setlang',k,LANG==k,esc(n))).join('')}</div>`,{meta:langLbl})+
+  optCard('look_input','Eingabe',swc('data-e="pall"','Alle Tiere beim Füttern vorauswählen',PREFS.autoAll!==0&&PREFS.autoAll!==false)+swc('data-e="prskip"','Bei „Wie zuletzt füttern“ die Bewertung abfragen',!PREFS.repeatSkip,'Aus: Die Bewertungen der letzten Fütterung werden 1:1 übernommen')+swSel('swm',swM,'Wischgesten (Verlauf)',swModes)+(swM==='split'?swSel('swr',swR,'Nach rechts wischen (Verlauf)',swOpts)+swSel('swl',swL,'Nach links wischen (Verlauf)',swOpts):''))+
+  optCard('look_photos','Tierbilder',swc('data-e="pphoto"','Tierfotos statt Avatare verwenden',!!PREFS.photoAv,'Zeigt das Foto überall dort, wo sonst der Avatar mit Initiale steht (sofern ein Foto hinterlegt ist)'),{meta:PREFS.photoAv?'Fotos':'Avatare'})+
+  optCard('look_hero','Header-Tier',`<p class="muted">Wähle für jedes angelegte Tier den passenden Avatar für die Startseite. An normalen Tagen wechselt der Header zufällig; am Tiergeburtstag steht das Geburtstagstier vorne und die übrigen Tiere im Hintergrund, an Weihnachten versammeln sich alle um den Baum.</p>${swc('data-e="pherooff"','Header-Tier auf der Startseite anzeigen',!U.heroOff)}${CATS.length?`<div class="hero-pet-list mt-s">${petHeroBlocks}</div>`:'<p class="muted fine">Noch kein Tier angelegt – sobald du Tiere unter „Tiere“ anlegst, kannst du hier für jedes Tier den Avatar wählen.</p>'}`,{meta:heroMeta})+
+  optCard('look_seasonal','Jahreszeitliche Events',`${swc('data-e="pseason"','Jahreszeitliche Dekorationen & Events',U.seasonal!==false,'Adventssocke ab 1. Dez., wachsender Christbaum ab 2. Advent, Tiere am Baum an Weihnachten, Silvester-Feuerwerk & Tiergeburtstag')}${swc('data-e="psnow"','Schneefall im Dezember',U.snow!==false,'Leiser Schneefall über der App von Mitte bis Ende Dezember (pausiert bei „Bewegung reduzieren“)')}
   <div class="lbl mt-s">Geschenke unter dem Christbaum am</div><div class="chips">${chip('giftday','24',gd===24,'24. Dezember')}${chip('giftday','25',gd===25,'25. Dezember')}</div>
   <p class="muted fine">Am Folgetag verschwinden die Geschenke automatisch wieder.</p>
   <div class="lbl mt-m">Event-Vorschau</div><div class="chips">${(typeof HERO_PREVIEWS!=='undefined'?HERO_PREVIEWS:[]).map(([k,l])=>chip('hprev',k,(S.heroPrev||'')===k,l)).join('')}</div>
   ${prevSc?`<div class="hero-prev-box"><div class="${prevSc.cls} hero-mini"><div class="hero-body"><b>Vorschau</b><small>${esc(heroPrevDesc(prevSc))}</small></div>${prevSc.html}</div></div>`:''}
-  <p class="muted fine">Eine gewählte Vorschau gilt bis zum Zurücksetzen auf „Echtes Datum“ auch live auf der Startseite.</p>`)+
+  <p class="muted fine">Eine gewählte Vorschau gilt bis zum Zurücksetzen auf „Echtes Datum“ auch live auf der Startseite.</p>`,{meta:seasMeta})+
   `<button class="btn ghost block" data-a="dreset">Design zurücksetzen</button>`}
 A.theme=d=>{PREFS.theme=d.v;applyTheme();savePrefs()};
 A.view=d=>{if(d.v)PREFS.ui.view=d.v;else delete PREFS.ui.view;applyTheme();savePrefs()};
@@ -294,8 +333,19 @@ A.hprev=d=>{S.heroPrev=d.v||'';HI_PET=null};
 Object.assign(E,{font:t=>{PREFS.ui[t.dataset.k]=t.value;applyTheme();savePrefs()},pphoto:t=>{PREFS.photoAv=t.checked?1:0;savePrefs()},prskip:t=>{PREFS.repeatSkip=t.checked?0:1;savePrefs()},pherooff:t=>{PREFS.ui.heroOff=t.checked?0:1;HI=null;HI_PET=null;savePrefs()},pseason:t=>{PREFS.ui.seasonal=t.checked;savePrefs()},psnow:t=>{PREFS.ui.snow=t.checked;savePrefs()},swm:t=>{PREFS.swipeMode=t.value;savePrefs()},swr:t=>{PREFS.swipeRight=t.value;savePrefs()},swl:t=>{PREFS.swipeLeft=t.value;savePrefs()}});
 
 /* ---------- Backup & Konto ---------- */
-function vBackup(){if(BACKEND.local)return card('Sicherung',`<p class="muted">Deine Daten liegen nur auf diesem Gerät. Die Sicherung ist eine ZIP-Datei mit allen Einträgen und Fotos. Bewahre sie außerhalb des Geräts auf (Teilen-Dialog).</p><button class="btn primary block" data-a="dbdump">${ico('download',18)} Sicherung erstellen</button><button class="btn ghost block" style="margin-top:10px" data-a="dbmerge">${ico('repeat',18)} Sicherung zusammenführen</button><button class="btn ghost block" style="margin-top:10px" data-a="dbrestore">${ico('repeat',18)} Sicherung wiederherstellen (alles ersetzen)</button>`)+card('Export',`<p class="muted">Alle Fütterungen als CSV (Semikolon-getrennt, direkt in Excel nutzbar).</p><button class="btn ghost block" data-a="expCsv">${ico('download',18)} CSV exportieren</button><button class="btn ghost block" style="margin-top:8px" data-a="expAll">${ico('download',18)} Alles als CSV-ZIP exportieren</button>`)+(typeof vLink=='function'?vLink():'');return card('Datensicherung',`<p class="muted">Lädt eine vollständige Sicherung der Datenbank (.db) herunter: Tiere, Einträge, Gesundheitsdaten, Einstellungen und Benutzerkonten. Hochgeladene Fotos liegen im Ordner data/uploads und werden separat gesichert.</p>${ME&&ME.is_admin?`<button class="btn primary block" data-a="dbdump">${ico('download',18)} Datenbank sichern</button>`:'<p class="muted">Die Datensicherung ist nur für Administratoren verfügbar.</p>'}`)+
-  card('Export',`<p class="muted">Alle Fütterungen als CSV (Semikolon-getrennt, direkt in Excel nutzbar).</p><button class="btn ghost block" data-a="expCsv">${ico('download',18)} CSV exportieren</button><button class="btn ghost block" style="margin-top:8px" data-a="expAll">${ico('download',18)} Alles als CSV-ZIP exportieren</button>`)+(BACKEND.local?'':vSync())}
+function vBackup(){
+  if(BACKEND.local){
+    const keys=['bak_db','bak_export',typeof vLink=='function'?'bak_link':null].filter(Boolean);
+    return optCollBar(keys)+
+      optCard('bak_db','Sicherung',`<p class="muted">Deine Daten liegen nur auf diesem Gerät. Die Sicherung ist eine ZIP-Datei mit allen Einträgen und Fotos. Bewahre sie außerhalb des Geräts auf (Teilen-Dialog).</p><button class="btn primary block" data-a="dbdump">${ico('download',18)} Sicherung erstellen</button><button class="btn ghost block" style="margin-top:10px" data-a="dbmerge">${ico('repeat',18)} Sicherung zusammenführen</button><button class="btn ghost block" style="margin-top:10px" data-a="dbrestore">${ico('repeat',18)} Sicherung wiederherstellen (alles ersetzen)</button>`,{meta:'ZIP inkl. Fotos'})+
+      optCard('bak_export','Export',`<p class="muted">Alle Fütterungen als CSV (Semikolon-getrennt, direkt in Excel nutzbar).</p><button class="btn ghost block" data-a="expCsv">${ico('download',18)} CSV exportieren</button><button class="btn ghost block" style="margin-top:8px" data-a="expAll">${ico('download',18)} Alles als CSV-ZIP exportieren</button>`,{meta:'CSV / ZIP'})+
+      (typeof vLink=='function'?vLink():'');
+  }
+  const keys=['bak_db','bak_export','bak_sync',OPS.length?'bak_pending':null].filter(Boolean);
+  return optCollBar(keys)+
+    optCard('bak_db','Datensicherung',`<p class="muted">Lädt eine vollständige Sicherung der Datenbank (.db) herunter: Tiere, Einträge, Gesundheitsdaten, Einstellungen und Benutzerkonten. Hochgeladene Fotos liegen im Ordner data/uploads und werden separat gesichert.</p>${ME&&ME.is_admin?`<button class="btn primary block" data-a="dbdump">${ico('download',18)} Datenbank sichern</button>`:'<p class="muted">Die Datensicherung ist nur für Administratoren verfügbar.</p>'}`,{meta:'.db'})+
+    optCard('bak_export','Export',`<p class="muted">Alle Fütterungen als CSV (Semikolon-getrennt, direkt in Excel nutzbar).</p><button class="btn ghost block" data-a="expCsv">${ico('download',18)} CSV exportieren</button><button class="btn ghost block" style="margin-top:8px" data-a="expAll">${ico('download',18)} Alles als CSV-ZIP exportieren</button>`,{meta:'CSV / ZIP'})+
+    vSync()}
 const stamp=()=>new Date().toISOString().slice(0,10);
 A.dbdump=()=>{download('/api/export/db','meowmetrics_backup_'+stamp()+(BACKEND.local?'.zip':'.db'));return false};A.expCsv=()=>{download('/api/export/csv?lang='+LANG,'meowmetrics_export_'+stamp()+'.csv');return false};
 A.expAll=()=>{download('/api/export/all.zip','meowmetrics_export_'+stamp()+'.zip');return false};
@@ -309,13 +359,15 @@ async function loadUsers(){if(BACKEND.local||!ME||!ME.is_admin)return;   // loka
   try{USERS=await API('GET','/api/users')}catch(e){}render()}
 const userEdit=(u,me)=>`<div class="ue">${field('Benutzername',inp('ue.name'))}${field('Neues Passwort',`<input type="password" data-b="ue.pw" value="${esc(S.ue.pw||'')}" placeholder="leer lassen = unverändert (mind. 8 Zeichen)" autocomplete="new-password">`)}${sw('ue.admin','Administrator')}<p class="muted fine">Ein neues Passwort meldet alle Geräte dieses Benutzers ab.</p><div class="row nowrap" style="margin-top:8px"><button class="btn primary" data-a="usave">Speichern</button>${me?'':`<button class="btn ghost dngtxt" data-a="udel" data-id="${u.id}">${ico('trash',16)} Löschen</button>`}</div></div>`;
 function vAccount(){
-  if(BACKEND.local)return card('Lokaler Modus',`<p>Deine Daten liegen auf diesem Gerät. Es gibt kein Konto. Eine Server-Verbindung richtest du unter Daten & Backup ein.</p><button class="btn ghost block" data-a="modechange">${ico('repeat',18)} Zur Moduswahl</button><p class="muted fine">Die lokalen Daten bleiben dabei auf dem Gerät erhalten.</p>`);
-  let o=card('Konto',`<p>Angemeldet als <b>${esc(ME?ME.username:'')}</b>${ME&&ME.is_admin?' (Administrator)':''}</p><button class="btn ghost block" data-a="logout">${ico('logout',18)} Abmelden</button>`+(APPSHELL?`<p class="muted fine">Verbunden mit ${esc(BACKEND.bundled?(BACKEND.cfg.server||'').replace(/^https?:\/\//,''):location.host)}</p><button class="btn ghost block" data-a="srvchange">${ico('repeat',18)} Server wechseln</button>`:''));
+  if(BACKEND.local)return optCollBar(['acc_local'])+optCard('acc_local','Lokaler Modus',`<p>Deine Daten liegen auf diesem Gerät. Es gibt kein Konto. Eine Server-Verbindung richtest du unter Daten & Backup ein.</p><button class="btn ghost block" data-a="modechange">${ico('repeat',18)} Zur Moduswahl</button><p class="muted fine">Die lokalen Daten bleiben dabei auf dem Gerät erhalten.</p>`,{meta:'Gerät'});
+  const keys=['acc_me','acc_pw',...(ME&&ME.is_admin?['acc_users','acc_add']:[])];
+  let o=optCollBar(keys);
+  o+=optCard('acc_me','Konto',`<p>Angemeldet als <b>${esc(ME?ME.username:'')}</b>${ME&&ME.is_admin?' (Administrator)':''}</p><button class="btn ghost block" data-a="logout">${ico('logout',18)} Abmelden</button>`+(APPSHELL?`<p class="muted fine">Verbunden mit ${esc(BACKEND.bundled?(BACKEND.cfg.server||'').replace(/^https?:\/\//,''):location.host)}</p><button class="btn ghost block" data-a="srvchange">${ico('repeat',18)} Server wechseln</button>`:''),{meta:ME?ME.username:''});
   const pwi=(p,ac)=>`<input type="password" data-b="${p}" value="${esc(getPath(p)||'')}" autocomplete="${ac}">`;
-  o+=card('Passwort ändern',`${field('Aktuelles Passwort',pwi('pw.cur','current-password'))}${field('Neues Passwort (mind. 8 Zeichen)',pwi('pw.n1','new-password'))}${field('Neues Passwort wiederholen',pwi('pw.n2','new-password'))}<button class="btn primary block" data-a="pwsave">Passwort ändern</button><p class="muted fine">Alle anderen Geräte werden dabei abgemeldet.</p>`);
+  o+=optCard('acc_pw','Passwort ändern',`${field('Aktuelles Passwort',pwi('pw.cur','current-password'))}${field('Neues Passwort (mind. 8 Zeichen)',pwi('pw.n1','new-password'))}${field('Neues Passwort wiederholen',pwi('pw.n2','new-password'))}<button class="btn primary block" data-a="pwsave">Passwort ändern</button><p class="muted fine">Alle anderen Geräte werden dabei abgemeldet.</p>`);
   if(ME&&ME.is_admin){
-    o+=card('Benutzer verwalten',`<div class="rows">${USERS.map(u=>{const me=u.id==ME.id,op=S.uedit==u.id;return`<div class="li col"><div class="row between nowrap"><span class="row nowrap"><span class="ti">${ico('user',18)}</span><span><b>${esc(u.username)}</b>${me?' <small class="muted">(du)</small>':''}</span></span><span class="row nowrap">${u.is_admin?pill('Administrator','ok'):pill('Benutzer')}<button class="chip sm" data-a="uedit" data-id="${u.id}">${op?'Schließen':'Bearbeiten'}</button></span></div>${op?userEdit(u,me):''}</div>`}).join('')||'<p class="muted">Lade …</p>'}</div>`);
-    o+=card('Neuen Benutzer anlegen',`${field('Benutzername',inp('nv.un',{x:'autocomplete="off"'}))}${field('Passwort (mind. 8 Zeichen)',`<input type="password" data-b="nv.up" value="${esc(S.nv.up||'')}" autocomplete="new-password">`)}<button class="btn primary block" data-a="addUser">Anlegen</button>`)}
+    o+=optCard('acc_users','Benutzer verwalten',`<div class="rows">${USERS.map(u=>{const me=u.id==ME.id,op=S.uedit==u.id;return`<div class="li col"><div class="row between nowrap"><span class="row nowrap"><span class="ti">${ico('user',18)}</span><span><b>${esc(u.username)}</b>${me?' <small class="muted">(du)</small>':''}</span></span><span class="row nowrap">${u.is_admin?pill('Administrator','ok'):pill('Benutzer')}<button class="chip sm" data-a="uedit" data-id="${u.id}">${op?'Schließen':'Bearbeiten'}</button></span></div>${op?userEdit(u,me):''}</div>`}).join('')||'<p class="muted">Lade …</p>'}</div>`,{meta:USERS.length?String(USERS.length):''});
+    o+=optCard('acc_add','Neuen Benutzer anlegen',`${field('Benutzername',inp('nv.un',{x:'autocomplete="off"'}))}${field('Passwort (mind. 8 Zeichen)',`<input type="password" data-b="nv.up" value="${esc(S.nv.up||'')}" autocomplete="new-password">`)}<button class="btn primary block" data-a="addUser">Anlegen</button>`)}
   return o}
 A.pwsave=async()=>{const p=S.pw;if(!p.cur||!p.n1)return false;if(p.n1.length<8){toast('Neues Passwort mind. 8 Zeichen');return false}if(p.n1!=p.n2){toast('Die neuen Passwörter stimmen nicht überein');return false}
   try{await API('PUT','/api/me/password',{current:p.cur,new:p.n1});toast('Passwort geändert');S.pw={cur:'',n1:'',n2:''}}catch(e){}render();return false};
@@ -344,11 +396,17 @@ A.pushOff=async()=>{try{const reg=await navigator.serviceWorker.getRegistration(
 const pushTest=k=>async()=>{try{const r=await API('POST','/api/push/test'+(k?'?kind='+k:''));toast(r.sent?'Testnachricht gesendet':'Keine Nachricht gesendet')}catch(e){}return false};
 Object.assign(A,{pushTest:pushTest(''),pushTestB:pushTest('birthday'),pushTestV:pushTest('vaccination'),pushTestT:pushTest('treatment'),pushTestI:pushTest('inventory')});
 function pushCard(){let b;
-  if(BACKEND.bundled)return notifyCard()+calendarSyncCard();
+  const CS=window.CalendarSync,hasNative=!!(CS&&CS.available());
+  if(BACKEND.bundled){
+    const N=window.Notify,hasN=!!(N&&N.available());
+    const keys=[...(hasN?['push_local','push_test','push_hints']:['push_local']),...(hasNative?['cal_sync']:[]),...(!BACKEND.local?['cal_feed']:[])];
+    return optCollBar(keys)+notifyCard()+calendarSyncCard();
+  }
   else if(!PUSH.ok)b='<p class="muted">Benachrichtigungen funktionieren nur über HTTPS und in der installierten App (iPhone: „Zum Home-Bildschirm“, ab iOS 16.4).</p>';
   else if(!PUSH.avail)b='<p class="muted">Der Server hat noch keine Push-Unterstützung. Installiere im Container das Paket „pywebpush“.</p>';
   else b=`<p class="muted">Erinnerung ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstags-Nachrichten (zwei Wochen vorher und am Geburtstag um 09:00 Uhr), Impf-Erinnerungen und Bestands-Warnungen. ${PUSH.slots.length?`Erkannte Zeiten: <b>${PUSH.slots.map(s=>s.time+' → '+s.reminder).join(', ')}</b>.`:'Noch keine Fütterungszeiten erkannt (mindestens 3 Tage Daten nötig).'}</p><div class="row">${PUSH.sub?'<button class="btn sm ghost" data-a="pushTest">Test: Futter</button><button class="btn sm ghost" data-a="pushTestB">Test: Geburtstag</button><button class="btn sm ghost" data-a="pushTestV">Test: Impfung</button><button class="btn sm ghost" data-a="pushTestT">Test: Behandlung</button><button class="btn sm ghost" data-a="pushTestI">Test: Bestand</button><button class="btn sm ghost" data-a="pushOff">Deaktivieren</button>':'<button class="btn sm primary" data-a="pushOn">Erinnerungen aktivieren</button>'}</div>`;
-  return card('',b)+calendarSyncCard()}
+  const keys=['push_web',...(hasNative?['cal_sync']:[]),...(!BACKEND.local?['cal_feed']:[])];
+  return optCollBar(keys)+optCard('push_web','Push-Benachrichtigungen',b,{meta:PUSH.sub?'Aktiv':'Aus'})+calendarSyncCard()}
 
 /* ---------- Automatischer Kalender-Sync (Android lokal + Server-.ics-Feed mit Offline-QR) ---------- */
 let CAL_SCHEME='https';
@@ -375,7 +433,7 @@ function calendarSyncCard(){
     const c=CS.cfg(),u=CS.ui;
     const modeOpts=[['off','Aus'],['local','Lokal auf diesem Gerät']];
     if(canServer)modeOpts.push(['feed','Server-Feed (.ics)']);
-    out+=cardH('Kalender-Sync','cal_sync',`<p class="muted">Synchronisiert Impfungen, Geburtstage und geplante Tierarztbesuche automatisch in einen eigenen lokalen Kalender „MeowMetrics“ – ohne Cloud und ohne Duplikate.</p>
+    out+=optCard('cal_sync','Kalender-Sync',`<p class="muted">Synchronisiert Impfungen, Geburtstage und geplante Tierarztbesuche automatisch in einen eigenen lokalen Kalender „MeowMetrics“ – ohne Cloud und ohne Duplikate.</p>
     ${seg(modeOpts,c.mode,'calmode')}
     ${swc('data-e="callocal"','Automatischer Kalender-Sync (lokal)',c.mode=='local','Schreibt still in den lokalen Android-Kalender „MeowMetrics“')}
     ${u.serverFeedActive?`<div class="warnbox">Auf dem Server ist ein .ics-Feed aktiv. Nutze entweder den Server-Feed oder den lokalen Sync – nicht beides gleichzeitig, sonst entstehen Duplikate.</div>`:''}
@@ -384,14 +442,14 @@ function calendarSyncCard(){
     <div class="kvr"><span class="muted">Synchronisierte Termine</span><b>${u.lastCount}</b></div>
     <div class="kvr"><span class="muted">Stand</span><b>${u.synced?'Abgeglichen':'Wartet auf Abgleich'}</b></div>
     ${u.error?`<div class="warnbox">${esc(u.error)}</div>`:''}
-    <button class="btn ghost block mt-s" data-a="calsyncnow">${ico('repeat',18)} Jetzt synchronisieren</button>`:''}`);
+    <button class="btn ghost block mt-s" data-a="calsyncnow">${ico('repeat',18)} Jetzt synchronisieren</button>`:''}`,{meta:c.mode=='local'?'Lokal':c.mode=='feed'?'Feed':'Aus'});
   }
 
   if(!BACKEND.local){
     const on=!!(srv&&srv.enabled);
     const url=on?calFullUrl(srv.feed_path,CAL_SCHEME):'';
     const qrHtml=url&&window.MMQR?`<div style="margin:12px auto;width:200px;max-width:100%">${window.MMQR.svg(url,{size:200})}</div>`:'';
-    out+=cardH(hasNative?'Server-Feed (.ics)':'Kalender-Sync (Server-Feed .ics)','cal_feed',`<p class="muted">Abonnierbarer .ics-Kalender für Impfungen, Geburtstage und geplante Tierarztbesuche (alle vergangenen &amp; zukünftigen Termine bleiben erhalten). Kein Login-Cookie nötig, gesichert über ein geheimes Token.</p>
+    out+=optCard('cal_feed',hasNative?'Server-Feed (.ics)':'Kalender-Sync (Server-Feed .ics)',`<p class="muted">Abonnierbarer .ics-Kalender für Impfungen, Geburtstage und geplante Tierarztbesuche (alle vergangenen &amp; zukünftigen Termine bleiben erhalten). Kein Login-Cookie nötig, gesichert über ein geheimes Token.</p>
     ${isAdmin?swc('data-e="calfeed"','Server-Feed (.ics) aktivieren',on,'Gilt für diese Server-Instanz'):`<div class="kvr"><span class="muted">Status</span><b>${on?'Aktiv':'Aus (nur Admin kann aktivieren)'}</b></div>`}
     ${isAdmin&&on?`${swc('data-e="calnotes_srv"','Notizen im Feed anzeigen',!!srv.include_notes,'Aus (Datenschutz-Standard): keine privaten Notizen im .ics-Feed')}
     <div class="mt-s">${field('IANA-Zeitzone (für Termine mit Uhrzeit)',`<div class="inl"><input type="text" id="caltzin" value="${esc(srv.timezone||'Europe/Berlin')}" placeholder="Europe/Berlin"><button type="button" class="btn sm ghost" data-a="caltzsave">Speichern</button></div>`)}</div>`:''}
@@ -399,7 +457,7 @@ function calendarSyncCard(){
     <div class="chips">${chip('calscheme','https',CAL_SCHEME=='https','https://')}${chip('calscheme','webcal',CAL_SCHEME=='webcal','webcal://')}</div>
     ${qrHtml}
     <div class="inl mt-s"><input type="text" readonly value="${esc(url)}" style="font-size:12px"><button type="button" class="btn sm ghost" data-a="calcopy">Kopieren</button></div>
-    ${isAdmin?`<button type="button" class="btn ghost block mt-s dngtxt" data-a="calrotate">${ico('repeat',18)} Token neu erzeugen (rotieren)</button>`:''}`:''}`);
+    ${isAdmin?`<button type="button" class="btn ghost block mt-s dngtxt" data-a="calrotate">${ico('repeat',18)} Token neu erzeugen (rotieren)</button>`:''}`:''}`,{meta:on?'Aktiv':'Aus'});
   }
   return out;
 }
@@ -455,9 +513,9 @@ Object.assign(E,{
 /* ---------- Erinnerungen als Android-Benachrichtigungen (App, local/notify.js) ---------- */
 function notifyCard(){
   const N=window.Notify;
-  if(!N||!N.available())return card('',`<p class="muted">Android-Benachrichtigungen sind in dieser Version nicht verfügbar.</p>`);
+  if(!N||!N.available())return optCard('push_local','Erinnerungen auf diesem Gerät',`<p class="muted">Android-Benachrichtigungen sind in dieser Version nicht verfügbar.</p>`,{meta:'Nicht verfügbar'});
   const u=N.ui,on=N.isOn(),granted=u.perm=='granted',nx=u.next?fmt(new Date(u.next).getTime()):'–';
-  let o=card('Erinnerungen auf diesem Gerät',`<p class="muted">Die App berechnet die Erinnerungen selbst aus deinen Daten und zeigt sie als Android-Benachrichtigungen – ohne Google-Dienste und ohne Push-Server. Futter: ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstage (14 Tage vorher und am Tag um 09:00 Uhr), Impfungen und Behandlungen.</p>
+  let o=optCard('push_local','Erinnerungen auf diesem Gerät',`<p class="muted">Die App berechnet die Erinnerungen selbst aus deinen Daten und zeigt sie als Android-Benachrichtigungen – ohne Google-Dienste und ohne Push-Server. Futter: ca. 2 Stunden nach den üblichen Fütterungszeiten, falls bis dahin kein Futter eingetragen wurde (Snacks und Getränke zählen nicht). Dazu kommen Geburtstage (14 Tage vorher und am Tag um 09:00 Uhr), Impfungen und Behandlungen.</p>
   ${swc('data-e="ntfon"','Erinnerungen auf diesem Gerät',on,'Gilt nur für dieses Gerät')}
   ${on?`<div class="kvr"><span class="muted">Berechtigung</span><b>${granted?'Erteilt':'Nicht erteilt'}</b></div>
   <div class="kvr"><span class="muted">Genaue Uhrzeit</span><b>${u.exact=='granted'?'Erlaubt':u.exact=='n/a'?'Nicht nötig':'Nicht erlaubt'}</b></div>
@@ -466,9 +524,9 @@ function notifyCard(){
   <div class="kvr"><span class="muted">Nächste</span><b>${esc(nx)}</b></div>
   <div class="kvr"><span class="muted">Stand</span><b>${u.synced?'Abgeglichen':'Wartet auf Abgleich'}</b></div>
   ${u.synced?'':'<p class="muted fine">Neue Erinnerungen werden erst geplant, wenn die Daten mit dem Server abgeglichen sind, damit nichts erinnert wird, was dort schon erledigt ist. Bereits geplante, noch gültige Erinnerungen bleiben bestehen.</p>'}
-  <button class="btn ghost block" style="margin-top:10px" data-a="ntfplan">${ico('repeat',18)} Jetzt neu berechnen</button>`:''}`);
-  o+=card('Testbenachrichtigung',`<p class="muted">Zeigt in wenigen Sekunden eine Beispiel-Nachricht, damit du prüfen kannst, ob sie ankommt.</p><div class="row">${[['feed','Futter'],['bday','Geburtstag'],['vac','Impfung'],['treat','Behandlung'],['inv','Bestand']].map(([k,l])=>`<button class="btn sm ghost" data-a="ntfTest" data-k="${k}">${l}</button>`).join('')}</div>`);
-  o+=card('Hinweise',`<p class="muted fine">Neu berechnet wird nach dem Abgleich, beim App-Start und nach jeder Änderung. Eine Erinnerung für Futter kann nicht wissen, ob später etwas eingetragen wurde, wenn du die App nicht öffnest.</p><p class="muted fine">Manche Hersteller (z. B. Xiaomi, Huawei, Samsung, OnePlus) beenden Apps im Hintergrund oder verzögern Alarme im Energiesparmodus. Nimm die App in den Android-Einstellungen von der Akku-Optimierung aus und erlaube Benachrichtigungen. Nach einem Neustart des Geräts stellt Android die geplanten Erinnerungen wieder her.</p>`);
+  <button class="btn ghost block" style="margin-top:10px" data-a="ntfplan">${ico('repeat',18)} Jetzt neu berechnen</button>`:''}`,{meta:on?'Aktiv':'Aus'});
+  o+=optCard('push_test','Testbenachrichtigung',`<p class="muted">Zeigt in wenigen Sekunden eine Beispiel-Nachricht, damit du prüfen kannst, ob sie ankommt.</p><div class="row">${[['feed','Futter'],['bday','Geburtstag'],['vac','Impfung'],['treat','Behandlung'],['inv','Bestand']].map(([k,l])=>`<button class="btn sm ghost" data-a="ntfTest" data-k="${k}">${l}</button>`).join('')}</div>`);
+  o+=optCard('push_hints','Hinweise',`<p class="muted fine">Neu berechnet wird nach dem Abgleich, beim App-Start und nach jeder Änderung. Eine Erinnerung für Futter kann nicht wissen, ob später etwas eingetragen wurde, wenn du die App nicht öffnest.</p><p class="muted fine">Manche Hersteller (z. B. Xiaomi, Huawei, Samsung, OnePlus) beenden Apps im Hintergrund oder verzögern Alarme im Energiesparmodus. Nimm die App in den Android-Einstellungen von der Akku-Optimierung aus und erlaube Benachrichtigungen. Nach einem Neustart des Geräts stellt Android die geplanten Erinnerungen wieder her.</p>`);
   return o}
 E.ntfon=async t=>{const want=t.checked,ok=await Notify.setOn(want);if(want&&!ok)toast('Benachrichtigungen sind nicht erlaubt – erlaube sie in den Android-Einstellungen der App');render()};
 A.ntfplan=()=>{toast('Erinnerungen werden neu berechnet');Notify.replan().then(()=>Notify.refresh()).then(render);return false};
@@ -478,6 +536,6 @@ A.ntfTest=d=>{Notify.test(d.k).then(ok=>{toast(ok?'Testbenachrichtigung kommt in
 /* ---------- Synchronisation ---------- */
 const httpsNote=()=>SECURE?'':`<p class="muted fine">${ico('lock',12)} Du nutzt eine unverschlüsselte Verbindung (http). Der Offline-Start der App, Erinnerungen, App-Installation, Teilen und das Kopieren in die Zwischenablage funktionieren nur über https. Ein Eintrag, den du bei geöffneter App ohne Verbindung machst, wird trotzdem gespeichert und später gesendet.</p>`;
 function vSync(){
-  let o=card('Synchronisation',`<div class="kvr"><span class="muted">Status</span><b>${OFFLINE?'Offline':'Online'}</b></div><div class="kvr"><span class="muted">Ausstehende Einträge</span><b>${PENDING}</b></div><div class="kvr"><span class="muted">Letzte Synchronisation</span><b>${LASTSYNC?fmt(LASTSYNC):'–'}</b></div><button class="btn primary block" style="margin-top:12px" data-a="syncnow" ${SYNCING?'disabled':''}>${ico('repeat',18)} Jetzt synchronisieren</button><p class="muted fine">Neue Einträge (Füttern, Präparat, Vorfall, Messwert, Behandlungs-Eintrag) werden ohne Verbindung auf dem Gerät gespeichert und automatisch gesendet, sobald der Server wieder erreichbar ist. Bearbeiten, Löschen und Stammdaten benötigen eine Verbindung.</p>${httpsNote()}`);
-  if(OPS.length)o+=card('Wartet auf Synchronisation',`<div class="rows">${OPS.map(op=>`<div class="li"><span class="grow"><b>${esc(opLabel(op))}</b><small class="muted">${fmt(op.ts)}</small></span><button class="ib dng" data-a="opdel" data-id="${op.id}" aria-label="Verwerfen">${ico('trash',16)}</button></div>`).join('')}</div>`);
+  let o=optCard('bak_sync','Synchronisation',`<div class="kvr"><span class="muted">Status</span><b>${OFFLINE?'Offline':'Online'}</b></div><div class="kvr"><span class="muted">Ausstehende Einträge</span><b>${PENDING}</b></div><div class="kvr"><span class="muted">Letzte Synchronisation</span><b>${LASTSYNC?fmt(LASTSYNC):'–'}</b></div><button class="btn primary block" style="margin-top:12px" data-a="syncnow" ${SYNCING?'disabled':''}>${ico('repeat',18)} Jetzt synchronisieren</button><p class="muted fine">Neue Einträge (Füttern, Präparat, Vorfall, Messwert, Behandlungs-Eintrag) werden ohne Verbindung auf dem Gerät gespeichert und automatisch gesendet, sobald der Server wieder erreichbar ist. Bearbeiten, Löschen und Stammdaten benötigen eine Verbindung.</p>${httpsNote()}`,{meta:OFFLINE?'Offline':(PENDING?PENDING+' ausstehend':'Online')});
+  if(OPS.length)o+=optCard('bak_pending','Wartet auf Synchronisation',`<div class="rows">${OPS.map(op=>`<div class="li"><span class="grow"><b>${esc(opLabel(op))}</b><small class="muted">${fmt(op.ts)}</small></span><button class="ib dng" data-a="opdel" data-id="${op.id}" aria-label="Verwerfen">${ico('trash',16)}</button></div>`).join('')}</div>`,{meta:String(OPS.length)});
   return o}

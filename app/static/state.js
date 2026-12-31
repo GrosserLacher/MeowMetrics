@@ -9,7 +9,7 @@ const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
   gal:{cat:'all',type:'default',relevant:'all',days:'all',cmp:[],cmpOpen:false},
   vp:{animal:'all',days:30},
   invTab:'stock',invFl:{kind:'all',status:'all',q:''},invEdit:null,invManEdit:null,invCo:{},invGDef:{food:'',snack:''},invMov:{},invHomeExp:false,
-  vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},ftOpen:{},wzOpen:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null,heroPrev:''};
+  vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},ftOpen:{},wzOpen:{},mOpen:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null,heroPrev:'',heroPick:null};
 
 /* ---------- Hilfsfunktionen ---------- */
 /* IDs sind für die Oberfläche undurchsichtig: Zahlen bleiben Zahlen, alles andere (z. B. UUIDs) bleibt Text */
