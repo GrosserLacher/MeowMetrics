@@ -1,7 +1,7 @@
 /* state.js – Daten (aus /api/bootstrap), Benutzer-Einstellungen, Funktions-Schalter */
 const H=36e5,DC=['#f4b183','#a8d5ba','#b9a8e8','#f2a7c3','#9fcbe8','#e8d08a'];
 let ME=null,PREFS={ui:{}},LANG='de',FT={},FT_DONE=true,MULTI=false,HD=false,WZ=null;
-let VTYPES=[],CATS=[],CAT={food:[],snack:[],drink:[]},B0=[],B=[],V0=[],V=[],MG0=[],MG=[],FD0=[],FD=[],EV0=[],EV=[],MEDS=[],VT=[],RL=[],DD='Wasser',HF={fields:[],birthdays:{}},HV=[],VAC=[],TR=[],VETS=[],PRF={};
+let VTYPES=[],CATS=[],CAT={food:[],snack:[],drink:[]},B0=[],B=[],V0=[],V=[],MG0=[],MG=[],FD0=[],FD=[],EV0=[],EV=[],MEDS=[],VT=[],RL=[],DD='Wasser',HF={fields:[],birthdays:{}},HV=[],VAC=[],TR=[],VETS=[],PRF={},FDET=[],FREC=[],SITTER={profile:{},passes:[]};
 let INV={settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_food:1,default_amount_snacks:1,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
 const KL={food:'Futter',snack:'Snack',drink:'Getränk'};
 const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
@@ -9,7 +9,7 @@ const S={tab:'today',hist:'list',more:'',pet:null,pt:'profile',sh:null,dlg:null,
   gal:{cat:'all',type:'default',relevant:'all',days:'all',cmp:[],cmpOpen:false},
   vp:{animal:'all',days:30},
   invTab:'stock',invFl:{kind:'all',status:'all',q:''},invEdit:null,invManEdit:null,invCo:{},invGDef:{food:'',snack:''},invMov:{},invHomeExp:false,
-  vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},ftOpen:{},wzOpen:{},mOpen:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null,heroPrev:'',heroPick:null};
+  vac:{t:'',nt:'',g:'',u:'',dur:'1y',plan:false,pd:''},nfld:{n:'',u:''},tf:null,tx:{},em:null,np:null,ck:'food',co:{},ftOpen:{},wzOpen:{},mOpen:{},pOpen:{},nv:{},pw:{cur:'',n1:'',n2:''},rp:null,heroPrev:'',heroPick:null,sitTab:'live',sitNew:null,sitNT:null,sfFl:null};
 
 /* ---------- Hilfsfunktionen ---------- */
 /* IDs sind für die Oberfläche undurchsichtig: Zahlen bleiben Zahlen, alles andere (z. B. UUIDs) bleibt Text */
@@ -108,6 +108,7 @@ async function load(cacheOnly){
   window.CAL_CFG=d.calendar||null;
   const fx=d.features||{};FT=fx.features||{};FT_DONE=!!fx.setup_done;MULTI=(fx.users||1)>1;
   HF=d.health_overview||{fields:[],birthdays:{}};HV=d.health_values||[];VAC=d.vaccinations||[];TR=d.treatments||[];VETS=d.vets||[];
+  FDET=d.food_details||[];FREC=d.food_recipes||[];SITTER=d.sitter||{profile:{},passes:[]};
   INV=d.inventory||{settings:{inventory_enabled_food:false,inventory_enabled_snacks:false,default_amount_food:1,default_amount_snacks:1,default_amount_per_pet:1},manufacturers:[],items:[],shopping_list:[],summary:{active:false,total_count:0,empty_count:0,low_count:0}};
   S.invGDef={food:fmtDec(invGlobalDef('food')),snack:fmtDec(invGlobalDef('snack'))};
   await applyPending();

@@ -64,20 +64,31 @@ class Spec:
 
 # Reihenfolge = Abhängigkeitsreihenfolge (Ziele vor Verweisen)
 REGISTRY: List[Spec] = [
-    Spec("vet_clinics", ["name", "address", "phone", "email"]),
+    Spec("vet_clinics", ["name", "address", "phone", "email", "is_emergency"]),
     Spec("cats", ["name", "species", "sort", "birthday", "breed", "gender_fixed", "color", "chip_number", "chip_date",
                   "chip_location", "markings", "allergies", "conditions", "permanent_meds", "attending_doctor",
-                  "lifestyle", "photo", "hero_art", "vet_clinic_id"], refs={"vet_clinic_id": "vet_clinics"}),
+                  "lifestyle", "photo", "hero_art", "target_weight_kg", "activity_level",
+                  "sitter_notes", "sitter_feeding", "sitter_meds", "vet_clinic_id"], refs={"vet_clinic_id": "vet_clinics"}),
     Spec("manufacturers", ["name", "kind", "default_amount_h"],
          uid_expr="CASE WHEN {n}name = 'Standard' AND {n}kind = 'drink' THEN 'man:drink:Standard' "
                   "WHEN {n}kind = 'food' AND {n}name IN ('MAC''s', 'Mjamjam', 'Catz Finefood', 'Animonda Carny') "
                   "THEN 'man:seed:' || {n}name END"),
     # Beispieldaten (Hersteller, Sorten) und das Standardgetränk haben feste Kennungen, damit sie sich zwischen Geräten
     # nicht verdoppeln. Wird eine solche Kennung schon benutzt, vergibt der Trigger eine zufällige.
-    Spec("foods", ["manufacturer_id", "name", "stock_h", "min_stock_h", "default_amount_h", "inventory_updated_at"],
+    Spec("foods", ["manufacturer_id", "name", "stock_h", "min_stock_h", "default_amount_h", "inventory_updated_at",
+                   "barcode", "consistency", "pack_size_g", "kcal_per_100g",
+                   "protein_pct", "fat_pct", "fiber_pct", "ash_pct", "moisture_pct", "price_eur"],
          refs={"manufacturer_id": "manufacturers"},
          uid_expr="CASE WHEN (SELECT uid FROM manufacturers WHERE id = {n}manufacturer_id) LIKE 'man:%' "
                   "THEN 'food:' || (SELECT uid FROM manufacturers WHERE id = {n}manufacturer_id) || ':' || {n}name END"),
+    Spec("food_recipes", ["food_id", "changed_date", "note", "created_at", "created_by_name"],
+         refs={"food_id": "foods"}),
+    Spec("sitter_profile", ["owner_name", "owner_phone", "backup_name", "backup_phone", "backup_note",
+                            "emergency_clinic_name", "emergency_clinic_phone", "emergency_clinic_address",
+                            "loc_food", "loc_water", "loc_litter", "litter_interval", "loc_carrier",
+                            "loc_trash", "house_notes", "default_tasks", "auto_delete_days",
+                            "sync_to_diary", "push_on_activity"],
+         uid_expr="'sitter:profile'"),
     Spec("meds", ["name", "dose", "unit", "hidden", "sort"]),
     Spec("vomit_types", ["key", "label", "emoji", "relevant", "hidden", "sort"], uid_expr="'vt:' || {n}key"),
     Spec("rating_levels", ["score", "label", "emoji"], uid_expr="'rl:' || {n}score"),

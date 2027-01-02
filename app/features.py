@@ -27,10 +27,12 @@ router = APIRouter(prefix="/api")
 # Alle schaltbaren Funktionen (Schlüssel). Gruppen und Texte stehen im Frontend.
 FEATURE_KEYS = (
     "food", "snack", "drink", "meds", "dry_food_always",  # Füttern
+    "nutrition", "scanner", "recipes_price",          # Kalorien/NFE, Barcode-Scanner (exp.), Preis/Rezeptur
     "vomit", "stool", "finding",                      # Vorfall
     "medical", "vaccination", "values", "treatment",  # Gesundheit
     "events", "gallery",                              # Kontext-Ereignisse & Foto-Timeline
     "petinfo",                                        # Tier-Schnellinfo im Eintragen-Menü (nur lesend)
+    "sitter",                                         # Katzensitter-Notfallpass & Live-Übergabe
     "stats", "an_matrix", "an_radar", "report",       # Auswertung & Berichte (Basis)
     "an_intol_trend", "an_intol_risk", "an_intol_ingredients",
     "an_intol_latency", "an_intol_fasting",           # Spuck- & Unverträglichkeits-Analytics (Block 1)

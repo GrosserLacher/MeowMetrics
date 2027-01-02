@@ -3,9 +3,9 @@
 window.LOCAL_SCHEMA = {
  "ddl": [
   "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, uid TEXT, fts TEXT)",
-  "CREATE TABLE cats (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, species TEXT DEFAULT 'cat', sort INTEGER DEFAULT 0, birthday TEXT, breed TEXT DEFAULT '', color TEXT DEFAULT '', chip_number TEXT DEFAULT '', chip_location TEXT DEFAULT '', markings TEXT DEFAULT '', allergies TEXT DEFAULT '', conditions TEXT DEFAULT '', permanent_meds TEXT DEFAULT '', attending_doctor TEXT DEFAULT '', gender_fixed TEXT DEFAULT '', chip_date TEXT DEFAULT '', lifestyle TEXT DEFAULT '', photo TEXT DEFAULT '', hero_art TEXT DEFAULT '', vet_clinic_id INTEGER, uid TEXT, fts TEXT)",
+  "CREATE TABLE cats (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, species TEXT DEFAULT 'cat', sort INTEGER DEFAULT 0, birthday TEXT, breed TEXT DEFAULT '', color TEXT DEFAULT '', chip_number TEXT DEFAULT '', chip_location TEXT DEFAULT '', markings TEXT DEFAULT '', allergies TEXT DEFAULT '', conditions TEXT DEFAULT '', permanent_meds TEXT DEFAULT '', attending_doctor TEXT DEFAULT '', sitter_notes TEXT DEFAULT '', sitter_feeding TEXT DEFAULT '', sitter_meds TEXT DEFAULT '', gender_fixed TEXT DEFAULT '', chip_date TEXT DEFAULT '', lifestyle TEXT DEFAULT '', photo TEXT DEFAULT '', hero_art TEXT DEFAULT '', activity_level TEXT DEFAULT '', target_weight_kg REAL, vet_clinic_id INTEGER, uid TEXT, fts TEXT)",
   "CREATE TABLE manufacturers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, kind TEXT DEFAULT 'food', default_amount_h INTEGER, uid TEXT, fts TEXT, UNIQUE (name, kind))",
-  "CREATE TABLE foods ( id INTEGER PRIMARY KEY AUTOINCREMENT, manufacturer_id INTEGER NOT NULL, name TEXT NOT NULL, stock_h INTEGER NOT NULL DEFAULT 0, min_stock_h INTEGER, default_amount_h INTEGER, inventory_updated_at TEXT, uid TEXT, fts TEXT, FOREIGN KEY (manufacturer_id) REFERENCES manufacturers (id) ON DELETE CASCADE, UNIQUE(manufacturer_id, name) )",
+  "CREATE TABLE foods ( id INTEGER PRIMARY KEY AUTOINCREMENT, manufacturer_id INTEGER NOT NULL, name TEXT NOT NULL, stock_h INTEGER NOT NULL DEFAULT 0, min_stock_h INTEGER, default_amount_h INTEGER, inventory_updated_at TEXT, barcode TEXT DEFAULT '', consistency TEXT DEFAULT '', pack_size_g REAL, kcal_per_100g REAL, protein_pct REAL, fat_pct REAL, fiber_pct REAL, ash_pct REAL, moisture_pct REAL, price_eur REAL, uid TEXT, fts TEXT, FOREIGN KEY (manufacturer_id) REFERENCES manufacturers (id) ON DELETE CASCADE, UNIQUE(manufacturer_id, name) )",
   "CREATE TABLE feedings ( id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT, cat_name TEXT NOT NULL, manufacturer_id INTEGER, food_id INTEGER, manufacturer_name TEXT NOT NULL, food_name TEXT NOT NULL, rating INTEGER NOT NULL, notes TEXT, timestamp TEXT NOT NULL , kind TEXT DEFAULT 'food', portion_per_pet_h INTEGER, inventory_requested_h INTEGER NOT NULL DEFAULT 0, inventory_deducted_h INTEGER NOT NULL DEFAULT 0, inventory_tracked INTEGER NOT NULL DEFAULT 0, created_by INTEGER, created_by_name TEXT, uid TEXT, fts TEXT, cat_uid TEXT)",
   "CREATE TABLE vomits ( id INTEGER PRIMARY KEY AUTOINCREMENT, cat_name TEXT NOT NULL, vomit_type TEXT DEFAULT 'food', timestamp TEXT NOT NULL, notes TEXT, image_path TEXT , volume TEXT, consistency TEXT, has_hair INTEGER DEFAULT 0, has_food_pieces INTEGER DEFAULT 0, has_blood INTEGER DEFAULT 0, has_foreign_body INTEGER DEFAULT 0, created_by INTEGER, created_by_name TEXT, uid TEXT, fts TEXT, cat_uid TEXT)",
   "CREATE TABLE vomit_types ( key TEXT PRIMARY KEY, label TEXT NOT NULL, emoji TEXT DEFAULT '', relevant INTEGER DEFAULT 1, hidden INTEGER DEFAULT 0, sort INTEGER DEFAULT 0 , uid TEXT, fts TEXT)",
@@ -20,9 +20,11 @@ window.LOCAL_SCHEMA = {
   "CREATE TABLE med_logs ( id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT NOT NULL, cat_id INTEGER, cat_name TEXT NOT NULL, med_id INTEGER, med_name TEXT NOT NULL, dose TEXT DEFAULT '', with_food INTEGER DEFAULT 0, timestamp TEXT NOT NULL, notes TEXT DEFAULT '', created_by INTEGER, created_by_name TEXT, uid TEXT, fts TEXT)",
   "CREATE TABLE findings ( id INTEGER PRIMARY KEY AUTOINCREMENT, cat_name TEXT NOT NULL, kind TEXT NOT NULL, bristol INTEGER, details TEXT DEFAULT '', location TEXT DEFAULT '', timestamp TEXT NOT NULL, notes TEXT DEFAULT '', images TEXT DEFAULT '[]', created_by INTEGER, created_by_name TEXT, uid TEXT, fts TEXT, cat_uid TEXT)",
   "CREATE TABLE context_events ( id INTEGER PRIMARY KEY AUTOINCREMENT, animal_id INTEGER, event_type TEXT NOT NULL, title TEXT NOT NULL, notes TEXT DEFAULT '', timestamp TEXT NOT NULL, created_at TEXT NOT NULL, is_all_day INTEGER DEFAULT 0, sync_to_calendar INTEGER DEFAULT 0, duration_minutes INTEGER , created_by INTEGER, created_by_name TEXT, uid TEXT, fts TEXT)",
-  "CREATE TABLE vet_clinics ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, address TEXT DEFAULT '', phone TEXT DEFAULT '', email TEXT DEFAULT '', uid TEXT, fts TEXT)",
+  "CREATE TABLE vet_clinics ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, address TEXT DEFAULT '', phone TEXT DEFAULT '', email TEXT DEFAULT '', is_emergency INTEGER DEFAULT 0, uid TEXT, fts TEXT)",
   "CREATE TABLE user_features ( user_id INTEGER PRIMARY KEY, features TEXT DEFAULT '{}', setup_done INTEGER DEFAULT 0)",
   "CREATE TABLE inventory_movements ( id INTEGER PRIMARY KEY AUTOINCREMENT, food_id INTEGER, manufacturer_name TEXT NOT NULL DEFAULT '', food_name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'food', movement_type TEXT NOT NULL, delta_requested_h INTEGER NOT NULL DEFAULT 0, delta_actual_h INTEGER NOT NULL DEFAULT 0, stock_before_h INTEGER NOT NULL DEFAULT 0, stock_after_h INTEGER NOT NULL DEFAULT 0, feeding_batch_id TEXT, note TEXT DEFAULT '', created_at TEXT NOT NULL, created_by INTEGER, created_by_name TEXT , uid TEXT, fts TEXT)",
+  "CREATE TABLE food_recipes ( id INTEGER PRIMARY KEY AUTOINCREMENT, food_id INTEGER NOT NULL, changed_date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, created_by INTEGER, created_by_name TEXT, uid TEXT, fts TEXT, FOREIGN KEY (food_id) REFERENCES foods(id) ON DELETE CASCADE )",
+  "CREATE TABLE sitter_profile ( id INTEGER PRIMARY KEY CHECK (id = 1), owner_name TEXT DEFAULT '', owner_phone TEXT DEFAULT '', backup_name TEXT DEFAULT '', backup_phone TEXT DEFAULT '', backup_note TEXT DEFAULT '', emergency_clinic_name TEXT DEFAULT '', emergency_clinic_phone TEXT DEFAULT '', emergency_clinic_address TEXT DEFAULT '', loc_food TEXT DEFAULT '', loc_water TEXT DEFAULT '', loc_litter TEXT DEFAULT '', litter_interval TEXT DEFAULT '', loc_carrier TEXT DEFAULT '', loc_trash TEXT DEFAULT '', house_notes TEXT DEFAULT '', default_tasks TEXT DEFAULT '[]', auto_delete_days INTEGER DEFAULT 30, sync_to_diary INTEGER DEFAULT 0, push_on_activity INTEGER DEFAULT 1 , uid TEXT, fts TEXT)",
   "CREATE TABLE sync_clock (last_ms INTEGER NOT NULL, counter INTEGER NOT NULL, node TEXT NOT NULL)",
   "CREATE TABLE sync_ctx (active INTEGER NOT NULL)",
   "CREATE TABLE sync_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, uid TEXT NOT NULL, node TEXT NOT NULL)",
@@ -43,11 +45,15 @@ window.LOCAL_SCHEMA = {
   "CREATE INDEX ix_context_events_animal ON context_events (animal_id, timestamp)",
   "CREATE INDEX ix_inv_mov_food ON inventory_movements (food_id, created_at DESC)",
   "CREATE INDEX ix_inv_mov_batch ON inventory_movements (feeding_batch_id)",
+  "CREATE INDEX ix_foods_barcode ON foods(barcode)",
+  "CREATE INDEX ix_food_recipes_food ON food_recipes(food_id, changed_date DESC)",
   "CREATE INDEX ix_sync_log_key ON sync_log (tbl, uid)",
   "CREATE UNIQUE INDEX ux_vet_clinics_uid ON vet_clinics (uid)",
   "CREATE UNIQUE INDEX ux_cats_uid ON cats (uid)",
   "CREATE UNIQUE INDEX ux_manufacturers_uid ON manufacturers (uid)",
   "CREATE UNIQUE INDEX ux_foods_uid ON foods (uid)",
+  "CREATE UNIQUE INDEX ux_food_recipes_uid ON food_recipes (uid)",
+  "CREATE UNIQUE INDEX ux_sitter_profile_uid ON sitter_profile (uid)",
   "CREATE UNIQUE INDEX ux_meds_uid ON meds (uid)",
   "CREATE UNIQUE INDEX ux_vomit_types_uid ON vomit_types (uid)",
   "CREATE UNIQUE INDEX ux_rating_levels_uid ON rating_levels (uid)",
@@ -64,18 +70,24 @@ window.LOCAL_SCHEMA = {
   "CREATE UNIQUE INDEX ux_treatment_logs_uid ON treatment_logs (uid)",
   "CREATE UNIQUE INDEX ux_context_events_uid ON context_events (uid)",
   "CREATE UNIQUE INDEX ux_inventory_movements_uid ON inventory_movements (uid)",
-  "CREATE TRIGGER sync_vet_clinics_ai AFTER INSERT ON vet_clinics\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE vet_clinics SET uid = COALESCE(NULLIF(uid, ''), NULL, lower(hex(randomblob(16)))),\n                         fts = json_object('name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'address', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'phone', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'email', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'vet_clinics' AND uid = (SELECT uid FROM vet_clinics WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'vet_clinics', uid, (SELECT node FROM sync_clock) FROM vet_clinics WHERE rowid = NEW.rowid;\n        END",
-  "CREATE TRIGGER sync_vet_clinics_au AFTER UPDATE OF name, address, phone, email ON vet_clinics\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.name IS NOT NEW.name OR OLD.address IS NOT NEW.address OR OLD.phone IS NOT NEW.phone OR OLD.email IS NOT NEW.email) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE vet_clinics SET fts = json_set(COALESCE(fts, '{}'), '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.address', CASE WHEN OLD.address IS NOT NEW.address THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.address') END, '$.phone', CASE WHEN OLD.phone IS NOT NEW.phone THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.phone') END, '$.email', CASE WHEN OLD.email IS NOT NEW.email THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.email') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('vet_clinics', NEW.uid, (SELECT node FROM sync_clock));\n        END",
+  "CREATE TRIGGER sync_vet_clinics_ai AFTER INSERT ON vet_clinics\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE vet_clinics SET uid = COALESCE(NULLIF(uid, ''), NULL, lower(hex(randomblob(16)))),\n                         fts = json_object('name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'address', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'phone', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'email', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'is_emergency', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'vet_clinics' AND uid = (SELECT uid FROM vet_clinics WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'vet_clinics', uid, (SELECT node FROM sync_clock) FROM vet_clinics WHERE rowid = NEW.rowid;\n        END",
+  "CREATE TRIGGER sync_vet_clinics_au AFTER UPDATE OF name, address, phone, email, is_emergency ON vet_clinics\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.name IS NOT NEW.name OR OLD.address IS NOT NEW.address OR OLD.phone IS NOT NEW.phone OR OLD.email IS NOT NEW.email OR OLD.is_emergency IS NOT NEW.is_emergency) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE vet_clinics SET fts = json_set(COALESCE(fts, '{}'), '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.address', CASE WHEN OLD.address IS NOT NEW.address THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.address') END, '$.phone', CASE WHEN OLD.phone IS NOT NEW.phone THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.phone') END, '$.email', CASE WHEN OLD.email IS NOT NEW.email THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.email') END, '$.is_emergency', CASE WHEN OLD.is_emergency IS NOT NEW.is_emergency THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.is_emergency') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('vet_clinics', NEW.uid, (SELECT node FROM sync_clock));\n        END",
   "CREATE TRIGGER sync_vet_clinics_ad AFTER DELETE ON vet_clinics\n        WHEN (SELECT active FROM sync_ctx) = 0 AND OLD.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          INSERT OR REPLACE INTO sync_tomb (tbl, uid, hlc) VALUES ('vet_clinics', OLD.uid, (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock));\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('vet_clinics', OLD.uid, (SELECT node FROM sync_clock));\n        END",
-  "CREATE TRIGGER sync_cats_ai AFTER INSERT ON cats\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE cats SET uid = COALESCE(NULLIF(uid, ''), NULL, lower(hex(randomblob(16)))),\n                         fts = json_object('name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'species', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'sort', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'birthday', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'breed', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'gender_fixed', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'color', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'chip_number', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'chip_date', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'chip_location', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'markings', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'allergies', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'conditions', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'permanent_meds', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'attending_doctor', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'lifestyle', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'photo', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'hero_art', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'vet_clinic_id', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'cats' AND uid = (SELECT uid FROM cats WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'cats', uid, (SELECT node FROM sync_clock) FROM cats WHERE rowid = NEW.rowid;\n        END",
-  "CREATE TRIGGER sync_cats_au AFTER UPDATE OF name, species, sort, birthday, breed, gender_fixed, color, chip_number, chip_date, chip_location, markings, allergies, conditions, permanent_meds, attending_doctor, lifestyle, photo, hero_art, vet_clinic_id ON cats\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.name IS NOT NEW.name OR OLD.species IS NOT NEW.species OR OLD.sort IS NOT NEW.sort OR OLD.birthday IS NOT NEW.birthday OR OLD.breed IS NOT NEW.breed OR OLD.gender_fixed IS NOT NEW.gender_fixed OR OLD.color IS NOT NEW.color OR OLD.chip_number IS NOT NEW.chip_number OR OLD.chip_date IS NOT NEW.chip_date OR OLD.chip_location IS NOT NEW.chip_location OR OLD.markings IS NOT NEW.markings OR OLD.allergies IS NOT NEW.allergies OR OLD.conditions IS NOT NEW.conditions OR OLD.permanent_meds IS NOT NEW.permanent_meds OR OLD.attending_doctor IS NOT NEW.attending_doctor OR OLD.lifestyle IS NOT NEW.lifestyle OR OLD.photo IS NOT NEW.photo OR OLD.hero_art IS NOT NEW.hero_art OR OLD.vet_clinic_id IS NOT NEW.vet_clinic_id) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE cats SET fts = json_set(COALESCE(fts, '{}'), '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.species', CASE WHEN OLD.species IS NOT NEW.species THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.species') END, '$.sort', CASE WHEN OLD.sort IS NOT NEW.sort THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.sort') END, '$.birthday', CASE WHEN OLD.birthday IS NOT NEW.birthday THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.birthday') END, '$.breed', CASE WHEN OLD.breed IS NOT NEW.breed THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.breed') END, '$.gender_fixed', CASE WHEN OLD.gender_fixed IS NOT NEW.gender_fixed THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.gender_fixed') END, '$.color', CASE WHEN OLD.color IS NOT NEW.color THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.color') END, '$.chip_number', CASE WHEN OLD.chip_number IS NOT NEW.chip_number THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.chip_number') END, '$.chip_date', CASE WHEN OLD.chip_date IS NOT NEW.chip_date THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.chip_date') END, '$.chip_location', CASE WHEN OLD.chip_location IS NOT NEW.chip_location THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.chip_location') END, '$.markings', CASE WHEN OLD.markings IS NOT NEW.markings THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.markings') END, '$.allergies', CASE WHEN OLD.allergies IS NOT NEW.allergies THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.allergies') END, '$.conditions', CASE WHEN OLD.conditions IS NOT NEW.conditions THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.conditions') END, '$.permanent_meds', CASE WHEN OLD.permanent_meds IS NOT NEW.permanent_meds THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.permanent_meds') END, '$.attending_doctor', CASE WHEN OLD.attending_doctor IS NOT NEW.attending_doctor THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.attending_doctor') END, '$.lifestyle', CASE WHEN OLD.lifestyle IS NOT NEW.lifestyle THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.lifestyle') END, '$.photo', CASE WHEN OLD.photo IS NOT NEW.photo THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.photo') END, '$.hero_art', CASE WHEN OLD.hero_art IS NOT NEW.hero_art THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.hero_art') END, '$.vet_clinic_id', CASE WHEN OLD.vet_clinic_id IS NOT NEW.vet_clinic_id THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.vet_clinic_id') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('cats', NEW.uid, (SELECT node FROM sync_clock));\n        END",
+  "CREATE TRIGGER sync_cats_ai AFTER INSERT ON cats\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE cats SET uid = COALESCE(NULLIF(uid, ''), NULL, lower(hex(randomblob(16)))),\n                         fts = json_object('name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'species', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'sort', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'birthday', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'breed', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'gender_fixed', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'color', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'chip_number', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'chip_date', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'chip_location', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'markings', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'allergies', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'conditions', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'permanent_meds', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'attending_doctor', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'lifestyle', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'photo', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'hero_art', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'target_weight_kg', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'activity_level', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'sitter_notes', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'sitter_feeding', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'sitter_meds', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'vet_clinic_id', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'cats' AND uid = (SELECT uid FROM cats WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'cats', uid, (SELECT node FROM sync_clock) FROM cats WHERE rowid = NEW.rowid;\n        END",
+  "CREATE TRIGGER sync_cats_au AFTER UPDATE OF name, species, sort, birthday, breed, gender_fixed, color, chip_number, chip_date, chip_location, markings, allergies, conditions, permanent_meds, attending_doctor, lifestyle, photo, hero_art, target_weight_kg, activity_level, sitter_notes, sitter_feeding, sitter_meds, vet_clinic_id ON cats\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.name IS NOT NEW.name OR OLD.species IS NOT NEW.species OR OLD.sort IS NOT NEW.sort OR OLD.birthday IS NOT NEW.birthday OR OLD.breed IS NOT NEW.breed OR OLD.gender_fixed IS NOT NEW.gender_fixed OR OLD.color IS NOT NEW.color OR OLD.chip_number IS NOT NEW.chip_number OR OLD.chip_date IS NOT NEW.chip_date OR OLD.chip_location IS NOT NEW.chip_location OR OLD.markings IS NOT NEW.markings OR OLD.allergies IS NOT NEW.allergies OR OLD.conditions IS NOT NEW.conditions OR OLD.permanent_meds IS NOT NEW.permanent_meds OR OLD.attending_doctor IS NOT NEW.attending_doctor OR OLD.lifestyle IS NOT NEW.lifestyle OR OLD.photo IS NOT NEW.photo OR OLD.hero_art IS NOT NEW.hero_art OR OLD.target_weight_kg IS NOT NEW.target_weight_kg OR OLD.activity_level IS NOT NEW.activity_level OR OLD.sitter_notes IS NOT NEW.sitter_notes OR OLD.sitter_feeding IS NOT NEW.sitter_feeding OR OLD.sitter_meds IS NOT NEW.sitter_meds OR OLD.vet_clinic_id IS NOT NEW.vet_clinic_id) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE cats SET fts = json_set(COALESCE(fts, '{}'), '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.species', CASE WHEN OLD.species IS NOT NEW.species THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.species') END, '$.sort', CASE WHEN OLD.sort IS NOT NEW.sort THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.sort') END, '$.birthday', CASE WHEN OLD.birthday IS NOT NEW.birthday THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.birthday') END, '$.breed', CASE WHEN OLD.breed IS NOT NEW.breed THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.breed') END, '$.gender_fixed', CASE WHEN OLD.gender_fixed IS NOT NEW.gender_fixed THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.gender_fixed') END, '$.color', CASE WHEN OLD.color IS NOT NEW.color THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.color') END, '$.chip_number', CASE WHEN OLD.chip_number IS NOT NEW.chip_number THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.chip_number') END, '$.chip_date', CASE WHEN OLD.chip_date IS NOT NEW.chip_date THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.chip_date') END, '$.chip_location', CASE WHEN OLD.chip_location IS NOT NEW.chip_location THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.chip_location') END, '$.markings', CASE WHEN OLD.markings IS NOT NEW.markings THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.markings') END, '$.allergies', CASE WHEN OLD.allergies IS NOT NEW.allergies THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.allergies') END, '$.conditions', CASE WHEN OLD.conditions IS NOT NEW.conditions THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.conditions') END, '$.permanent_meds', CASE WHEN OLD.permanent_meds IS NOT NEW.permanent_meds THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.permanent_meds') END, '$.attending_doctor', CASE WHEN OLD.attending_doctor IS NOT NEW.attending_doctor THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.attending_doctor') END, '$.lifestyle', CASE WHEN OLD.lifestyle IS NOT NEW.lifestyle THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.lifestyle') END, '$.photo', CASE WHEN OLD.photo IS NOT NEW.photo THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.photo') END, '$.hero_art', CASE WHEN OLD.hero_art IS NOT NEW.hero_art THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.hero_art') END, '$.target_weight_kg', CASE WHEN OLD.target_weight_kg IS NOT NEW.target_weight_kg THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.target_weight_kg') END, '$.activity_level', CASE WHEN OLD.activity_level IS NOT NEW.activity_level THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.activity_level') END, '$.sitter_notes', CASE WHEN OLD.sitter_notes IS NOT NEW.sitter_notes THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.sitter_notes') END, '$.sitter_feeding', CASE WHEN OLD.sitter_feeding IS NOT NEW.sitter_feeding THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.sitter_feeding') END, '$.sitter_meds', CASE WHEN OLD.sitter_meds IS NOT NEW.sitter_meds THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.sitter_meds') END, '$.vet_clinic_id', CASE WHEN OLD.vet_clinic_id IS NOT NEW.vet_clinic_id THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.vet_clinic_id') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('cats', NEW.uid, (SELECT node FROM sync_clock));\n        END",
   "CREATE TRIGGER sync_cats_ad AFTER DELETE ON cats\n        WHEN (SELECT active FROM sync_ctx) = 0 AND OLD.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          INSERT OR REPLACE INTO sync_tomb (tbl, uid, hlc) VALUES ('cats', OLD.uid, (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock));\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('cats', OLD.uid, (SELECT node FROM sync_clock));\n        END",
   "CREATE TRIGGER sync_manufacturers_ai AFTER INSERT ON manufacturers\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE manufacturers SET uid = COALESCE(NULLIF(uid, ''), (SELECT x FROM (SELECT CASE WHEN NEW.name = 'Standard' AND NEW.kind = 'drink' THEN 'man:drink:Standard' WHEN NEW.kind = 'food' AND NEW.name IN ('MAC''s', 'Mjamjam', 'Catz Finefood', 'Animonda Carny') THEN 'man:seed:' || NEW.name END AS x) WHERE x IS NOT NULL AND NOT EXISTS (SELECT 1 FROM manufacturers WHERE uid = x)), lower(hex(randomblob(16)))),\n                         fts = json_object('name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'kind', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'default_amount_h', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'manufacturers' AND uid = (SELECT uid FROM manufacturers WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'manufacturers', uid, (SELECT node FROM sync_clock) FROM manufacturers WHERE rowid = NEW.rowid;\n        END",
   "CREATE TRIGGER sync_manufacturers_au AFTER UPDATE OF name, kind, default_amount_h ON manufacturers\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.name IS NOT NEW.name OR OLD.kind IS NOT NEW.kind OR OLD.default_amount_h IS NOT NEW.default_amount_h) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE manufacturers SET fts = json_set(COALESCE(fts, '{}'), '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.kind', CASE WHEN OLD.kind IS NOT NEW.kind THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.kind') END, '$.default_amount_h', CASE WHEN OLD.default_amount_h IS NOT NEW.default_amount_h THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.default_amount_h') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('manufacturers', NEW.uid, (SELECT node FROM sync_clock));\n        END",
   "CREATE TRIGGER sync_manufacturers_ad AFTER DELETE ON manufacturers\n        WHEN (SELECT active FROM sync_ctx) = 0 AND OLD.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          INSERT OR REPLACE INTO sync_tomb (tbl, uid, hlc) VALUES ('manufacturers', OLD.uid, (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock));\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('manufacturers', OLD.uid, (SELECT node FROM sync_clock));\n        END",
-  "CREATE TRIGGER sync_foods_ai AFTER INSERT ON foods\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE foods SET uid = COALESCE(NULLIF(uid, ''), (SELECT x FROM (SELECT CASE WHEN (SELECT uid FROM manufacturers WHERE id = NEW.manufacturer_id) LIKE 'man:%' THEN 'food:' || (SELECT uid FROM manufacturers WHERE id = NEW.manufacturer_id) || ':' || NEW.name END AS x) WHERE x IS NOT NULL AND NOT EXISTS (SELECT 1 FROM foods WHERE uid = x)), lower(hex(randomblob(16)))),\n                         fts = json_object('manufacturer_id', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'stock_h', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'min_stock_h', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'default_amount_h', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'inventory_updated_at', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'foods' AND uid = (SELECT uid FROM foods WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'foods', uid, (SELECT node FROM sync_clock) FROM foods WHERE rowid = NEW.rowid;\n        END",
-  "CREATE TRIGGER sync_foods_au AFTER UPDATE OF manufacturer_id, name, stock_h, min_stock_h, default_amount_h, inventory_updated_at ON foods\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.manufacturer_id IS NOT NEW.manufacturer_id OR OLD.name IS NOT NEW.name OR OLD.stock_h IS NOT NEW.stock_h OR OLD.min_stock_h IS NOT NEW.min_stock_h OR OLD.default_amount_h IS NOT NEW.default_amount_h OR OLD.inventory_updated_at IS NOT NEW.inventory_updated_at) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE foods SET fts = json_set(COALESCE(fts, '{}'), '$.manufacturer_id', CASE WHEN OLD.manufacturer_id IS NOT NEW.manufacturer_id THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.manufacturer_id') END, '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.stock_h', CASE WHEN OLD.stock_h IS NOT NEW.stock_h THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.stock_h') END, '$.min_stock_h', CASE WHEN OLD.min_stock_h IS NOT NEW.min_stock_h THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.min_stock_h') END, '$.default_amount_h', CASE WHEN OLD.default_amount_h IS NOT NEW.default_amount_h THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.default_amount_h') END, '$.inventory_updated_at', CASE WHEN OLD.inventory_updated_at IS NOT NEW.inventory_updated_at THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.inventory_updated_at') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('foods', NEW.uid, (SELECT node FROM sync_clock));\n        END",
+  "CREATE TRIGGER sync_foods_ai AFTER INSERT ON foods\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE foods SET uid = COALESCE(NULLIF(uid, ''), (SELECT x FROM (SELECT CASE WHEN (SELECT uid FROM manufacturers WHERE id = NEW.manufacturer_id) LIKE 'man:%' THEN 'food:' || (SELECT uid FROM manufacturers WHERE id = NEW.manufacturer_id) || ':' || NEW.name END AS x) WHERE x IS NOT NULL AND NOT EXISTS (SELECT 1 FROM foods WHERE uid = x)), lower(hex(randomblob(16)))),\n                         fts = json_object('manufacturer_id', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'stock_h', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'min_stock_h', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'default_amount_h', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'inventory_updated_at', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'barcode', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'consistency', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'pack_size_g', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'kcal_per_100g', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'protein_pct', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'fat_pct', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'fiber_pct', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'ash_pct', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'moisture_pct', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'price_eur', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'foods' AND uid = (SELECT uid FROM foods WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'foods', uid, (SELECT node FROM sync_clock) FROM foods WHERE rowid = NEW.rowid;\n        END",
+  "CREATE TRIGGER sync_foods_au AFTER UPDATE OF manufacturer_id, name, stock_h, min_stock_h, default_amount_h, inventory_updated_at, barcode, consistency, pack_size_g, kcal_per_100g, protein_pct, fat_pct, fiber_pct, ash_pct, moisture_pct, price_eur ON foods\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.manufacturer_id IS NOT NEW.manufacturer_id OR OLD.name IS NOT NEW.name OR OLD.stock_h IS NOT NEW.stock_h OR OLD.min_stock_h IS NOT NEW.min_stock_h OR OLD.default_amount_h IS NOT NEW.default_amount_h OR OLD.inventory_updated_at IS NOT NEW.inventory_updated_at OR OLD.barcode IS NOT NEW.barcode OR OLD.consistency IS NOT NEW.consistency OR OLD.pack_size_g IS NOT NEW.pack_size_g OR OLD.kcal_per_100g IS NOT NEW.kcal_per_100g OR OLD.protein_pct IS NOT NEW.protein_pct OR OLD.fat_pct IS NOT NEW.fat_pct OR OLD.fiber_pct IS NOT NEW.fiber_pct OR OLD.ash_pct IS NOT NEW.ash_pct OR OLD.moisture_pct IS NOT NEW.moisture_pct OR OLD.price_eur IS NOT NEW.price_eur) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE foods SET fts = json_set(COALESCE(fts, '{}'), '$.manufacturer_id', CASE WHEN OLD.manufacturer_id IS NOT NEW.manufacturer_id THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.manufacturer_id') END, '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.stock_h', CASE WHEN OLD.stock_h IS NOT NEW.stock_h THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.stock_h') END, '$.min_stock_h', CASE WHEN OLD.min_stock_h IS NOT NEW.min_stock_h THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.min_stock_h') END, '$.default_amount_h', CASE WHEN OLD.default_amount_h IS NOT NEW.default_amount_h THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.default_amount_h') END, '$.inventory_updated_at', CASE WHEN OLD.inventory_updated_at IS NOT NEW.inventory_updated_at THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.inventory_updated_at') END, '$.barcode', CASE WHEN OLD.barcode IS NOT NEW.barcode THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.barcode') END, '$.consistency', CASE WHEN OLD.consistency IS NOT NEW.consistency THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.consistency') END, '$.pack_size_g', CASE WHEN OLD.pack_size_g IS NOT NEW.pack_size_g THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.pack_size_g') END, '$.kcal_per_100g', CASE WHEN OLD.kcal_per_100g IS NOT NEW.kcal_per_100g THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.kcal_per_100g') END, '$.protein_pct', CASE WHEN OLD.protein_pct IS NOT NEW.protein_pct THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.protein_pct') END, '$.fat_pct', CASE WHEN OLD.fat_pct IS NOT NEW.fat_pct THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.fat_pct') END, '$.fiber_pct', CASE WHEN OLD.fiber_pct IS NOT NEW.fiber_pct THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.fiber_pct') END, '$.ash_pct', CASE WHEN OLD.ash_pct IS NOT NEW.ash_pct THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.ash_pct') END, '$.moisture_pct', CASE WHEN OLD.moisture_pct IS NOT NEW.moisture_pct THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.moisture_pct') END, '$.price_eur', CASE WHEN OLD.price_eur IS NOT NEW.price_eur THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.price_eur') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('foods', NEW.uid, (SELECT node FROM sync_clock));\n        END",
   "CREATE TRIGGER sync_foods_ad AFTER DELETE ON foods\n        WHEN (SELECT active FROM sync_ctx) = 0 AND OLD.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          INSERT OR REPLACE INTO sync_tomb (tbl, uid, hlc) VALUES ('foods', OLD.uid, (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock));\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('foods', OLD.uid, (SELECT node FROM sync_clock));\n        END",
+  "CREATE TRIGGER sync_food_recipes_ai AFTER INSERT ON food_recipes\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE food_recipes SET uid = COALESCE(NULLIF(uid, ''), NULL, lower(hex(randomblob(16)))),\n                         fts = json_object('food_id', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'changed_date', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'note', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'created_at', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'created_by_name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'food_recipes' AND uid = (SELECT uid FROM food_recipes WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'food_recipes', uid, (SELECT node FROM sync_clock) FROM food_recipes WHERE rowid = NEW.rowid;\n        END",
+  "CREATE TRIGGER sync_food_recipes_au AFTER UPDATE OF food_id, changed_date, note, created_at, created_by_name ON food_recipes\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.food_id IS NOT NEW.food_id OR OLD.changed_date IS NOT NEW.changed_date OR OLD.note IS NOT NEW.note OR OLD.created_at IS NOT NEW.created_at OR OLD.created_by_name IS NOT NEW.created_by_name) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE food_recipes SET fts = json_set(COALESCE(fts, '{}'), '$.food_id', CASE WHEN OLD.food_id IS NOT NEW.food_id THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.food_id') END, '$.changed_date', CASE WHEN OLD.changed_date IS NOT NEW.changed_date THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.changed_date') END, '$.note', CASE WHEN OLD.note IS NOT NEW.note THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.note') END, '$.created_at', CASE WHEN OLD.created_at IS NOT NEW.created_at THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.created_at') END, '$.created_by_name', CASE WHEN OLD.created_by_name IS NOT NEW.created_by_name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.created_by_name') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('food_recipes', NEW.uid, (SELECT node FROM sync_clock));\n        END",
+  "CREATE TRIGGER sync_food_recipes_ad AFTER DELETE ON food_recipes\n        WHEN (SELECT active FROM sync_ctx) = 0 AND OLD.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          INSERT OR REPLACE INTO sync_tomb (tbl, uid, hlc) VALUES ('food_recipes', OLD.uid, (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock));\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('food_recipes', OLD.uid, (SELECT node FROM sync_clock));\n        END",
+  "CREATE TRIGGER sync_sitter_profile_ai AFTER INSERT ON sitter_profile\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE sitter_profile SET uid = COALESCE(NULLIF(uid, ''), (SELECT x FROM (SELECT 'sitter:profile' AS x) WHERE x IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sitter_profile WHERE uid = x)), lower(hex(randomblob(16)))),\n                         fts = json_object('owner_name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'owner_phone', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'backup_name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'backup_phone', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'backup_note', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'emergency_clinic_name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'emergency_clinic_phone', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'emergency_clinic_address', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'loc_food', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'loc_water', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'loc_litter', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'litter_interval', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'loc_carrier', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'loc_trash', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'house_notes', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'default_tasks', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'auto_delete_days', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'sync_to_diary', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'push_on_activity', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'sitter_profile' AND uid = (SELECT uid FROM sitter_profile WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'sitter_profile', uid, (SELECT node FROM sync_clock) FROM sitter_profile WHERE rowid = NEW.rowid;\n        END",
+  "CREATE TRIGGER sync_sitter_profile_au AFTER UPDATE OF owner_name, owner_phone, backup_name, backup_phone, backup_note, emergency_clinic_name, emergency_clinic_phone, emergency_clinic_address, loc_food, loc_water, loc_litter, litter_interval, loc_carrier, loc_trash, house_notes, default_tasks, auto_delete_days, sync_to_diary, push_on_activity ON sitter_profile\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.owner_name IS NOT NEW.owner_name OR OLD.owner_phone IS NOT NEW.owner_phone OR OLD.backup_name IS NOT NEW.backup_name OR OLD.backup_phone IS NOT NEW.backup_phone OR OLD.backup_note IS NOT NEW.backup_note OR OLD.emergency_clinic_name IS NOT NEW.emergency_clinic_name OR OLD.emergency_clinic_phone IS NOT NEW.emergency_clinic_phone OR OLD.emergency_clinic_address IS NOT NEW.emergency_clinic_address OR OLD.loc_food IS NOT NEW.loc_food OR OLD.loc_water IS NOT NEW.loc_water OR OLD.loc_litter IS NOT NEW.loc_litter OR OLD.litter_interval IS NOT NEW.litter_interval OR OLD.loc_carrier IS NOT NEW.loc_carrier OR OLD.loc_trash IS NOT NEW.loc_trash OR OLD.house_notes IS NOT NEW.house_notes OR OLD.default_tasks IS NOT NEW.default_tasks OR OLD.auto_delete_days IS NOT NEW.auto_delete_days OR OLD.sync_to_diary IS NOT NEW.sync_to_diary OR OLD.push_on_activity IS NOT NEW.push_on_activity) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE sitter_profile SET fts = json_set(COALESCE(fts, '{}'), '$.owner_name', CASE WHEN OLD.owner_name IS NOT NEW.owner_name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.owner_name') END, '$.owner_phone', CASE WHEN OLD.owner_phone IS NOT NEW.owner_phone THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.owner_phone') END, '$.backup_name', CASE WHEN OLD.backup_name IS NOT NEW.backup_name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.backup_name') END, '$.backup_phone', CASE WHEN OLD.backup_phone IS NOT NEW.backup_phone THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.backup_phone') END, '$.backup_note', CASE WHEN OLD.backup_note IS NOT NEW.backup_note THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.backup_note') END, '$.emergency_clinic_name', CASE WHEN OLD.emergency_clinic_name IS NOT NEW.emergency_clinic_name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.emergency_clinic_name') END, '$.emergency_clinic_phone', CASE WHEN OLD.emergency_clinic_phone IS NOT NEW.emergency_clinic_phone THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.emergency_clinic_phone') END, '$.emergency_clinic_address', CASE WHEN OLD.emergency_clinic_address IS NOT NEW.emergency_clinic_address THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.emergency_clinic_address') END, '$.loc_food', CASE WHEN OLD.loc_food IS NOT NEW.loc_food THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.loc_food') END, '$.loc_water', CASE WHEN OLD.loc_water IS NOT NEW.loc_water THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.loc_water') END, '$.loc_litter', CASE WHEN OLD.loc_litter IS NOT NEW.loc_litter THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.loc_litter') END, '$.litter_interval', CASE WHEN OLD.litter_interval IS NOT NEW.litter_interval THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.litter_interval') END, '$.loc_carrier', CASE WHEN OLD.loc_carrier IS NOT NEW.loc_carrier THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.loc_carrier') END, '$.loc_trash', CASE WHEN OLD.loc_trash IS NOT NEW.loc_trash THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.loc_trash') END, '$.house_notes', CASE WHEN OLD.house_notes IS NOT NEW.house_notes THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.house_notes') END, '$.default_tasks', CASE WHEN OLD.default_tasks IS NOT NEW.default_tasks THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.default_tasks') END, '$.auto_delete_days', CASE WHEN OLD.auto_delete_days IS NOT NEW.auto_delete_days THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.auto_delete_days') END, '$.sync_to_diary', CASE WHEN OLD.sync_to_diary IS NOT NEW.sync_to_diary THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.sync_to_diary') END, '$.push_on_activity', CASE WHEN OLD.push_on_activity IS NOT NEW.push_on_activity THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.push_on_activity') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('sitter_profile', NEW.uid, (SELECT node FROM sync_clock));\n        END",
+  "CREATE TRIGGER sync_sitter_profile_ad AFTER DELETE ON sitter_profile\n        WHEN (SELECT active FROM sync_ctx) = 0 AND OLD.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          INSERT OR REPLACE INTO sync_tomb (tbl, uid, hlc) VALUES ('sitter_profile', OLD.uid, (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock));\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('sitter_profile', OLD.uid, (SELECT node FROM sync_clock));\n        END",
   "CREATE TRIGGER sync_meds_ai AFTER INSERT ON meds\n        WHEN (SELECT active FROM sync_ctx) = 0\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE meds SET uid = COALESCE(NULLIF(uid, ''), NULL, lower(hex(randomblob(16)))),\n                         fts = json_object('name', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'dose', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'unit', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'hidden', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock), 'sort', (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock))\n            WHERE rowid = NEW.rowid;\n          DELETE FROM sync_tomb WHERE tbl = 'meds' AND uid = (SELECT uid FROM meds WHERE rowid = NEW.rowid);\n          INSERT INTO sync_log (tbl, uid, node) SELECT 'meds', uid, (SELECT node FROM sync_clock) FROM meds WHERE rowid = NEW.rowid;\n        END",
   "CREATE TRIGGER sync_meds_au AFTER UPDATE OF name, dose, unit, hidden, sort ON meds\n        WHEN (SELECT active FROM sync_ctx) = 0 AND (OLD.name IS NOT NEW.name OR OLD.dose IS NOT NEW.dose OR OLD.unit IS NOT NEW.unit OR OLD.hidden IS NOT NEW.hidden OR OLD.sort IS NOT NEW.sort) AND NEW.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          UPDATE meds SET fts = json_set(COALESCE(fts, '{}'), '$.name', CASE WHEN OLD.name IS NOT NEW.name THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.name') END, '$.dose', CASE WHEN OLD.dose IS NOT NEW.dose THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.dose') END, '$.unit', CASE WHEN OLD.unit IS NOT NEW.unit THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.unit') END, '$.hidden', CASE WHEN OLD.hidden IS NOT NEW.hidden THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.hidden') END, '$.sort', CASE WHEN OLD.sort IS NOT NEW.sort THEN (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock) ELSE json_extract(COALESCE(fts, '{}'), '$.sort') END)\n            WHERE rowid = NEW.rowid;\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('meds', NEW.uid, (SELECT node FROM sync_clock));\n        END",
   "CREATE TRIGGER sync_meds_ad AFTER DELETE ON meds\n        WHEN (SELECT active FROM sync_ctx) = 0 AND OLD.uid IS NOT NULL\n        BEGIN\n          UPDATE sync_clock SET counter = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN 0 ELSE counter + 1 END, last_ms = CASE WHEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) > last_ms THEN CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) ELSE last_ms END;\n          INSERT OR REPLACE INTO sync_tomb (tbl, uid, hlc) VALUES ('meds', OLD.uid, (SELECT printf('%013d-%04d-%s', last_ms, counter, node) FROM sync_clock));\n          INSERT INTO sync_log (tbl, uid, node) VALUES ('meds', OLD.uid, (SELECT node FROM sync_clock));\n        END",
@@ -272,6 +284,16 @@ window.LOCAL_SCHEMA = {
     "min_stock_h",
     "default_amount_h",
     "inventory_updated_at",
+    "barcode",
+    "consistency",
+    "pack_size_g",
+    "kcal_per_100g",
+    "protein_pct",
+    "fat_pct",
+    "fiber_pct",
+    "ash_pct",
+    "moisture_pct",
+    "price_eur",
     "uid",
     "fts"
    ],
@@ -284,8 +306,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:MAC's:Rind & Hühnerherzen",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      2,
@@ -295,8 +327,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:MAC's:Ente, Pute & Huhn",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      3,
@@ -306,8 +348,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:MAC's:Lachs & Huhn",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      4,
@@ -317,8 +369,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Mjamjam:Saftiges Huhn an Möhrchen",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      5,
@@ -328,8 +390,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Mjamjam:Känguru pur",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      6,
@@ -339,8 +411,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Mjamjam:Insekt & Huhn",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      7,
@@ -350,8 +432,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Catz Finefood:Geflügel",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      8,
@@ -361,8 +453,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Catz Finefood:Wild & Rotbarsch",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      9,
@@ -372,8 +474,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Catz Finefood:Lamm & Kaninchen",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      10,
@@ -383,8 +495,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Animonda Carny:Rind pur",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      11,
@@ -394,8 +516,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Animonda Carny:Rind + Huhn",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      12,
@@ -405,8 +537,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:seed:Animonda Carny:Multifleisch-Cocktail",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ],
     [
      13,
@@ -416,8 +558,18 @@ window.LOCAL_SCHEMA = {
      null,
      null,
      null,
+     "",
+     "",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
      "food:man:drink:Standard:Wasser",
-     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\"}"
+     "{\"manufacturer_id\": \"0000000000000-0000-0\", \"name\": \"0000000000000-0000-0\", \"stock_h\": \"0000000000000-0000-0\", \"min_stock_h\": \"0000000000000-0000-0\", \"default_amount_h\": \"0000000000000-0000-0\", \"inventory_updated_at\": \"0000000000000-0000-0\", \"barcode\": \"0000000000000-0000-0\", \"consistency\": \"0000000000000-0000-0\", \"pack_size_g\": \"0000000000000-0000-0\", \"kcal_per_100g\": \"0000000000000-0000-0\", \"protein_pct\": \"0000000000000-0000-0\", \"fat_pct\": \"0000000000000-0000-0\", \"fiber_pct\": \"0000000000000-0000-0\", \"ash_pct\": \"0000000000000-0000-0\", \"moisture_pct\": \"0000000000000-0000-0\", \"price_eur\": \"0000000000000-0000-0\"}"
     ]
    ]
   },
@@ -575,6 +727,59 @@ window.LOCAL_SCHEMA = {
      "{\"name\": \"0000000000000-0000-0\", \"builtin\": \"0000000000000-0000-0\", \"hidden\": \"0000000000000-0000-0\", \"sort\": \"0000000000000-0000-0\"}"
     ]
    ]
+  },
+  {
+   "t": "sitter_profile",
+   "c": [
+    "id",
+    "owner_name",
+    "owner_phone",
+    "backup_name",
+    "backup_phone",
+    "backup_note",
+    "emergency_clinic_name",
+    "emergency_clinic_phone",
+    "emergency_clinic_address",
+    "loc_food",
+    "loc_water",
+    "loc_litter",
+    "litter_interval",
+    "loc_carrier",
+    "loc_trash",
+    "house_notes",
+    "default_tasks",
+    "auto_delete_days",
+    "sync_to_diary",
+    "push_on_activity",
+    "uid",
+    "fts"
+   ],
+   "r": [
+    [
+     1,
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "[{\"key\": \"feed_am\", \"label\": \"Fütterung morgens\", \"kind\": \"feed\", \"time_hint\": \"08:00\"}, {\"key\": \"water\", \"label\": \"Wasser frisch wechseln\", \"kind\": \"water\", \"time_hint\": \"\"}, {\"key\": \"litter\", \"label\": \"Katzenklo reinigen\", \"kind\": \"litter\", \"time_hint\": \"\"}, {\"key\": \"feed_pm\", \"label\": \"Fütterung abends\", \"kind\": \"feed\", \"time_hint\": \"18:00\"}]",
+     30,
+     0,
+     1,
+     "sitter:profile",
+     "{\"owner_name\": \"0000000000000-0000-0\", \"owner_phone\": \"0000000000000-0000-0\", \"backup_name\": \"0000000000000-0000-0\", \"backup_phone\": \"0000000000000-0000-0\", \"backup_note\": \"0000000000000-0000-0\", \"emergency_clinic_name\": \"0000000000000-0000-0\", \"emergency_clinic_phone\": \"0000000000000-0000-0\", \"emergency_clinic_address\": \"0000000000000-0000-0\", \"loc_food\": \"0000000000000-0000-0\", \"loc_water\": \"0000000000000-0000-0\", \"loc_litter\": \"0000000000000-0000-0\", \"litter_interval\": \"0000000000000-0000-0\", \"loc_carrier\": \"0000000000000-0000-0\", \"loc_trash\": \"0000000000000-0000-0\", \"house_notes\": \"0000000000000-0000-0\", \"default_tasks\": \"0000000000000-0000-0\", \"auto_delete_days\": \"0000000000000-0000-0\", \"sync_to_diary\": \"0000000000000-0000-0\", \"push_on_activity\": \"0000000000000-0000-0\"}"
+    ]
+   ]
   }
  ]
 };
@@ -586,7 +791,8 @@ window.LOCAL_SYNC = {
     "name",
     "address",
     "phone",
-    "email"
+    "email",
+    "is_emergency"
    ],
    "refs": {},
    "catname": false
@@ -612,6 +818,11 @@ window.LOCAL_SYNC = {
     "lifestyle",
     "photo",
     "hero_art",
+    "target_weight_kg",
+    "activity_level",
+    "sitter_notes",
+    "sitter_feeding",
+    "sitter_meds",
     "vet_clinic_id"
    ],
    "refs": {
@@ -637,11 +848,61 @@ window.LOCAL_SYNC = {
     "stock_h",
     "min_stock_h",
     "default_amount_h",
-    "inventory_updated_at"
+    "inventory_updated_at",
+    "barcode",
+    "consistency",
+    "pack_size_g",
+    "kcal_per_100g",
+    "protein_pct",
+    "fat_pct",
+    "fiber_pct",
+    "ash_pct",
+    "moisture_pct",
+    "price_eur"
    ],
    "refs": {
     "manufacturer_id": "manufacturers"
    },
+   "catname": false
+  },
+  {
+   "name": "food_recipes",
+   "cols": [
+    "food_id",
+    "changed_date",
+    "note",
+    "created_at",
+    "created_by_name"
+   ],
+   "refs": {
+    "food_id": "foods"
+   },
+   "catname": false
+  },
+  {
+   "name": "sitter_profile",
+   "cols": [
+    "owner_name",
+    "owner_phone",
+    "backup_name",
+    "backup_phone",
+    "backup_note",
+    "emergency_clinic_name",
+    "emergency_clinic_phone",
+    "emergency_clinic_address",
+    "loc_food",
+    "loc_water",
+    "loc_litter",
+    "litter_interval",
+    "loc_carrier",
+    "loc_trash",
+    "house_notes",
+    "default_tasks",
+    "auto_delete_days",
+    "sync_to_diary",
+    "push_on_activity"
+   ],
+   "refs": {},
    "catname": false
   },
   {

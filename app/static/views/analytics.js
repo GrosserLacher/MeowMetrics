@@ -346,6 +346,68 @@ const AN_INFO = {
       'Erstellt ein weiteres Konto für deinen Haushalt. Bei mehreren Benutzern wird an Einträgen angezeigt, wer sie erfasst hat; jeder Benutzer hat eigene Funktions- und Design-Einstellungen.'
     ]
   },
+  pet_nutrition: {
+    title: 'Ernährung & Kalorienbedarf',
+    lines: [
+      'Berechnet den täglichen Energiebedarf nach den anerkannten veterinärmedizinischen Standardformeln (NRC 2006 / WSAVA / FEDIAF).',
+      'Basis ist der letzte Gewichtswert (oder bei Gewichtsreduktion das Zielgewicht). Richtwert – ersetzt keine tierärztliche Ernährungsberatung.'
+    ],
+    formula: 'RER = 70 × (Gewicht in kg)^0,75 · DER = RER × Faktor (Katze: 0,8–2,5 · Hund: 1,0–2,5)'
+  },
+  pet_sitter: {
+    title: 'Sitter-Hinweise',
+    lines: [
+      'Speichert Fütterungsroutine, Medikationstrick und Besonderheiten/Verstecke speziell für den Katzensitter-Notfallpass.',
+      'Alle Angaben erscheinen automatisch im Live-Sitter-Link und im druckbaren 1-Seiten-Notfall-PDF.'
+    ]
+  },
+  food_nfe: {
+    title: 'NFE- & Kalorienrechner',
+    lines: [
+      'Berechnet Kohlenhydrate (NFE) aus der Weender-Analyse sowie den NFE-Anteil in der Trockensubstanz (wichtiger Richtwert für Diabetiker-Katzen, meist ≤ 10 %).',
+      'Wenn kein Herstellerwert für kcal/100g vorliegt, wird die umsetzbare Energie automatisch nach den Modifizierten Atwater-Faktoren (NRC/AAFCO) berechnet.'
+    ],
+    formula: 'NFE = 100 − Protein − Fett − Rohfaser − Rohasche − Feuchtigkeit · NFE i.Tr. = NFE / (100 − Feuchtigkeit) × 100 · kcal/100g = P×3,5 + F×8,5 + NFE×3,5'
+  },
+  shopping_finder: {
+    title: 'Supermarkt-Einkaufs-Finder (Experimentell)',
+    lines: [
+      'Filtert alle gespeicherten Sorten komplett offline nach Mehrkatzen-Akzeptanz, 12h-Verträglichkeit, Konsistenz, NFE und Preis.',
+      'Bewertungen aus deiner konfigurierten Stammdaten-Skala (2–7 Stufen) werden transparent auf 1–5 ★ umgerechnet, damit alle historischen Einträge sofort nutzbar sind.'
+    ],
+    formula: 'Sterne (1–5) = 1 + ((Ø Bewertung − 1) / (MaxStufe − 1)) × 4'
+  },
+  sitter_live: {
+    title: 'Sitter-Pass & Live-Übergabe',
+    lines: [
+      'Erzeugt einen nicht erratbaren 1-Klick-Link (256-Bit-Token) und QR-Code. Der Sitter öffnet die Seite direkt im Smartphone-Browser ohne App und ohne Login.',
+      'Das 1-Seiten-Notfall-PDF (inkl. QR-Code) lässt sich in Android & PWA direkt teilen oder im Browser herunterladen.'
+    ]
+  },
+  sitter_contacts: {
+    title: 'Notfallkontakte',
+    lines: [
+      'Hinterlegt deinen Kontakt, einen lokalen Ersatzkontakt (z. B. Nachbar mit Ersatzschlüssel) und optional eine 24h-Tierklinik für Direktwahl-Buttons im Sitter-Pass.'
+    ]
+  },
+  sitter_locations: {
+    title: 'Haushalt & Lagerorte',
+    lines: [
+      'Beschreibt, wo Futter, Wasser, Katzenklo, Transportbox und Müllbeutel zu finden sind, damit sich der Sitter sofort zurechtfindet.'
+    ]
+  },
+  sitter_tasks: {
+    title: 'Tages-Checkliste',
+    lines: [
+      'Definiert die täglichen Aufgaben (Fütterung, Wasser, Medikation, Katzenklo), die der Sitter per Tap mit Zeitstempel abhaken kann.'
+    ]
+  },
+  sitter_privacy: {
+    title: 'Datenschutz & Automatik',
+    lines: [
+      'Steuert die automatische DSGVO-Löschung alter Sitter-Logs nach X Tagen, den optionalen Übertrag abgehakter Aufgaben ins Tagebuch und Push-Benachrichtigungen an dich.'
+    ]
+  },
   pet_ident: {
     title: 'Identifikation',
     lines: [

@@ -32,7 +32,10 @@ def migrate_vets():
     conn = _db()
     conn.execute("""CREATE TABLE IF NOT EXISTS vet_clinics (
         id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, address TEXT DEFAULT '',
-        phone TEXT DEFAULT '', email TEXT DEFAULT '')""")
+        phone TEXT DEFAULT '', email TEXT DEFAULT '', is_emergency INTEGER DEFAULT 0)""")
+    vhave = {r["name"] for r in conn.execute("PRAGMA table_info(vet_clinics)")}
+    if "is_emergency" not in vhave:
+        conn.execute("ALTER TABLE vet_clinics ADD COLUMN is_emergency INTEGER DEFAULT 0")
     have = {r["name"] for r in conn.execute("PRAGMA table_info(cats)")}
     if "vet_clinic_id" not in have:
         conn.execute("ALTER TABLE cats ADD COLUMN vet_clinic_id INTEGER")
@@ -47,6 +50,7 @@ class VetIn(BaseModel):
     address: str = ""
     phone: str = ""
     email: str = ""
+    is_emergency: bool = False
 
 
 def _clean(data: VetIn) -> dict:
@@ -56,12 +60,13 @@ def _clean(data: VetIn) -> dict:
     email = data.email.strip()
     if email and ("@" not in email or " " in email or len(email) > 120):
         raise HTTPException(status_code=400, detail="E-Mail-Adresse ungültig")
-    return {"name": name[:120], "address": data.address.strip()[:300], "phone": data.phone.strip()[:40], "email": email}
+    return {"name": name[:120], "address": data.address.strip()[:300], "phone": data.phone.strip()[:40],
+            "email": email, "is_emergency": 1 if data.is_emergency else 0}
 
 
 def list_vets():
     conn = _db()
-    rows = conn.execute("SELECT id, name, address, phone, email FROM vet_clinics ORDER BY name COLLATE NOCASE").fetchall()
+    rows = conn.execute("SELECT id, name, address, phone, email, COALESCE(is_emergency, 0) AS is_emergency FROM vet_clinics ORDER BY name COLLATE NOCASE").fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -73,8 +78,8 @@ router.add_api_route("", list_vets, methods=["GET"])
 def add_vet(data: VetIn):
     d = _clean(data)
     conn = _db()
-    cur = conn.execute("INSERT INTO vet_clinics (name, address, phone, email) VALUES (?, ?, ?, ?)",
-                       (d["name"], d["address"], d["phone"], d["email"]))
+    cur = conn.execute("INSERT INTO vet_clinics (name, address, phone, email, is_emergency) VALUES (?, ?, ?, ?, ?)",
+                       (d["name"], d["address"], d["phone"], d["email"], d["is_emergency"]))
     conn.commit()
     new_id = cur.lastrowid
     conn.close()
@@ -85,8 +90,8 @@ def add_vet(data: VetIn):
 def edit_vet(vid: int, data: VetIn):
     d = _clean(data)
     conn = _db()
-    cur = conn.execute("UPDATE vet_clinics SET name = ?, address = ?, phone = ?, email = ? WHERE id = ?",
-                       (d["name"], d["address"], d["phone"], d["email"], vid))
+    cur = conn.execute("UPDATE vet_clinics SET name = ?, address = ?, phone = ?, email = ?, is_emergency = ? WHERE id = ?",
+                       (d["name"], d["address"], d["phone"], d["email"], d["is_emergency"], vid))
     conn.commit()
     conn.close()
     if not cur.rowcount:

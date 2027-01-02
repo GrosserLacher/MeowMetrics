@@ -10,16 +10,25 @@
   const LC = () => (isNode ? require('./synccore.js') : root.SyncCore);
   const LS = () => root.LOCAL_SYNC;
   const ZERO = '0000000000000-0000-0';
-  const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'dry_food_always', 'vomit', 'stool', 'finding', 'medical', 'vaccination',
-    'values', 'treatment', 'events', 'gallery', 'petinfo', 'stats', 'an_matrix', 'an_radar', 'report',
+  const FEATURE_KEYS = ['food', 'snack', 'drink', 'meds', 'dry_food_always', 'nutrition', 'scanner', 'recipes_price',
+    'vomit', 'stool', 'finding', 'medical', 'vaccination',
+    'values', 'treatment', 'events', 'gallery', 'petinfo', 'sitter', 'stats', 'an_matrix', 'an_radar', 'report',
     'an_intol_trend', 'an_intol_risk', 'an_intol_ingredients', 'an_intol_latency', 'an_intol_fasting',
     'an_quality', 'an_redflags', 'an_events',
     'an_ranking', 'an_heatmap', 'an_fatigue', 'an_brands', 'an_rotation', 'push'];
   const DEFAULT_OFF_FEATURES = new Set(['dry_food_always']);
   const UNKNOWN = ['Unbekannt', 'Unknown'];
   const TEXT_FIELDS = ['breed', 'color', 'chip_number', 'chip_location', 'markings', 'allergies', 'conditions',
-    'permanent_meds', 'attending_doctor'];
-  const PROFILE_COLS = [...TEXT_FIELDS, 'gender_fixed', 'chip_date', 'lifestyle', 'photo', 'hero_art'];
+    'permanent_meds', 'attending_doctor', 'sitter_notes', 'sitter_feeding', 'sitter_meds'];
+  const PROFILE_COLS = [...TEXT_FIELDS, 'gender_fixed', 'chip_date', 'lifestyle', 'photo', 'hero_art', 'activity_level'];
+  const ACTIVITY_LEVELS = ['', 'kitten', 'indoor_neutered', 'adult_intact', 'active_outdoor', 'senior', 'weight_loss'];
+  const CONSISTENCIES = ['', 'pate', 'jelly', 'gravy', 'chunks', 'fillet', 'dry', 'other'];
+  const SITTER_DEF_TASKS = [
+    { key: 'feed_am', label: 'Fütterung morgens', kind: 'feed', time_hint: '08:00' },
+    { key: 'water', label: 'Wasser frisch wechseln', kind: 'water', time_hint: '' },
+    { key: 'litter', label: 'Katzenklo reinigen', kind: 'litter', time_hint: '' },
+    { key: 'feed_pm', label: 'Fütterung abends', kind: 'feed', time_hint: '18:00' },
+  ];
   const LOCAL_USER = { id: 1, username: 'lokal', is_admin: true };
 
   /* ---------- Lesen (q = db oder t einer Transaktion) ---------- */
@@ -144,6 +153,7 @@
       return rows.map((r) => {
         const d = { id: r.id, name: r.name, species: r.species || 'cat', sort: r.sort, birthday: r.birthday || '' };
         PROFILE_COLS.forEach((c) => { d[c] = r[c] || ''; });
+        d.target_weight_kg = r.target_weight_kg === undefined ? null : r.target_weight_kg;
         d.vet_clinic_id = r.vet_clinic_id === undefined ? null : r.vet_clinic_id;
         return d;
       });
@@ -163,7 +173,68 @@
       return out;
     },
 
-    vets: (q) => q.all('SELECT id, name, address, phone, email FROM vet_clinics ORDER BY name COLLATE NOCASE'),
+    vets: (q) => q.all('SELECT id, name, address, phone, email, COALESCE(is_emergency, 0) AS is_emergency FROM vet_clinics ORDER BY name COLLATE NOCASE'),
+
+    calcFoodNutr(d) {
+      let nfe_pct = null, dry_matter_pct = null, nfe_dm_pct = null, atwater_kcal_100g = null;
+      if ([d.protein_pct, d.fat_pct, d.fiber_pct, d.ash_pct, d.moisture_pct].every((v) => v !== null && v !== undefined)) {
+        const p = +d.protein_pct, f = +d.fat_pct, fb = +d.fiber_pct, a = +d.ash_pct, m = +d.moisture_pct;
+        nfe_pct = Math.round(Math.max(0, 100 - p - f - fb - a - m) * 100) / 100;
+        dry_matter_pct = Math.round(Math.max(0, 100 - m) * 100) / 100;
+        if (dry_matter_pct > 0) nfe_dm_pct = Math.round((nfe_pct / dry_matter_pct) * 1000) / 10;
+        atwater_kcal_100g = Math.round((p * 3.5 + f * 8.5 + nfe_pct * 3.5) * 10) / 10;
+      }
+      let effective_kcal_100g = null, kcal_source = 'none';
+      if (d.kcal_per_100g != null && +d.kcal_per_100g > 0) {
+        effective_kcal_100g = Math.round(+d.kcal_per_100g * 10) / 10; kcal_source = 'label';
+      } else if (atwater_kcal_100g != null && atwater_kcal_100g > 0) {
+        effective_kcal_100g = atwater_kcal_100g; kcal_source = 'atwater';
+      }
+      let price_per_100g = null, price_per_kg = null;
+      if (d.price_eur != null && +d.price_eur >= 0 && d.pack_size_g != null && +d.pack_size_g > 0) {
+        price_per_100g = Math.round((+d.price_eur / +d.pack_size_g) * 100000) / 1000;
+        price_per_kg = Math.round((+d.price_eur / +d.pack_size_g) * 100000) / 100;
+      }
+      return { nfe_pct, dry_matter_pct, nfe_dm_pct, atwater_kcal_100g, effective_kcal_100g, kcal_source, price_per_100g, price_per_kg };
+    },
+
+    mapFoodDetail(r) {
+      const d = {
+        food_id: r.id, manufacturer_id: r.manufacturer_id, manufacturer_name: r.manufacturer_name || '',
+        kind: r.kind || 'food', name: r.name, barcode: r.barcode || '', consistency: r.consistency || '',
+        pack_size_g: r.pack_size_g ?? null, kcal_per_100g: r.kcal_per_100g ?? null,
+        protein_pct: r.protein_pct ?? null, fat_pct: r.fat_pct ?? null, fiber_pct: r.fiber_pct ?? null,
+        ash_pct: r.ash_pct ?? null, moisture_pct: r.moisture_pct ?? null, price_eur: r.price_eur ?? null,
+      };
+      d.calc = R.calcFoodNutr(d);
+      return d;
+    },
+
+    async foodDetails(q) {
+      const rows = await q.all(
+        `SELECT f.id, f.manufacturer_id, m.name AS manufacturer_name, COALESCE(m.kind, 'food') AS kind,
+                f.name, f.barcode, f.consistency, f.pack_size_g, f.kcal_per_100g,
+                f.protein_pct, f.fat_pct, f.fiber_pct, f.ash_pct, f.moisture_pct, f.price_eur
+         FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id
+         ORDER BY m.name COLLATE NOCASE, f.name COLLATE NOCASE`
+      );
+      return rows.map((r) => R.mapFoodDetail(r));
+    },
+
+    foodRecipes: (q) => q.all('SELECT id, food_id, changed_date, note, created_at, created_by_name FROM food_recipes ORDER BY changed_date DESC, id DESC'),
+
+    async sitterProfile(q) {
+      const r = await q.get('SELECT * FROM sitter_profile WHERE id = 1');
+      if (!r) return { owner_name: '', owner_phone: '', backup_name: '', backup_phone: '', backup_note: '',
+        emergency_clinic_name: '', emergency_clinic_phone: '', emergency_clinic_address: '',
+        loc_food: '', loc_water: '', loc_litter: '', litter_interval: '', loc_carrier: '', loc_trash: '', house_notes: '',
+        default_tasks: SITTER_DEF_TASKS, auto_delete_days: 30, sync_to_diary: false, push_on_activity: true };
+      let tasks = SITTER_DEF_TASKS;
+      try { const t = JSON.parse(r.default_tasks || '[]'); if (Array.isArray(t) && t.length) tasks = t; } catch (_) {}
+      const out = { ...r, default_tasks: tasks, sync_to_diary: !!r.sync_to_diary, push_on_activity: r.push_on_activity !== 0, auto_delete_days: Number(r.auto_delete_days ?? 30) };
+      delete out.id; delete out.uid; delete out.fts;
+      return out;
+    },
 
     async vaccineTypes(q) {
       const rows = await q.all('SELECT id, name, builtin FROM vaccine_types WHERE hidden = 0 ORDER BY builtin DESC, sort, name COLLATE NOCASE');
@@ -293,6 +364,9 @@
           lang: 'de',
           is_admin: true,
         },
+        food_details: await R.foodDetails(q),
+        food_recipes: await R.foodRecipes(q),
+        sitter: { profile: await R.sitterProfile(q), passes: [] },
       };
     },
   };
@@ -305,9 +379,10 @@
   const HERO_ARTS = ['', 'none', 'cat_cream', 'cat_black', 'cat_tabby', 'cat_orange', 'cat_gray_white', 'cat_snow_lynx',
     'cat_spotted_brown', 'dog_golden', 'dog_bw', 'dog_choco', 'dog_gw'];
   const PROFILE_ORDER = ['species', 'birthday', 'breed', 'gender_fixed', 'lifestyle', 'color', 'chip_number',
-    'chip_date', 'chip_location', 'markings', 'allergies', 'conditions', 'permanent_meds', 'attending_doctor', 'vet_clinic_id', 'hero_art'];
+    'chip_date', 'chip_location', 'markings', 'allergies', 'conditions', 'permanent_meds', 'attending_doctor',
+    'vet_clinic_id', 'hero_art', 'target_weight_kg', 'activity_level', 'sitter_notes', 'sitter_feeding', 'sitter_meds'];
   const LIMITS = { breed: 80, color: 80, chip_number: 40, chip_location: 80, markings: 300, allergies: 2000,
-    conditions: 2000, permanent_meds: 2000, attending_doctor: 120 };
+    conditions: 2000, permanent_meds: 2000, attending_doctor: 120, sitter_notes: 2000, sitter_feeding: 1000, sitter_meds: 1000 };
 
   const bad422 = () => new HttpError(422, 'Ungültige Eingabe');
   const isInt = (v) => (typeof v === 'number' && Number.isInteger(v)) || (typeof v === 'string' && /^\s*-?\d+\s*$/.test(v));
@@ -697,7 +772,7 @@
     const name = reqStr(j, 'name').trim(), address = defStr(j, 'address', ''), phone = defStr(j, 'phone', ''), email = defStr(j, 'email', '').trim();
     if (!name) throw new HttpError(400, 'Name der Praxis darf nicht leer sein');
     if (email && (!email.includes('@') || email.includes(' ') || Array.from(email).length > 120)) throw new HttpError(400, 'E-Mail-Adresse ungültig');
-    return { name: cut(name, 120), address: cut(address.trim(), 300), phone: cut(phone.trim(), 40), email };
+    return { name: cut(name, 120), address: cut(address.trim(), 300), phone: cut(phone.trim(), 40), email, is_emergency: j.is_emergency ? 1 : 0 };
   }
 
   /* ---------- Kot/Befunde und Fotos ---------- */
@@ -807,22 +882,49 @@
     return changed;
   }
 
-  async function ensureCatHeroArtCol(db, schema) {
-    const info = await db.all('PRAGMA table_info(cats)');
-    if (!info.length) return false;
-    const cols = new Set(info.map((r) => r.name));
-    if (cols.has('hero_art')) return false;
-    await db.exec("ALTER TABLE cats ADD COLUMN hero_art TEXT DEFAULT ''");
+  async function ensureNutritionAndSitterSchema(db, schema) {
+    const addCols = async (tbl, defs) => {
+      const info = await db.all(`PRAGMA table_info(${tbl})`);
+      if (!info.length) return false;
+      const have = new Set(info.map((r) => r.name));
+      let ch = false;
+      for (const [c, def] of defs) {
+        if (!have.has(c)) { await db.exec(`ALTER TABLE ${tbl} ADD COLUMN ${c} ${def}`); ch = true; }
+      }
+      return ch;
+    };
+    const cCh = await addCols('cats', [
+      ['hero_art', "TEXT DEFAULT ''"], ['target_weight_kg', 'REAL'], ['activity_level', "TEXT DEFAULT ''"],
+      ['sitter_notes', "TEXT DEFAULT ''"], ['sitter_feeding', "TEXT DEFAULT ''"], ['sitter_meds', "TEXT DEFAULT ''"],
+    ]);
+    const vCh = await addCols('vet_clinics', [['is_emergency', 'INTEGER DEFAULT 0']]);
+    const fCh = await addCols('foods', [
+      ['barcode', "TEXT DEFAULT ''"], ['consistency', "TEXT DEFAULT ''"], ['pack_size_g', 'REAL'],
+      ['kcal_per_100g', 'REAL'], ['protein_pct', 'REAL'], ['fat_pct', 'REAL'], ['fiber_pct', 'REAL'],
+      ['ash_pct', 'REAL'], ['moisture_pct', 'REAL'], ['price_eur', 'REAL'],
+    ]);
+    if (fCh) await db.exec('CREATE INDEX IF NOT EXISTS ix_foods_barcode ON foods(barcode)');
+    let tCh = false;
+    if (!(await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'food_recipes'")) && schema && Array.isArray(schema.ddl)) {
+      for (const sql of schema.ddl) if (/food_recipes/.test(sql)) await db.exec(sql);
+      tCh = true;
+    }
+    if (!(await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'sitter_profile'")) && schema && Array.isArray(schema.ddl)) {
+      for (const sql of schema.ddl) if (/sitter_profile/.test(sql)) await db.exec(sql);
+      await db.run('INSERT OR IGNORE INTO sitter_profile (id, default_tasks) VALUES (1, ?)', [JSON.stringify(SITTER_DEF_TASKS)]);
+      tCh = true;
+    }
     if (schema && Array.isArray(schema.ddl)) {
-      for (const name of ['sync_cats_ai', 'sync_cats_au']) {
+      const refresh = [];
+      if (cCh) refresh.push('sync_cats_ai', 'sync_cats_au');
+      if (vCh) refresh.push('sync_vet_clinics_ai', 'sync_vet_clinics_au');
+      if (fCh) refresh.push('sync_foods_ai', 'sync_foods_au');
+      for (const name of refresh) {
         const sql = schema.ddl.find((s) => s.startsWith(`CREATE TRIGGER ${name} `));
-        if (sql) {
-          await db.exec(`DROP TRIGGER IF EXISTS ${name}`);
-          await db.exec(sql);
-        }
+        if (sql) { await db.exec(`DROP TRIGGER IF EXISTS ${name}`); await db.exec(sql); }
       }
     }
-    return true;
+    return cCh || vCh || fCh || tCh;
   }
 
   /* ---------- Einrichtung ---------- */
@@ -831,7 +933,7 @@
     if (await db.get("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'cats'")) {
       await ensureFoodsDefaultNullable(db);
       await ensureContextEventCalendarCols(db);
-      await ensureCatHeroArtCol(db, schema);
+      await ensureNutritionAndSitterSchema(db, schema);
       return false;
     }
     const rnd = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -1091,6 +1193,7 @@
         if (j[k] === undefined) continue;
         const v = j[k];
         if (k === 'vet_clinic_id') { if (v !== null && typeof v !== 'string' && !(typeof v === 'number' && Number.isInteger(v))) throw bad422(); }
+        else if (k === 'target_weight_kg') { if (v !== null && typeof v !== 'string' && typeof v !== 'number') throw bad422(); }
         else if (v !== null && typeof v !== 'string') throw bad422();
         sent[k] = v;
       }
@@ -1105,11 +1208,20 @@
           upd[k] = val ? +val : null;
           continue;
         }
+        if (k === 'target_weight_kg') {
+          if (!val) { upd[k] = null; continue; }
+          const tw = Number(val.replace(',', '.'));
+          if (!Number.isFinite(tw)) throw new HttpError(400, 'Zielgewicht ungültig');
+          if (tw <= 0 || tw > 150) throw new HttpError(400, 'Zielgewicht muss zwischen 0 und 150 kg liegen');
+          upd[k] = Math.round(tw * 1000) / 1000;
+          continue;
+        }
         if (k === 'species') { if (!SPECIES.includes(val)) throw new HttpError(400, "species muss 'cat' oder 'dog' sein"); }
         else if (k === 'birthday') val = cleanBirthday(val);
         else if (k === 'gender_fixed') { if (!GENDERS.includes(val)) throw new HttpError(400, 'Geschlecht ungültig'); }
         else if (k === 'lifestyle') { if (!LIFESTYLES.includes(val)) throw new HttpError(400, 'Lebensart ungültig'); }
         else if (k === 'hero_art') { if (!HERO_ARTS.includes(val)) throw new HttpError(400, 'Header-Tier ungültig'); }
+        else if (k === 'activity_level') { if (!ACTIVITY_LEVELS.includes(val)) throw new HttpError(400, 'Aktivitätslevel ungültig'); }
         else if (k === 'chip_date') {
           if (val) {
             if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) throw new HttpError(400, 'Datum ungültig');
@@ -2315,7 +2427,7 @@
     /* ----- Tierarztpraxen ----- */
     add('POST', /^\/api\/vets$/, async ({ json }) => {
       const d = vetClean(json);
-      const r = await db.run('INSERT INTO vet_clinics (name, address, phone, email) VALUES (?, ?, ?, ?)', [d.name, d.address, d.phone, d.email]);
+      const r = await db.run('INSERT INTO vet_clinics (name, address, phone, email, is_emergency) VALUES (?, ?, ?, ?, ?)', [d.name, d.address, d.phone, d.email, d.is_emergency]);
       return { id: r.lastId, ...d };
     });
 
@@ -2323,7 +2435,7 @@
       const d = vetClean(json), id = +match[1];
       return db.tx(async (t) => {
         if (!(await t.get('SELECT 1 AS x FROM vet_clinics WHERE id = ?', [id]))) throw new HttpError(404, 'Praxis nicht gefunden');
-        await t.run('UPDATE vet_clinics SET name = ?, address = ?, phone = ?, email = ? WHERE id = ?', [d.name, d.address, d.phone, d.email, id]);
+        await t.run('UPDATE vet_clinics SET name = ?, address = ?, phone = ?, email = ?, is_emergency = ? WHERE id = ?', [d.name, d.address, d.phone, d.email, d.is_emergency, id]);
         return { status: 'ok' };
       });
     });
@@ -2335,6 +2447,105 @@
         await t.run('DELETE FROM vet_clinics WHERE id = ?', [id]);
       });
       return { status: 'deleted' };
+    });
+
+    /* ----- Naehrwerte, Barcode, Preis & Rezeptur-Historie ----- */
+    const cleanOptNum = (v, lo, hi, lbl) => {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(String(v).replace(',', '.'));
+      if (!Number.isFinite(n)) throw new HttpError(400, `${lbl} ungültig`);
+      if (n < lo || n > hi) throw new HttpError(400, `${lbl} muss zwischen ${lo} und ${hi} liegen`);
+      return Math.round(n * 1000) / 1000;
+    };
+    const readFoodDetail = async (fid) => {
+      const row = await db.get(
+        `SELECT f.id, f.manufacturer_id, m.name AS manufacturer_name, COALESCE(m.kind, 'food') AS kind,
+                f.name, f.barcode, f.consistency, f.pack_size_g, f.kcal_per_100g,
+                f.protein_pct, f.fat_pct, f.fiber_pct, f.ash_pct, f.moisture_pct, f.price_eur
+         FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id WHERE f.id = ?`, [fid]);
+      if (!row) throw new HttpError(404, 'Sorte nicht gefunden');
+      const d = R.mapFoodDetail(row);
+      d.recipes = await db.all('SELECT id, food_id, changed_date, note, created_at, created_by_name FROM food_recipes WHERE food_id = ? ORDER BY changed_date DESC, id DESC', [fid]);
+      return d;
+    };
+    add('GET', /^\/api\/nutrition\/summary$/, async () => ({ food_details: await R.foodDetails(db), food_recipes: await R.foodRecipes(db) }));
+    add('GET', /^\/api\/foods\/(\d+)\/details$/, async ({ match }) => readFoodDetail(+match[1]));
+    add('PUT', /^\/api\/foods\/(\d+)\/details$/, async ({ json, match }) => {
+      const fid = +match[1], j = body(json), upd = {};
+      if ('barcode' in j) {
+        const s = String(j.barcode || '').replace(/\s+/g, '');
+        if (s && !/^[0-9A-Za-z-]{4,32}$/.test(s)) throw new HttpError(400, 'Barcode/EAN ungültig (4–32 Ziffern/Zeichen)');
+        upd.barcode = s;
+      }
+      if ('consistency' in j) {
+        const v = String(j.consistency || '').trim();
+        if (!CONSISTENCIES.includes(v)) throw new HttpError(400, 'Konsistenz ungültig');
+        upd.consistency = v;
+      }
+      if ('pack_size_g' in j) upd.pack_size_g = cleanOptNum(j.pack_size_g, 1, 50000, 'Packungsgröße (g)');
+      if ('kcal_per_100g' in j) upd.kcal_per_100g = cleanOptNum(j.kcal_per_100g, 1, 1000, 'kcal/100g');
+      for (const [k, l] of [['protein_pct', 'Rohprotein'], ['fat_pct', 'Rohfett'], ['fiber_pct', 'Rohfaser'], ['ash_pct', 'Rohasche'], ['moisture_pct', 'Feuchtigkeit']]) {
+        if (k in j) upd[k] = cleanOptNum(j[k], 0, 100, l);
+      }
+      if ('price_eur' in j) upd.price_eur = cleanOptNum(j.price_eur, 0, 10000, 'Preis');
+      if (!(await db.get('SELECT 1 AS x FROM foods WHERE id = ?', [fid]))) throw new HttpError(404, 'Sorte nicht gefunden');
+      const cols = Object.keys(upd);
+      if (cols.length) await db.run(`UPDATE foods SET ${cols.map((c) => c + ' = ?').join(', ')} WHERE id = ?`, [...Object.values(upd), fid]);
+      return readFoodDetail(fid);
+    });
+    add('POST', /^\/api\/foods\/(\d+)\/recipes$/, async ({ json, match }) => {
+      const fid = +match[1], j = body(json);
+      const day = String(j.changed_date || '').trim(), note = cut(String(j.note || '').trim(), 400);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !parseDay(day)) throw new HttpError(400, 'Datum ungültig (JJJJ-MM-TT)');
+      if (!note) throw new HttpError(400, 'Beschreibung darf nicht leer sein');
+      if (!(await db.get('SELECT 1 AS x FROM foods WHERE id = ?', [fid]))) throw new HttpError(404, 'Sorte nicht gefunden');
+      const ts = new Date().toISOString().slice(0, 19);
+      const r = await db.run('INSERT INTO food_recipes (food_id, changed_date, note, created_at, created_by_name) VALUES (?, ?, ?, ?, ?)', [fid, day, note, ts, 'lokal']);
+      return { id: r.lastId, food_id: fid, changed_date: day, note, created_at: ts, created_by_name: 'lokal' };
+    });
+    add('DELETE', /^\/api\/foods\/recipes\/(\d+)$/, async ({ match }) => {
+      await db.run('DELETE FROM food_recipes WHERE id = ?', [+match[1]]);
+      return { status: 'deleted' };
+    });
+    add('GET', /^\/api\/foods\/by-barcode\/([^/]+)$/, async ({ match }) => {
+      const code = decodeURIComponent(match[1]).replace(/\s+/g, '');
+      const rows = await db.all(
+        `SELECT f.id, f.manufacturer_id, m.name AS manufacturer_name, COALESCE(m.kind, 'food') AS kind,
+                f.name, f.barcode, f.consistency, f.pack_size_g, f.kcal_per_100g,
+                f.protein_pct, f.fat_pct, f.fiber_pct, f.ash_pct, f.moisture_pct, f.price_eur
+         FROM foods f JOIN manufacturers m ON m.id = f.manufacturer_id WHERE f.barcode = ?`, [code]);
+      return { barcode: code, matches: rows.map((r) => R.mapFoodDetail(r)) };
+    });
+
+    /* ----- Sitter-Profil (lokal fuer Offline-Notfallblatt & Sync) ----- */
+    add('GET', /^\/api\/sitter\/overview$/, async () => ({ profile: await R.sitterProfile(db), passes: [] }));
+    add('PUT', /^\/api\/sitter\/profile$/, async ({ json }) => {
+      const j = body(json), lim = {
+        owner_name: 120, owner_phone: 40, backup_name: 120, backup_phone: 40, backup_note: 240,
+        emergency_clinic_name: 140, emergency_clinic_phone: 40, emergency_clinic_address: 300,
+        loc_food: 240, loc_water: 240, loc_litter: 240, litter_interval: 120, loc_carrier: 240, loc_trash: 240, house_notes: 2000,
+      };
+      const upd = {};
+      for (const [k, v] of Object.entries(j)) {
+        if (k in lim) upd[k] = cut(String(v || '').trim(), lim[k]);
+        else if (k === 'default_tasks' && Array.isArray(v)) upd[k] = JSON.stringify(v.slice(0, 20));
+        else if (k === 'auto_delete_days') upd[k] = Math.max(0, Math.min(365, parseInt(v, 10) || 0));
+        else if (k === 'sync_to_diary' || k === 'push_on_activity') upd[k] = v ? 1 : 0;
+      }
+      const cols = Object.keys(upd);
+      if (cols.length) await db.run(`UPDATE sitter_profile SET ${cols.map((c) => c + ' = ?').join(', ')} WHERE id = 1`, Object.values(upd));
+      return R.sitterProfile(db);
+    });
+    addFile(/^\/api\/export\/sitter-pass$/, async () => {
+      const prof = await R.sitterProfile(db);
+      const cats = await R.profiles(db);
+      const vets = await R.vets(db);
+      const escH = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const petsHtml = cats.map((c) => `<div style="border:1px solid #ddd;border-radius:8px;padding:8px;margin-bottom:6px"><b>${escH(c.name)}</b>${c.allergies || c.conditions ? `<div style="color:#a02a22">Notfall: ${escH([c.allergies, c.conditions].filter(Boolean).join(' · '))}</div>` : ''}${c.sitter_feeding ? `<div><b>Fütterung:</b> ${escH(c.sitter_feeding)}</div>` : ''}${c.permanent_meds || c.sitter_meds ? `<div><b>Medikation:</b> ${escH([c.permanent_meds, c.sitter_meds].filter(Boolean).join(' · '))}</div>` : ''}${c.sitter_notes ? `<div><b>Hinweise:</b> ${escH(c.sitter_notes)}</div>` : ''}</div>`).join('');
+      const locs = [['Futter', prof.loc_food], ['Wasser', prof.loc_water], ['Katzenklo', [prof.loc_litter, prof.litter_interval].filter(Boolean).join(' · ')], ['Transportbox', prof.loc_carrier], ['Müll/Streu', prof.loc_trash], ['Hinweise', prof.house_notes]].filter((x) => x[1]).map(([k, v]) => `<div><b>${escH(k)}:</b> ${escH(v)}</div>`).join('');
+      const vetsHtml = vets.map((v) => `<div><b>${escH(v.name)}${v.is_emergency ? ' (24h)' : ''}:</b> ${escH(v.phone)} ${escH(v.address)}</div>`).join('');
+      const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Sitter-Notfallpass</title><style>@page{size:A4;margin:12mm}body{font:13px/1.4 system-ui,sans-serif;color:#222}h1{color:#c8563a;margin:0 0 8px}h2{font-size:14px;margin:12px 0 4px}</style></head><body><h1>Sitter-Notfallpass</h1><h2>Notfallkontakte</h2><div><b>Besitzer:</b> ${escH(prof.owner_name)} ${escH(prof.owner_phone)}</div><div><b>Ersatzkontakt:</b> ${escH(prof.backup_name)} ${escH(prof.backup_phone)} ${escH(prof.backup_note)}</div>${vetsHtml}<h2>Tiere</h2>${petsHtml}<h2>Haushalt &amp; Orte</h2>${locs}</body></html>`;
+      return { bytes: enc(html), type: 'text/html; charset=utf-8' };
     });
 
     async function request(method, url, o) {

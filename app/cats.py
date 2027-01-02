@@ -38,12 +38,15 @@ MAX_PHOTO = 8 * 1024 * 1024
 router = APIRouter(prefix="/api/animals")
 
 TEXT_FIELDS = {"breed": 80, "color": 80, "chip_number": 40, "chip_location": 80, "markings": 300,
-               "allergies": 2000, "conditions": 2000, "permanent_meds": 2000, "attending_doctor": 120}
+               "allergies": 2000, "conditions": 2000, "permanent_meds": 2000, "attending_doctor": 120,
+               "sitter_notes": 2000, "sitter_feeding": 1000, "sitter_meds": 1000}
 GENDERS = ("", "female", "female_spayed", "male", "male_neutered")
 LIFESTYLES = ("", "indoor", "occasional", "outdoor")   # Hauskatze / Hauskatze mit gelegentlichem Freigang / Freigänger (nur Katzen)
+ACTIVITY_LEVELS = ("", "kitten", "indoor_neutered", "adult_intact", "active_outdoor", "senior", "weight_loss")
 HERO_ARTS = ("", "none", "cat_cream", "cat_black", "cat_tabby", "cat_orange", "cat_gray_white", "cat_snow_lynx",
              "cat_spotted_brown", "dog_golden", "dog_bw", "dog_choco", "dog_gw")
-COLUMNS = list(TEXT_FIELDS) + ["gender_fixed", "chip_date", "lifestyle", "photo", "hero_art"]
+COLUMNS = list(TEXT_FIELDS) + ["gender_fixed", "chip_date", "lifestyle", "photo", "hero_art", "activity_level"]
+NUM_COLUMNS = ("target_weight_kg",)
 
 
 def _db():
@@ -59,6 +62,9 @@ def migrate_cats():
     for col in COLUMNS:
         if col not in have:
             conn.execute(f"ALTER TABLE cats ADD COLUMN {col} TEXT DEFAULT ''")
+    for col in NUM_COLUMNS:
+        if col not in have:
+            conn.execute(f"ALTER TABLE cats ADD COLUMN {col} REAL")
     conn.commit()
     conn.close()
 
@@ -80,6 +86,11 @@ class Profile(BaseModel):
     attending_doctor: Optional[str] = None
     vet_clinic_id: Optional[Union[int, str]] = None   # Praxis aus dem Adressbuch (leer = keine)
     hero_art: Optional[str] = None
+    target_weight_kg: Optional[Union[float, str]] = None
+    activity_level: Optional[str] = None
+    sitter_notes: Optional[str] = None
+    sitter_feeding: Optional[str] = None
+    sitter_meds: Optional[str] = None
 
 
 class SortIn(BaseModel):
@@ -101,6 +112,8 @@ def profiles():
              "birthday": r["birthday"] or ""}
         for col in COLUMNS:
             d[col] = r[col] or ""
+        for col in NUM_COLUMNS:
+            d[col] = r[col] if col in r.keys() else None
         d["vet_clinic_id"] = r["vet_clinic_id"] if "vet_clinic_id" in r.keys() else None
         d["attending_doctor"] = (r["attending_doctor"] or "") if "attending_doctor" in r.keys() else ""
         out.append(d)
@@ -139,6 +152,21 @@ def update_profile(aid: int, data: Profile):
         elif key == "hero_art":
             if val not in HERO_ARTS:
                 raise HTTPException(status_code=400, detail="Header-Tier ungültig")
+        elif key == "activity_level":
+            if val not in ACTIVITY_LEVELS:
+                raise HTTPException(status_code=400, detail="Aktivitätslevel ungültig")
+        elif key == "target_weight_kg":
+            if not val:
+                updates[key] = None
+                continue
+            try:
+                tw = float(val.replace(",", "."))
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Zielgewicht ungültig")
+            if tw <= 0 or tw > 150:
+                raise HTTPException(status_code=400, detail="Zielgewicht muss zwischen 0 und 150 kg liegen")
+            updates[key] = round(tw, 3)
+            continue
         elif key == "chip_date":
             if val:
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
