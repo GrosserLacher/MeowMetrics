@@ -54,8 +54,10 @@ try:
     from app.vets import router as vets_router, migrate_vets, list_vets
     from app.features import router as features_router, migrate_features
     from app.inventory import router as inventory_router, migrate_inventory
+    from app.nutrition import router as nutrition_router, migrate_nutrition
+    from app.sitter import router as sitter_router, migrate_sitter
     from app import audit
-    from app import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m, events as events_m
+    from app import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m, events as events_m, nutrition as nutrition_m, sitter as sitter_m
     from app.push import router as push_router, start_scheduler
     from app.sync import router as sync_router, migrate_sync
     from app.report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
@@ -74,8 +76,10 @@ except ImportError:  # Start ohne Paketstruktur (z. B. "uvicorn main:app")
     from vets import router as vets_router, migrate_vets, list_vets
     from features import router as features_router, migrate_features
     from inventory import router as inventory_router, migrate_inventory
+    from nutrition import router as nutrition_router, migrate_nutrition
+    from sitter import router as sitter_router, migrate_sitter
     import audit
-    import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m, events as events_m
+    import extras as extras_m, meds as meds_m, findings as findings_m, health as health_m, cats as cats_m, features as features_m, inventory as inventory_m, events as events_m, nutrition as nutrition_m, sitter as sitter_m
     from push import router as push_router, start_scheduler
     from sync import router as sync_router, migrate_sync
     from report import router as report_router, REPORT_CSS, FONT_LINK, HERO_CAT
@@ -234,6 +238,10 @@ app.include_router(features_router)   # Funktionen ein-/ausschalten + Erst-Auswa
 migrate_features()
 migrate_inventory()             # Bestandsverwaltung (Futter & Snacks, Bewegungsverlauf, Einstellungen)
 app.include_router(inventory_router)
+migrate_nutrition()             # Kalorien/NFE-Rechner, Barcode/EAN, Preis- & Rezeptur-Tracker
+app.include_router(nutrition_router)
+migrate_sitter()                # Katzensitter-Notfallpass, Live-Checkliste & 1-Seiten-PDF
+app.include_router(sitter_router)
 audit.migrate()                 # Spalten created_by / created_by_name (wer hat's eingetragen)
 migrate_sync()                  # Sync-Fundament: uid, Feld-Zeitstempel, Trigger (muss nach allen anderen Migrationen laufen)
 app.include_router(sync_router)  # /api/sync, /api/media
@@ -277,6 +285,9 @@ def bootstrap(request: Request):
         "inventory": inventory_m.bootstrap_data(),
         "context_events": events_m.list_events(limit=2000),
         "calendar": calendar_m.get_calendar_settings(request),
+        "food_details": nutrition_m.list_food_details(),
+        "food_recipes": nutrition_m.list_food_recipes(),
+        "sitter": sitter_m.sitter_overview(),
     }
 app.include_router(push_router)  # Push-Erinnerung (braucht das Paket "pywebpush")
 app.include_router(report_router)  # Bericht-Export mit Mehrfachauswahl (Futter, Snacks, Getränke, Spucken, Gesundheit)

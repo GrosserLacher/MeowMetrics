@@ -18,7 +18,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "app", "static", "local")
-SKIP_TABLES = {"users", "sessions", "sync_ops", "push_subs", "push_treat", "push_vac_sent", "push_sent"}
+SKIP_TABLES = {"users", "sessions", "sync_ops", "push_subs", "push_treat", "push_vac_sent", "push_sent",
+               "sitter_passes", "sitter_checks", "sitter_logs"}
 NO_DATA = {"sync_clock", "sync_ctx", "sync_log", "sync_tomb", "sync_pending"}
 
 

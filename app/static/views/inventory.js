@@ -38,20 +38,20 @@ function invSettingsCard(open=false){
 }
 
 function vInventory(){
-  const sl=INV.shopping_list||[],any=invAny();
-  if(!any){
+  const sl=INV.shopping_list||[],any=invAny(),hasFinder=(ft('scanner')||ft('nutrition')||ft('recipes_price'))&&typeof vShoppingFinder=='function';
+  if(!any&&!hasFinder){
     return card('Bestandsverwaltung ist deaktiviert',
       `<p class="muted">Aktiviere die Bestandsverwaltung für Futter und/oder Snacks unter <b>Mehr → Funktionen</b>, um Bestände zu verwalten, Einkäufe zu verbuchen und Erinnerungen bei niedrigem Vorrat zu erhalten.</p>`+
       `<button type="button" class="btn primary block" data-a="mopen" data-v="features">${ico('toggle',18)} Zu Mehr → Funktionen</button>`);
   }
   const tabs=[
-    ['stock','Bestand','box'],
-    ['shopping','Einkaufsliste'+(sl.length?' ('+sl.length+')':''),'cart']
+    ...(any?[['stock','Bestand','box'],['shopping','Einkaufsliste'+(sl.length?' ('+sl.length+')':''),'cart']]:[]),
+    ...(hasFinder?[['finder','Einkaufs-Finder','star']]:[])
   ];
-  if(!tabs.some(x=>x[0]==S.invTab))S.invTab='stock';
-  let o=`<div class="row nowrap" style="margin-bottom:12px"><button class="btn primary grow" data-a="m_purchase">${ico('cart',18)} Einkauf verbuchen</button></div>`;
-  o+=seg(tabs,S.invTab,'invtab');
-  const body=S.invTab=='shopping'?vShoppingList():invGlobalDefaultCard()+vStockList();
+  if(!tabs.some(x=>x[0]==S.invTab))S.invTab=tabs[0][0];
+  let o=any?`<div class="row nowrap" style="margin-bottom:12px"><button class="btn primary grow" data-a="m_purchase">${ico('cart',18)} Einkauf verbuchen</button></div>`:'';
+  if(tabs.length>1)o+=seg(tabs,S.invTab,'invtab');
+  const body=S.invTab=='finder'?vShoppingFinder():S.invTab=='shopping'?vShoppingList():invGlobalDefaultCard()+vStockList();
   return o+`<div class="subview">${body}</div>`;
 }
 

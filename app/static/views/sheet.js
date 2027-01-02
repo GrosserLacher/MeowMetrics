@@ -19,6 +19,7 @@ const menuTiles=()=>{const t=[];
   if(incOn())t.push({k:'inc',i:'drop',t:'Vorfall',d:'Spucken, Kot, Befund',p:1});
   if(ft('meds'))t.push({k:'meds',i:'pill',t:'Präparat',d:'Medikament, Paste',p:1});
   if(ft('values'))t.push({k:'meas',i:'ruler',t:'Messwert',d:'Gewicht, Temperatur',p:1});
+  if(ft('scanner'))t.push({k:'scan',i:'barcode',t:'Barcode scannen (Experimentell)',d:'Supermarkt-Check, Nährwerte & Schnellanlage'});
   if(ft('events'))t.push({k:'event',i:'clock',t:'Kontext-Ereignis',d:'Futterwechsel, Stress-Event, Umgebung, Reise, Sonstiges'});
   if(CATS.length)t.push({k:'vetvisit',i:'steth',t:'Geplanter TA-Besuch',d:'Tierarzttermin planen (mit Kalender-Sync)'});
   if(ft('treatment')&&activeTR().length)t.push({k:'tlog',i:'pulse',t:'Behandlungs-Eintrag',d:'Log-Eintrag zur laufenden Behandlung'});
@@ -68,7 +69,7 @@ A.m_meds=()=>{S.sh=medsInit()};A.m_inc=d=>{S.sh=incInit(d&&d.ty)};A.m_stoolquick
 A.m_pinfo=()=>{S.sh={t:'pinfo',cat:CATS[0].name,sec:'profile'}};
 A.m_tstart=()=>{S.sh={t:'tstart',cat:CATS.length==1?CATS[0].name:'',title:'',start:nowIso(),int:'4',cint:'',notes:''}};
 A.m_tlog=d=>{S.sh=tlogInit(d&&d.tid?ID(d.tid):null,d&&d.type)};
-A.shclose=()=>{if(S.sh&&S.sh.pv)S.sh.pv.forEach(u=>URL.revokeObjectURL(u));S.sh=null};
+A.shclose=()=>{if(typeof stopBarcodeCam=='function')stopBarcodeCam();if(S.sh&&S.sh.pv)S.sh.pv.forEach(u=>URL.revokeObjectURL(u));S.sh=null};
 let shCloseT=null,shPrevFocus=null;
 function restoreSheetFocus(){const f=shPrevFocus;shPrevFocus=null;if(f&&typeof f.focus=='function'&&document.contains(f))try{f.focus({preventScroll:true})}catch(_){}}
 function bindSheetDrag(el){

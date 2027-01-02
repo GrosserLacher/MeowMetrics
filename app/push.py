@@ -816,3 +816,23 @@ def test(request: Request, kind: str = "feeding"):
                 errors.append(err)
     return {"sent": sent, "errors": errors}
 
+
+def notify_sitter_activity(title: str, body: str, tag: str = "sitter-activity") -> int:
+    """Sendet bei Sitter-Aktivitaet eine Web-Push-Nachricht an alle abonnierten Besitzer-Geraete."""
+    if not HAVE_PUSH or not os.path.exists(KEY_PATH):
+        return 0
+    try:
+        conn = _db()
+        subs = conn.execute("SELECT endpoint, p256dh, auth, lang FROM push_subs").fetchall()
+        conn.close()
+    except sqlite3.Error:
+        return 0
+    sent = 0
+    payload = {"title": f"{APP_NAME}: {title}", "body": body[:220], "tag": tag, "url": "/"}
+    for s in subs:
+        ok, _ = _send(s, payload)
+        if ok:
+            sent += 1
+    return sent
+
+

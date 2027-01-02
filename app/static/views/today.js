@@ -83,6 +83,7 @@ function vToday(){
   if(ft('drink'))q.push(`<button class="qa" data-a="stdDrink"><span class="ti">${ico('glass',20)}</span><span><b>Standardgetränk</b><small>${esc(DD)} für ${Object.keys(selAll()).length||'alle'} Tiere</small></span></button>`);
   if(q.length)o+=`<div class="qas">${q.join('')}</div>`;
   o+=redFlagBanner();
+  if(typeof sitterTodayBanner=='function')o+=sitterTodayBanner();
   if(ft('treatment'))o+=activeTR().map(t=>trBanner(t)).join('');
   o+=invBanner();
   if(due.length)o+=card('Fällig und wichtig',`<div class="rows">${due.map(x=>`<div class="li ${x.go?'link':''}" ${x.go?`data-a="openpet" data-id="${x.go}"`:''}><span class="ti ${x.c}">${ico(x.i,18)}</span><span>${esc(x.t)}</span></div>`).join('')}</div>`);
